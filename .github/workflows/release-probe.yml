@@ -12,11 +12,11 @@ jobs:
       REPO: ${{ github.repository }}
     steps:
       - run: |
-          MAIN=$(gh api repos/$REPO/commits/main --jq .sha)
-          BETA=$(gh api repos/$REPO/commits/v0.8.12-beta --jq .sha)
-          for T in "$MAIN" "$BETA" main; do
-            echo "== draft with target $T"
-            ID=$(gh api -X POST repos/$REPO/releases -f tag_name=probe-delete-me -f target_commitish="$T" -F draft=true -f name=probe --jq .id) && { echo "OK draft $ID"; gh api -X DELETE repos/$REPO/releases/$ID && echo deleted; } || echo FAILED
-          done
-          echo "== no target"
-          ID=$(gh api -X POST repos/$REPO/releases -f tag_name=probe-delete-me -F draft=true -f name=probe --jq .id) && { echo "OK $ID"; gh api -X DELETE repos/$REPO/releases/$ID; } || echo FAILED
+          for ID in $(gh api repos/$REPO/releases --jq '.[]|select(.name=="probe")|.id'); do gh api -X DELETE repos/$REPO/releases/$ID && echo "cleaned $ID"; done
+          echo "== edit body of v0.8.12-beta (unchanged)"
+          gh release view v0.8.12-beta --repo $REPO --json body --jq .body > b.md
+          gh release edit v0.8.12-beta --repo $REPO --notes-file b.md >/dev/null && echo "OK edit" || echo FAILED
+          echo "== upload asset"
+          echo probe > probe-delete-me.txt
+          gh release upload v0.8.12-beta probe-delete-me.txt --repo $REPO && echo "OK upload" || echo FAILED
+          gh release delete-asset v0.8.12-beta probe-delete-me.txt --repo $REPO -y && echo "asset removed" || true

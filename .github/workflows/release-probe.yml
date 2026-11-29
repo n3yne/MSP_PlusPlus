@@ -1,0 +1,22 @@
+name: Release permission probe (one-off)
+on:
+  push:
+    paths: [".github/workflows/release-probe.yml"]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          MAIN=$(gh api repos/$REPO/commits/main --jq .sha)
+          BETA=$(gh api repos/$REPO/commits/v0.8.12-beta --jq .sha)
+          for T in "$MAIN" "$BETA" main; do
+            echo "== draft with target $T"
+            ID=$(gh api -X POST repos/$REPO/releases -f tag_name=probe-delete-me -f target_commitish="$T" -F draft=true -f name=probe --jq .id) && { echo "OK draft $ID"; gh api -X DELETE repos/$REPO/releases/$ID && echo deleted; } || echo FAILED
+          done
+          echo "== no target"
+          ID=$(gh api -X POST repos/$REPO/releases -f tag_name=probe-delete-me -F draft=true -f name=probe --jq .id) && { echo "OK $ID"; gh api -X DELETE repos/$REPO/releases/$ID; } || echo FAILED

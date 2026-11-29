@@ -145,7 +145,7 @@ Why you publish it: GitHub doesn't let a workflow create a release on a commit w
 
 The Store package comes from the beta's Build & Release run, and GitHub keeps run files for 90 days, so promote within that time. After that, release a new version instead. If the Store step fails (for example because a submission is still in certification), re-run just that job from the run page.
 
-Betas tagged before December 2026 (v0.8.12-beta) carry an older Build & Release, which rebuilds instead.
+A beta tagged before this way of promoting existed (v0.8.12-beta) carries an older Build & Release, which rebuilds instead.
 
 ## See also
 

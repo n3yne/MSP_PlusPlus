@@ -15,10 +15,9 @@ permissions:
 
 jobs:
   # A full release tag (v0.8.11) put on the same commit as a beta that built
-  # successfully (v0.8.11-beta) is a promotion: the release was made as a
-  # draft by Promote beta (promote.yml) with the beta's own files, and a
-  # person published it. Nothing is rebuilt; store-submit sends the beta's
-  # Store package to everyone.
+  # successfully (v0.8.11-beta) is a promotion (see promote.yml). Nothing is
+  # rebuilt: release-promoted attaches the beta's files and notes, and
+  # store-submit sends the beta's Store package to everyone.
   promoted:
     runs-on: ubuntu-latest
     permissions:
@@ -27,6 +26,7 @@ jobs:
     outputs:
       promoted: ${{ steps.find.outputs.promoted }}
       beta_run: ${{ steps.find.outputs.beta_run }}
+      beta_tag: ${{ steps.find.outputs.beta_tag }}
     steps:
       - name: Is this a promoted beta?
         id: find
@@ -37,8 +37,6 @@ jobs:
         run: |
           echo "promoted=false" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" != refs/tags/v* || "$TAG" == *-* ]]; then exit 0; fi
-          # Only when the release already carries the beta's files.
-          gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx latest.yml || exit 0
           SHA=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
           for BETA in $(gh api "repos/$REPO/git/matching-refs/tags/$TAG-" --jq '.[].ref | sub("^refs/tags/"; "")'); do
             [ "$(gh api "repos/$REPO/commits/$BETA" --jq .sha)" = "$SHA" ] || continue
@@ -46,6 +44,7 @@ jobs:
             [ -n "$RUN" ] || continue
             echo "promoted=true" >> "$GITHUB_OUTPUT"
             echo "beta_run=$RUN" >> "$GITHUB_OUTPUT"
+            echo "beta_tag=$BETA" >> "$GITHUB_OUTPUT"
             echo "::notice::$TAG is $BETA promoted. Not rebuilding; sending its Store package (run $RUN) to everyone."
             exit 0
           done
@@ -288,6 +287,45 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: artifacts/*
 
+  # A promoted beta: put the beta's own files and notes on this release.
+  release-promoted:
+    if: needs.promoted.outputs.promoted == 'true'
+    needs: promoted
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      STABLE: ${{ github.ref_name }}
+      BETA_TAG: ${{ needs.promoted.outputs.beta_tag }}
+
+    steps:
+      - name: Attach the beta's files and notes
+        run: |
+          mkdir assets
+          gh release download "$BETA_TAG" --repo "$REPO" --dir assets
+          ls -l assets
+          # Keep anything written on the release page, below the beta's notes.
+          gh release view "$STABLE" --repo "$REPO" --json body --jq .body | tr -d '\r' > existing.md
+          gh release view "$BETA_TAG" --repo "$REPO" --json body --jq .body | tr -d '\r' > beta_body.md
+          STORE_LINE='- **Microsoft Store** — [install from the Microsoft Store](https://apps.microsoft.com/detail/9NVJX5HK84G2), signed by Microsoft and updated by the Store; this version arrives there for everyone once Microsoft certifies it (usually 1 to 3 days)'
+          {
+            echo "Promoted from [$BETA_TAG](https://github.com/$REPO/releases/tag/$BETA_TAG): the same build, tested as a beta."
+            echo ""
+            sed "s/## MSP++ $BETA_TAG/## MSP++ $STABLE/" beta_body.md \
+              | awk -v line="$STORE_LINE" 'index($0, "- **Microsoft Store**") == 1 { print line; next } { print }'
+            if [ -s existing.md ] && ! grep -q "Promoted from" existing.md; then
+              echo ""
+              cat existing.md
+            fi
+          } > release_notes.md
+          gh release upload "$STABLE" assets/* --repo "$REPO" --clobber
+          gh release edit "$STABLE" --repo "$REPO" --notes-file release_notes.md --title "MSP++ $STABLE" --prerelease=false --latest
+          echo "::notice::$STABLE now has $BETA_TAG's files and notes."
+
   # Sends the Store package to Partner Center after the GitHub release is
   # made. A full release (v0.8.11) goes to everyone; a beta (v0.8.11-beta) goes
   # to the Beta package flight, so only the testers in its flight group get it.
@@ -299,7 +337,7 @@ jobs:
   store-submit:
     # Also runs when the build jobs were skipped for a promoted beta.
     if: ${{ !cancelled() && !failure() && startsWith(github.ref, 'refs/tags/v') }}
-    needs: [promoted, build-windows, release]
+    needs: [promoted, build-windows, release, release-promoted]
     runs-on: windows-latest
 
     # The secrets can live on this environment (or as repository secrets). Add

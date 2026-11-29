@@ -1,17 +1,17 @@
 name: Promote beta
 
-# Releases a tested beta to everyone without rebuilding it. Given v0.8.11-beta,
-# it makes a DRAFT GitHub release v0.8.11 on the beta's commit, with the
-# beta's own files (it was built as 0.8.11, see build.yml) and its notes.
-# Publishing that draft (by a person, on the Releases page) creates the tag.
-# Build & Release then sees that v0.8.11 is on the same commit as a beta
-# with a successful build, skips building, and sends that beta's Store
+# Checks that a tested beta can be released to everyone, and gives you the
+# link to publish it. Given v0.8.11-beta, the run's summary links to a new
+# GitHub release v0.8.11 on the beta's commit. When you publish it, Build &
+# Release sees that v0.8.11 is on the same commit as a beta that built
+# successfully, so it doesn't rebuild: it attaches the beta's own files (it
+# was built as 0.8.11, see build.yml) and notes, and sends the beta's Store
 # package to everyone.
 #
-# Why a draft: the workflow token can't create a tag on a commit whose
-# workflow files differ from the default branch (GitHub refuses with
-# "Resource not accessible by integration"), and a beta's commit is often
-# behind main. A person publishing the draft has no such limit.
+# Why you publish it and not this workflow: GitHub doesn't let the workflow
+# token create a release or tag on a commit whose workflow files differ from
+# the default branch ("Resource not accessible by integration"), and a
+# beta's commit is usually behind main.
 
 on:
   workflow_dispatch:
@@ -24,21 +24,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: promote-${{ inputs.beta_tag }}
-  cancel-in-progress: false
-
 jobs:
-  github-release:
+  check:
     runs-on: ubuntu-latest
 
     permissions:
-      contents: write
+      contents: read
       actions: read
-
-    outputs:
-      stable_tag: ${{ steps.check.outputs.stable_tag }}
-      build_run: ${{ steps.check.outputs.build_run }}
 
     env:
       BETA_TAG: ${{ inputs.beta_tag }}
@@ -46,8 +38,7 @@ jobs:
       REPO: ${{ github.repository }}
 
     steps:
-      - name: Check the beta
-        id: check
+      - name: Check the beta and make the release link
         run: |
           if ! [[ "$BETA_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-[0-9A-Za-z.-]+$ ]]; then
             echo "::error::'$BETA_TAG' isn't a beta tag like v0.8.11-beta."; exit 1
@@ -68,54 +59,22 @@ jobs:
             --jq '.workflow_runs[0].id // empty')
           [ -n "$RUN" ] || { echo "::error::No successful Build & Release run for $BETA_TAG."; exit 1; }
 
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "stable_tag=$STABLE" >> "$GITHUB_OUTPUT"
-          echo "build_run=$RUN" >> "$GITHUB_OUTPUT"
-          echo "Promoting $BETA_TAG to $STABLE (build run $RUN)"
-
-      - name: Download the beta's files
-        env:
-          VERSION: ${{ steps.check.outputs.version }}
-        run: |
-          mkdir assets
-          gh release download "$BETA_TAG" --repo "$REPO" --dir assets
-          ls -l assets
           # Installed copies read latest.yml to find updates; it must describe
           # this version, or they won't update.
-          test -f assets/latest.yml || { echo "::error::The beta release has no latest.yml."; exit 1; }
-          LATEST=$(sed -n 's/^version: //p' assets/latest.yml | tr -d "'\" \r")
+          gh release download "$BETA_TAG" --repo "$REPO" --pattern latest.yml --dir . \
+            || { echo "::error::The beta release has no latest.yml."; exit 1; }
+          LATEST=$(sed -n 's/^version: //p' latest.yml | tr -d "'\" \r")
           [ "$LATEST" = "$VERSION" ] || {
             echo "::error::The beta was built as $LATEST, not $VERSION, so it can't be promoted as $VERSION. Make a new release instead."; exit 1; }
 
-      - name: Write release notes
-        env:
-          STABLE: ${{ steps.check.outputs.stable_tag }}
-        run: |
-          gh release view "$BETA_TAG" --repo "$REPO" --json body --jq .body | tr -d '\r' > beta_body.md
-          {
-            echo "Promoted from [$BETA_TAG](https://github.com/$REPO/releases/tag/$BETA_TAG): the same build, tested as a beta."
-            echo ""
-            # The beta's Store line said it was for flight testers only.
-            STORE_LINE='- **Microsoft Store** — [install from the Microsoft Store](https://apps.microsoft.com/detail/9NVJX5HK84G2), signed by Microsoft and updated by the Store; this version arrives there for everyone once Microsoft certifies it (usually 1 to 3 days)'
-            sed "s/## MSP++ $BETA_TAG/## MSP++ $STABLE/" beta_body.md \
-              | awk -v line="$STORE_LINE" 'index($0, "- **Microsoft Store**") == 1 { print line; next } { print }'
-          } > release_notes.md
-
-      - name: Create the draft release
-        env:
-          STABLE: ${{ steps.check.outputs.stable_tag }}
-        run: |
           SHA=$(gh api "repos/$REPO/commits/$BETA_TAG" --jq .sha)
-          URL=$(gh release create "$STABLE" assets/* \
-            --repo "$REPO" \
-            --target "$SHA" \
-            --title "MSP++ $STABLE" \
-            --notes-file release_notes.md \
-            --draft)
-          echo "::notice::Draft $STABLE is ready. Open it and choose Publish release: $URL (or the Releases page). Publishing sends the beta's Store package to everyone."
+          LINK="https://github.com/$REPO/releases/new?tag=$STABLE&target=$SHA&title=MSP%2B%2B%20$STABLE"
+          echo "::notice::$BETA_TAG can be promoted. Publish $STABLE here (leave Set as a pre-release unticked): $LINK"
           {
-            echo "### Draft $STABLE is ready"
+            echo "### $BETA_TAG can be promoted to $STABLE"
             echo ""
-            echo "Open the [Releases page](https://github.com/$REPO/releases), edit the **$STABLE** draft and choose **Publish release**."
-            echo "Build & Release then sends the beta's Store package to everyone, without rebuilding."
+            echo "1. Open [this link to publish $STABLE]($LINK). It targets the beta's commit (\`${SHA:0:7}\`)."
+            echo "2. Leave **Set as a pre-release** unticked and choose **Publish release**. The notes can stay empty."
+            echo ""
+            echo "Build & Release then attaches the beta's files and notes and sends the beta's Store package to everyone, without rebuilding."
           } >> "$GITHUB_STEP_SUMMARY"

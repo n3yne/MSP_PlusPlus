@@ -201,6 +201,25 @@
             </div>
           </div>
 
+          <div class="settings-section">
+            <h3 class="settings-section-title">Troubleshooting</h3>
+            <p class="settings-description settings-description-field settings-description-field-spaced">
+              MSP++ keeps a log of warnings and errors from the app, its plugins and the sites in your tabs.
+              <strong>Copy Diagnostics</strong> copies the app, Windows and plugin versions and the end of the log,
+              ready to paste into a message or issue. API keys, passwords and tokens are left out.
+            </p>
+
+            <div class="plugin-import-row settings-update-row">
+              <button type="button" id="btn-copy-diagnostics" class="btn btn-small btn-secondary">
+                Copy Diagnostics
+              </button>
+              <button type="button" id="btn-open-log-folder" class="btn btn-small btn-secondary">
+                Open Log Folder
+              </button>
+              <span id="diagnostics-status" class="plugin-import-status"></span>
+            </div>
+          </div>
+
         </div><!-- #panel-general -->
 
         <!-- Plugins panel -->

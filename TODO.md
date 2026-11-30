@@ -52,7 +52,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] **Password Vault auto-fill inside frames.** Some sign-in pages put the boxes in a frame, where auto-fill can't reach them today.
 - [ ] **Password Vault import from CSV** (Bitwarden, KeePass, Chrome and Edge exports). Moving passwords in one at a time is the biggest hurdle to using the vault.
 - [ ] **Bookmarks Bar folders and import from Chrome or Edge.** Techs keep dozens of customer portal links, and a flat bar of up to 500 gets crowded.
-- [ ] **a log file and a "Copy diagnostics" button.** MSP++ only logs to the developer console, so problems found while testing on Windows are hard to report; a rolling log plus app, plugin and Windows versions in one click would help.
+- [x] **a log file and a "Copy diagnostics" button.** Done in app 0.8.13: a rolling, redacted log in `DATA\logs\` and **Copy Diagnostics** / **Open Log Folder** in Settings → General → Troubleshooting and the Help menu ([Troubleshooting](docs/troubleshooting.md#reporting-a-problem)).
 - [ ] **an end-to-end smoke test** that launches the built app (Playwright's Electron support) on the Windows CI runner. Unit tests can't catch a window that fails to open or a plugin that fails to load.
 
 ## Feature ideas

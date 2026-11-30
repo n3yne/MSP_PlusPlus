@@ -15,6 +15,7 @@ const safeFile = require("../main/safe-file");
 const WindowsHello = require("../main/windows-hello");
 const WindowsSso = require("../main/windows-sso");
 const PrivateClipboard = require("../main/private-clipboard");
+const Logger = require("../main/logger");
 
 const pluginBus = new EventEmitter();
 pluginBus.setMaxListeners(100);
@@ -375,6 +376,8 @@ function buildPluginApi(pluginId, ipcMain) {
       if (typeof plaintext !== "string" || !plaintext) return null;
       try {
         const electron = require("electron");
+        // Never written to the log file, whatever a plugin logs (logger.js).
+        Logger.getShared().addSecret(plaintext);
         if (!electron.safeStorage.isEncryptionAvailable()) return null;
         return electron.safeStorage.encryptString(plaintext).toString("base64");
       } catch { return null; }
@@ -400,7 +403,9 @@ function buildPluginApi(pluginId, ipcMain) {
       try {
         const electron = require("electron");
         if (!electron.safeStorage.isEncryptionAvailable()) return null;
-        return electron.safeStorage.decryptString(Buffer.from(encrypted, "base64"));
+        const plaintext = electron.safeStorage.decryptString(Buffer.from(encrypted, "base64"));
+        Logger.getShared().addSecret(plaintext);
+        return plaintext;
       } catch { return null; }
     },
 

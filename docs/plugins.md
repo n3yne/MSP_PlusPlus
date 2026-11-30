@@ -238,7 +238,7 @@ Publishes an event to every main-process plugin's `api.on()` listeners. The Note
 
 #### `api.log(...args)`
 
-Logs a message to the console with a `[Plugin:<id>]` prefix.
+Logs a message to the console with a `[Plugin:<id>]` prefix. From app 0.8.13 it also goes to the [log file](data-files.md#logs-datalogs), as does anything a plugin's `main.js` prints with `console.*` and any warning or error its renderer or settings script prints. Values passed through `api.encryptCredential` / `api.decryptCredential` and anything named like a key, token or password are redacted, but don't log secrets or ticket contents on purpose.
 
 ```js
 api.log("Hello", { from: "my-plugin" });

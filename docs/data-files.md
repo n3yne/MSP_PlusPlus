@@ -114,6 +114,13 @@ Electron (Chromium) keeps the browsing data for the tabs here. This is where you
 - **Export Settings** (Settings → General) writes a `.json` file where you pick, with the contents of `settings.json` and `plugins-config.json` minus API keys and anything tied to them. **Import Settings** reads the file you pick and replaces the settings it contains in `settings.json` (keeping the API keys saved on this PC, and any setting the file doesn't have, such as those of a plugin the exporting PC didn't have) and the plugin on/off choices in `plugins-config.json`.
 - **Save an encrypted copy…** ([Password Vault](plugins/password-vault.md)) writes a copy of `vault.json`, still encrypted, where you pick (`msp-pp-vault-<date>.json` in Documents by default).
 
-## Logs
+## Logs: `DATA\logs\`
 
-MSP++ doesn't write log files. Messages from the app and plugins go to the developer console only.
+Since MSP++ 0.8.13.
+
+| File | Access | What it holds |
+|---|---|---|
+| `msp-plus-plus.log` | R W | The current log: start-up lines, everything the app and its plugins' `main.js` print, warnings and errors from the app's own windows (main window, side panel, Settings, pop-out toolbars), console errors from sites in tabs and windows (at most 20 a minute per site, repeats of the same error once a minute), crashed or unresponsive pages, and unhandled errors. |
+| `msp-plus-plus.1.log` … `msp-plus-plus.3.log` | R W D | Older logs. When the current log would pass 1 MB it becomes `.1`, the others move up one and `.3` is deleted, so the logs never use more than about 4 MB. |
+
+Before anything is written, saved API keys and passwords (matched by value), `Authorization` headers, values named like a key, token, secret, password or code in URLs and JSON, sign-in details in URLs and JWTs are replaced with `[redacted]`. Page contents and ticket text aren't logged on purpose, but a site's own error message can include part of a page address. **Copy Diagnostics** reads the last 200 lines; **Open Log Folder** opens this folder (both in Settings → General → Troubleshooting and the Help menu). Deleting the files is safe at any time.

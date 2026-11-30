@@ -23,6 +23,7 @@ const MAX_LIST_RESULTS = 30;
 const MAX_PEOPLE_RESULTS = 5;
 const MAX_ASSET_RESULTS = 10;
 const MAX_ARTICLE_RESULTS = 5;
+const MAX_ARTICLE_TEXT_CHARS = 8000;
 const MAX_FILTER_QUERY_CHARS = 512;
 const MAX_TERM_CHARS = 100;
 const MAX_DESCRIPTION_CHARS = 1500;
@@ -144,11 +145,22 @@ const TOOL_LIST = [
   },
   {
     name: "search_solutions",
-    description: "Search the Solutions (knowledge base) articles. Returns titles, links and the start of each article.",
+    description: "Search the Solutions (knowledge base) articles. Returns titles, links and the start of each article. " +
+      "Use get_solution_article to read the whole of an article that looks relevant.",
     parameters: {
       type: "object",
       properties: { term: { type: "string", description: "A few keywords." } },
       required: ["term"],
+    },
+  },
+  {
+    name: "get_solution_article",
+    description: "Read the full text of one Solutions article by its id (from search_solutions). " +
+      "When you answer from an article, name it and give its link.",
+    parameters: {
+      type: "object",
+      properties: { article_id: ID_SCHEMA },
+      required: ["article_id"],
     },
   },
 ];
@@ -527,6 +539,25 @@ async function runLookup(ctx, tool, rawArgs) {
           text: clip(bodyText(a, "description_text", "description"), 800),
         }));
       return { label: `Solutions “${term}”`, data: { articles } };
+    }
+
+    case "get_solution_article": {
+      const id = toId(args.article_id);
+      if (!id) return { error: "article_id must be a number." };
+      const json = await ctx.get("Solution article", "/solutions/articles/" + id);
+      const a = json && typeof json === "object" ? (json.article || json) : null;
+      if (!a || typeof a !== "object" || !idOrNull(a.id)) return { error: "Freshservice returned no article." };
+      const raw = typeof a.description_text === "string" && a.description_text.trim()
+        ? a.description_text
+        : htmlToText(a.description);
+      // Keep the line breaks: steps and lists read better to the AI that way.
+      const body = String(raw).replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
+      const head = "Article " + a.id + ": " + (str(a.title) || "(untitled)") + (a.status === 1 ? " (draft)" : "");
+      return {
+        label: `article ${str(a.title) || "#" + id}`,
+        link: ctx.domain ? `https://${ctx.domain}/support/solutions/articles/${a.id}` : "",
+        text: (head + "\n\n" + body).substring(0, MAX_ARTICLE_TEXT_CHARS),
+      };
     }
   }
   return { error: "Unknown lookup." };

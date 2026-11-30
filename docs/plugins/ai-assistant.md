@@ -40,7 +40,7 @@ All lookups for one question, in either mode, count toward the limit of 8.
 | Groups | All agent groups and their ids |
 | Assets | Find by name, asset tag or serial number, or the assets a person uses; read one with its type fields |
 | Problem, change | One record by number, with planned dates for changes |
-| Solutions | Search articles and read the start of each |
+| Solutions | Search articles (the start of each), then read the whole of any that look relevant |
 
 ## Settings
 

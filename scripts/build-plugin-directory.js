@@ -74,8 +74,14 @@ function checkManifests(plugins) {
         }
       }
     }
-    if (m.stage !== undefined && !PluginStages.isStage(m.stage)) {
-      problems.push(`${p.folder}: "stage" must be one of ${PluginStages.STAGES.map((s) => s.id).join(", ")}`);
+    if (m.stage !== undefined && !PluginStages.isStage(m.stage) && m.stage !== PluginStages.DEPRECATED) {
+      problems.push(`${p.folder}: "stage" must be one of ${PluginStages.STAGES.map((s) => s.id).concat(PluginStages.DEPRECATED).join(", ")}`);
+    }
+    if (m.replacedBy !== undefined) {
+      if (m.stage !== PluginStages.DEPRECATED) problems.push(`${p.folder}: "replacedBy" needs "stage": "deprecated"`);
+      else if (typeof m.replacedBy !== "string" || !ID_PATTERN.test(m.replacedBy) || m.replacedBy === m.id) {
+        problems.push(`${p.folder}: "replacedBy" must be another plugin's id`);
+      } else if (!ids.has(m.replacedBy)) problems.push(`${p.folder}: replaced by "${m.replacedBy}", which isn't a plugin in this repo`);
     }
     if (p.distribution === "directory") {
       if (m.id !== p.folder) problems.push(`${p.folder}: folder name must match the id "${m.id}" for directory plugins`);
@@ -125,7 +131,10 @@ function buildDirectory({ root = ROOT, outDir = path.join(ROOT, "dist-plugins") 
     if (m.minAppVersion) entry.minAppVersion = m.minAppVersion;
     if (m.site) entry.site = true;
     // Only written when not stable, so the index of a stable plugin is unchanged.
-    if (!PluginStages.isStable(m.stage)) entry.stage = PluginStages.normalizeStage(m.stage);
+    if (m.stage === PluginStages.DEPRECATED) {
+      entry.stage = PluginStages.DEPRECATED;
+      if (m.replacedBy) entry.replacedBy = m.replacedBy;
+    } else if (!PluginStages.isStable(m.stage)) entry.stage = PluginStages.normalizeStage(m.stage);
     if (typeof m.changelog === "string" && m.changelog.trim()) entry.changelog = m.changelog.trim();
     entries.push(entry);
   }

@@ -11,6 +11,10 @@
 // "complete" handler), and the articles come from the site plugin, so this
 // plugin holds no keys of its own.
 //
+// Deprecated (0.8.10.2): AI Assistant replaces it. The tab keeps working, with
+// a banner and a weekly reminder that point to Settings → Plugins → Solutions
+// Chat, which has a one-click switch to AI Assistant.
+//
 // The pure helpers at the top are exported for tests when loaded under Node.
 /* global module */
 (function () {
@@ -24,6 +28,18 @@
   const MAX_TICKET_CHARS = 6000;
   const MAX_QUESTION_CHARS = 2000;
   const TICKET_CACHE_MS = 60000;
+  const REMIND_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+  const REMINDED_KEY = "solutions-chat:deprecation-reminded";
+  const DEPRECATION_TEXT = "Solutions Chat is no longer supported and won't get more updates. " +
+    "AI Assistant replaces it: it can search your Solutions articles and read them in full.";
+
+  // True when the deprecation reminder is due: never shown, a week since, or a
+  // time that makes no sense (a clock change).
+  function reminderDue(lastShown, now) {
+    const last = Number(lastShown);
+    if (!Number.isFinite(last) || last <= 0 || last > now) return true;
+    return now - last >= REMIND_EVERY_MS;
+  }
 
   const STOP_WORDS = new Set((
     "a an and are as at be been but by can could did do does for from had has have how i if in into is it its " +
@@ -235,6 +251,8 @@
   }
 
   const lib = {
+    reminderDue,
+    DEPRECATION_TEXT,
     buildQueryPrompt, kbLabel, parseQueries, fallbackQuery, mergeResults, buildAnswerPrompt, answerToHtml, formatHistory,
     fitArticles, localQueries,
   };
@@ -266,6 +284,10 @@
     '    <button type="button" id="sc-new" class="btn btn-small btn-secondary" title="Start a new conversation">New chat</button>' +
     "  </div>" +
     "</div>" +
+    '<div class="sc-deprecated" role="note">' +
+    '  <p>' + escapeHtml(DEPRECATION_TEXT) + "</p>" +
+    '  <button type="button" id="sc-switch" class="btn btn-small btn-primary">Switch to AI Assistant</button>' +
+    "</div>" +
     '<div id="sc-messages" class="sc-messages" aria-live="polite"></div>' +
     '<div class="sc-composer">' +
     '  <div class="sc-composer-row">' +
@@ -282,6 +304,34 @@
   const elSend = panel.querySelector("#sc-send");
   const elUseTicket = panel.querySelector("#sc-use-ticket");
   const elCheckTicket = panel.querySelector("#sc-check-ticket");
+
+  // ----- Deprecation -----
+  // Settings → Plugins → Solutions Chat has the switch (installing and removing
+  // plugins only works from the Settings window).
+  function openSwitchSettings() {
+    try {
+      if (window.backupAPI && typeof window.backupAPI.openSettingsWindow === "function") {
+        window.backupAPI.openSettingsWindow({ plugin: "solutions-chat" });
+      }
+    } catch (e) { console.error("[SolutionsChat]", e); }
+  }
+  panel.querySelector("#sc-switch").addEventListener("click", openSwitchSettings);
+
+  (function remindOncePerWeek() {
+    // MSP++ 0.8.13 and later remind about deprecated plugins themselves.
+    if (api.features && api.features.deprecatedPluginNotices === true) return;
+    const now = Date.now();
+    let last = 0;
+    try { last = Number(localStorage.getItem(REMINDED_KEY)) || 0; } catch { /* no storage: remind */ }
+    if (!reminderDue(last, now) || typeof api.ui.notify !== "function") return;
+    try { localStorage.setItem(REMINDED_KEY, String(now)); } catch { /* reminded again next start */ }
+    api.ui.notify({
+      type: "solutions-chat-deprecated",
+      title: "Solutions Chat is no longer supported",
+      desc: "Switch to AI Assistant, which can search and read your Solutions articles.",
+      action: { label: "Switch", onClick: openSwitchSettings },
+    });
+  }());
 
   let history = [];
   let busy = false;

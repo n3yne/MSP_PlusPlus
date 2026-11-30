@@ -107,8 +107,42 @@ describe("checkManifests stage", () => {
 
   test("refuses anything else, including other spellings", () => {
     for (const stage of ["Beta", "RC", "nightly", "", 3]) {
-      expect(checkManifests([plugin(stage)]).join("\n")).toMatch(/"stage" must be one of pre-alpha, alpha, beta, rc, stable/);
+      expect(checkManifests([plugin(stage)]).join("\n")).toMatch(/"stage" must be one of pre-alpha, alpha, beta, rc, stable, deprecated/);
     }
+  });
+});
+
+describe("checkManifests deprecated", () => {
+  const plugin = (id, extra) => ({
+    folder: id,
+    manifest: Object.assign({ id, name: id, description: "d", category: "Tickets", distribution: "directory", version: "1.0.0" }, extra),
+    distribution: "directory",
+  });
+
+  test("accepts a deprecated plugin, with or without a replacement in the repo", () => {
+    expect(checkManifests([plugin("old", { stage: "deprecated" })])).toEqual([]);
+    expect(checkManifests([plugin("old", { stage: "deprecated", replacedBy: "new" }), plugin("new")])).toEqual([]);
+  });
+
+  test("refuses replacedBy without deprecated, on itself, or naming an unknown plugin", () => {
+    expect(checkManifests([plugin("old", { stage: "beta", replacedBy: "new" }), plugin("new")]).join("\n")).toMatch(/needs "stage": "deprecated"/);
+    expect(checkManifests([plugin("old", { stage: "deprecated", replacedBy: "old" })]).join("\n")).toMatch(/another plugin's id/);
+    expect(checkManifests([plugin("old", { stage: "deprecated", replacedBy: "Bad Id" })]).join("\n")).toMatch(/another plugin's id/);
+    expect(checkManifests([plugin("old", { stage: "deprecated", replacedBy: "gone" })]).join("\n")).toMatch(/isn't a plugin in this repo/);
+  });
+});
+
+describe("buildDirectory deprecated", () => {
+  const root = makeRoot([
+    ["old-thing", { id: "old-thing", name: "Old", version: "1.0.1", description: "d", category: "Tickets", distribution: "directory", stage: "deprecated", replacedBy: "new-thing" }],
+    ["new-thing", { id: "new-thing", name: "New", version: "1.0.0", description: "d", category: "Tickets", distribution: "directory" }],
+  ]);
+
+  test("writes deprecated and replacedBy to the index, and the app reads them", () => {
+    const index = buildDirectory({ root, outDir: path.join(root, "out") });
+    const old = index.plugins.find((p) => p.id === "old-thing");
+    expect(old).toMatchObject({ stage: "deprecated", replacedBy: "new-thing" });
+    expect("replacedBy" in index.plugins.find((p) => p.id === "new-thing")).toBe(false);
   });
 });
 

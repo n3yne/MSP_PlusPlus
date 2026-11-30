@@ -112,6 +112,11 @@ function parseIndex(json, indexUrl, logger = console) {
       site: e.site === true,
       // Release stage (plugin-stages.js); missing or unknown is stable.
       stage: PluginStages.normalizeStage(e.stage),
+      // A deprecated plugin's last version (ranks as stable for updates), and
+      // the plugin that replaces it, if any.
+      deprecated: PluginStages.isDeprecated(e.stage),
+      replacedBy: PluginStages.isDeprecated(e.stage) && typeof e.replacedBy === "string" &&
+        ID_PATTERN.test(e.replacedBy) && e.replacedBy !== e.id ? e.replacedBy : "",
     });
   }
   return { plugins };

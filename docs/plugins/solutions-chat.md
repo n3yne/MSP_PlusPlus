@@ -2,7 +2,11 @@
 
 [Docs home](../README.md) › [All plugins](README.md) › Solutions Chat
 
-**Stage:** [Alpha](../plugin-release-stages.md) · **Category:** AI · **Side panel tab:** 📚 Solutions · **Needs:** [AI Features](ai-features.md) and [Freshservice](freshservice.md) with [its API](freshservice.md#the-freshservice-api) (installed together)
+**Stage:** [Deprecated](../plugin-release-stages.md) · **Category:** AI · **Side panel tab:** 📚 Solutions · **Needs:** [AI Features](ai-features.md) and [Freshservice](freshservice.md) with [its API](freshservice.md#the-freshservice-api) (installed together)
+
+> **Solutions Chat is no longer supported** (from version 0.8.10.2, November 2026) and won't get more updates. [AI Assistant](ai-assistant.md) replaces it: it can search your Solutions articles and read them in full, and it uses the same AI Features and Freshservice setup.
+>
+> **To switch:** open **Settings → Plugins → Solutions Chat** and click **Switch to AI Assistant**. It installs AI Assistant (or turns it on, if it's already installed), removes Solutions Chat when MSP++ restarts, and offers **Restart now**. Until you switch, the Solutions tab keeps working, shows a banner, and MSP++ reminds you at most once a week (MSP++ 0.8.13 and later show that reminder themselves). See [Deprecated plugins](../plugin-release-stages.md#deprecated-plugins).
 
 A chat that answers questions from your Freshservice **Solutions** (knowledge base) articles, and only from them.
 
@@ -17,13 +21,14 @@ A chat that answers questions from your Freshservice **Solutions** (knowledge ba
 
 **Settings → Plugins → Solutions Chat** has no settings of its own. It shows:
 
+- the deprecation notice with **Switch to AI Assistant**,
 - whether [AI Features](ai-features.md) has a provider set up,
 - whether [the Freshservice API](freshservice.md#the-freshservice-api) is connected,
 - **Test a Solutions search**, which checks that your API key can read Solutions articles.
 
 ## Data
 
-None of its own. It uses the AI Features and Freshservice settings.
+None of its own. It uses the AI Features and Freshservice settings. The main window keeps when it last showed the weekly reminder (`solutions-chat:deprecation-reminded` in its local storage).
 
 ## Limits and known issues
 
@@ -34,5 +39,6 @@ None of its own. It uses the AI Features and Freshservice settings.
 
 ## See also
 
+- [AI Assistant](ai-assistant.md), which replaces it
 - [AI Features](ai-features.md) and [AI provider setup](ai-providers.md)
 - [Freshservice](freshservice.md)

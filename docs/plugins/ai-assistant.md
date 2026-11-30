@@ -98,4 +98,4 @@ Chats are saved in `chats.json` in the plugin's data folder (`plugins\ai-assista
 
 - [AI Features](ai-features.md) and [AI provider setup](ai-providers.md)
 - [Freshservice](freshservice.md)
-- [Solutions Chat](solutions-chat.md), for answers that come only from your Solutions articles, with citations
+- [Solutions Chat](solutions-chat.md), the deprecated Solutions-only chat this replaces

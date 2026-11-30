@@ -123,3 +123,22 @@ describe("solutions-chat for chat-website providers", () => {
     expect(out[0].truncated).toBe(true);
   });
 });
+
+describe("solutions-chat deprecation reminder", () => {
+  const WEEK = 7 * 24 * 60 * 60 * 1000;
+  const now = 1_800_000_000_000;
+  test("is due the first time, after a week, and after a clock jump back", () => {
+    expect(chat.reminderDue(0, now)).toBe(true);
+    expect(chat.reminderDue("garbage", now)).toBe(true);
+    expect(chat.reminderDue(now - WEEK, now)).toBe(true);
+    expect(chat.reminderDue(now + 1000, now)).toBe(true);
+  });
+  test("isn't due within the week", () => {
+    expect(chat.reminderDue(now - WEEK + 1, now)).toBe(false);
+    expect(chat.reminderDue(now - 1000, now)).toBe(false);
+  });
+  test("names the replacement", () => {
+    expect(chat.DEPRECATION_TEXT).toMatch(/AI Assistant/);
+  });
+});
+

@@ -55,6 +55,19 @@ describe("plugin-stages", () => {
   });
 });
 
+describe("deprecated", () => {
+  test("isn't an update stage, ranks as stable, and has its own label", () => {
+    expect(PluginStages.isStage("deprecated")).toBe(false);
+    expect(PluginStages.isDeprecated(" Deprecated ")).toBe(true);
+    expect(PluginStages.isDeprecated("beta")).toBe(false);
+    expect(PluginStages.normalizeStage("deprecated")).toBe("stable");
+    expect(PluginStages.meetsStage("deprecated", "stable")).toBe(true);
+    expect(PluginStages.displayInfo("deprecated").label).toBe("Deprecated");
+    expect(PluginStages.displayInfo("beta").label).toBe("Beta");
+    expect(PluginStages.updateStageFor({ pluginUpdateStage: "deprecated" }, "x")).toBe("beta");
+  });
+});
+
 describe("plugin docs show each plugin's stage", () => {
   const fs = require("fs");
   const path = require("path");
@@ -66,7 +79,7 @@ describe("plugin docs show each plugin's stage", () => {
   const stagesPage = fs.readFileSync(path.join(root, "docs", "plugin-release-stages.md"), "utf8");
 
   test.each(plugins.map((m) => [m.id, m]))("%s", (id, m) => {
-    const label = PluginStages.info(m.stage).label;
+    const label = PluginStages.displayInfo(m.stage).label;
     const page = fs.readFileSync(path.join(root, "docs", "plugins", id + ".md"), "utf8");
     expect(page).toContain("**Stage:** [" + label + "](../plugin-release-stages.md)");
     expect(readme).toMatch(new RegExp("\\(" + id + "\\.md\\) \\| " + label + " \\|"));

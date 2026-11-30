@@ -532,12 +532,199 @@ describe("ai-assistant prompt settings", () => {
   });
 
   test("settings default off and are validated", () => {
-    expect(aaMain.defaultSettings).toEqual({ aiAssistantOnlyProvidedData: false, aiAssistantInstructions: "" });
+    expect(aaMain.defaultSettings).toEqual({ aiAssistantOnlyProvidedData: false, aiAssistantInstructions: "", aiAssistantKeepDays: 7 });
     expect(aaMain.validateSettings({})).toBe(true);
     expect(aaMain.validateSettings({ aiAssistantOnlyProvidedData: true, aiAssistantInstructions: "Be brief." })).toBe(true);
     expect(aaMain.validateSettings({ aiAssistantOnlyProvidedData: "yes" })).toBe(false);
     expect(aaMain.validateSettings({ aiAssistantInstructions: 5 })).toBe(false);
     expect(aaMain.validateSettings({ aiAssistantInstructions: "x".repeat(aaMain.MAX_INSTRUCTIONS + 1) })).toBe(false);
     expect(aaMain.MAX_INSTRUCTIONS).toBe(aa.MAX_CUSTOM_INSTRUCTIONS);
+  });
+});
+
+// ===== Multiple chats: tabs and history =====
+
+describe("ai-assistant chats", () => {
+  const aaMain = require("../plugins/ai-assistant/main");
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+
+  const DAY = 24 * 60 * 60 * 1000;
+  const NOW = Date.parse("2026-11-30T12:00:00Z");
+  const iso = (ms) => new Date(ms).toISOString();
+  function chat(id, extra) {
+    return Object.assign({
+      id, title: "Chat " + id, createdAt: iso(NOW - DAY), updatedAt: iso(NOW - DAY), closedAt: "",
+      messages: [{ role: "user", text: "q" }, { role: "assistant", text: "a", fetched: [], linkBase: "", toolMode: true }],
+    }, extra);
+  }
+
+  test("chat ids are accepted by the store and by AI Features' chatId check", () => {
+    const id = aa.newChatId();
+    expect(id).toMatch(/^aa-[a-z0-9-]+$/);
+    expect(id).toMatch(/^[\w-]{1,64}$/);
+    expect(aa.sanitizeStore({ chats: [chat(id)] }).chats.length).toBe(1);
+  });
+
+  test("tab titles come from the first question, with the open ticket first", () => {
+    expect(aa.chatTitle("  why   is the VPN down? ", "")).toBe("why is the VPN down?");
+    expect(aa.chatTitle("summarise this", "4521")).toBe("#4521 summarise this");
+    expect(aa.chatTitle("what about #4521?", "4521")).toBe("what about #4521?");
+    expect(aa.chatTitle("", "")).toBe("New chat");
+    expect(aa.chatTitle("x".repeat(200), "").length).toBeLessThanOrEqual(60);
+  });
+
+  test("the store keeps open tabs in order, at most 8, and sorts closed chats newest first", () => {
+    const open = [];
+    for (let i = 0; i < 10; i++) open.push(chat("aa-o" + i));
+    const closed = [
+      chat("aa-c1", { closedAt: iso(NOW - 3 * DAY) }),
+      chat("aa-c2", { closedAt: iso(NOW - DAY) }),
+    ];
+    const store = aa.sanitizeStore({ activeId: "aa-o2", chats: closed.concat(open) });
+    const ids = store.chats.map((c) => c.id);
+    expect(ids.slice(0, 8)).toEqual(open.slice(0, 8).map((c) => c.id));
+    // The two extra open chats become closed ones.
+    expect(store.chats.filter((c) => !c.closedAt).length).toBe(8);
+    expect(ids).toContain("aa-o9");
+    expect(ids.indexOf("aa-c2")).toBeLessThan(ids.indexOf("aa-c1"));
+    expect(store.activeId).toBe("aa-o2");
+  });
+
+  test("the store drops bad chats, duplicates, unsafe links and empty closed chats", () => {
+    const store = aa.sanitizeStore({
+      activeId: "aa-gone",
+      chats: [
+        chat("aa-a", { messages: [
+          { role: "user", text: "hi" },
+          { role: "assistant", text: "yo", fetched: [{ label: "Ticket #1", link: "javascript:alert(1)" }], linkBase: "http://x/" },
+          { role: "system", text: "nope" },
+          { role: "error", text: "" },
+        ] }),
+        chat("aa-a"),
+        chat("bad id"),
+        null,
+        chat("aa-empty", { closedAt: iso(NOW), messages: [] }),
+      ],
+    });
+    expect(store.chats.map((c) => c.id)).toEqual(["aa-a"]);
+    const msgs = store.chats[0].messages;
+    expect(msgs.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(msgs[1].fetched[0].link).toBe("");
+    expect(msgs[1].linkBase).toBe("");
+    expect(store.activeId).toBe("aa-a");
+  });
+
+  test("long chats keep their latest messages", () => {
+    const messages = [];
+    for (let i = 0; i < aa.MAX_CHAT_MESSAGES + 10; i++) messages.push({ role: "user", text: "m" + i });
+    const c = aa.sanitizeChat(chat("aa-long", { messages }));
+    expect(c.messages.length).toBe(aa.MAX_CHAT_MESSAGES);
+    expect(c.messages[c.messages.length - 1].text).toBe("m" + (aa.MAX_CHAT_MESSAGES + 9));
+  });
+
+  test("closed chats are pruned by the Keep closed chats for setting; open tabs never are", () => {
+    const store = aa.sanitizeStore({ chats: [
+      chat("aa-open", { updatedAt: iso(NOW - 400 * DAY) }),
+      chat("aa-new", { closedAt: iso(NOW - 2 * DAY) }),
+      chat("aa-old", { closedAt: iso(NOW - 10 * DAY) }),
+      chat("aa-older", { closedAt: iso(NOW - 40 * DAY) }),
+    ] });
+    const ids = (days) => aa.pruneStore(store, days, NOW).chats.map((c) => c.id);
+    expect(ids(7)).toEqual(["aa-open", "aa-new"]);
+    expect(ids(30)).toEqual(["aa-open", "aa-new", "aa-old"]);
+    expect(ids(90)).toEqual(["aa-open", "aa-new", "aa-old", "aa-older"]);
+    expect(ids(0)).toEqual(["aa-open"]);
+    // An unknown value falls back to the default (7 days).
+    expect(ids(5)).toEqual(ids(aa.DEFAULT_KEEP_DAYS));
+    expect(aa.DEFAULT_KEEP_DAYS).toBe(7);
+  });
+
+  test("at most 100 closed chats are kept", () => {
+    const list = [];
+    for (let i = 0; i < 120; i++) list.push(chat("aa-c" + i, { closedAt: iso(NOW - i * 1000) }));
+    const store = aa.sanitizeStore({ chats: list });
+    expect(store.chats.length).toBe(aa.MAX_CLOSED_CHATS);
+    expect(store.chats[0].id).toBe("aa-c0");
+  });
+
+  test("the prompt history leaves out questions that failed", () => {
+    const h = aa.historyFromMessages([
+      { role: "user", text: "q1" },
+      { role: "error", text: "AI Features isn't set up" },
+      { role: "user", text: "q2" },
+      { role: "assistant", text: "a2" },
+      { role: "user", text: "q3" },
+    ]);
+    expect(h).toEqual([{ role: "user", text: "q2" }, { role: "assistant", text: "a2" }]);
+  });
+
+  test("the tab retired for a new one is the least recently used idle one", () => {
+    const tabs = [
+      chat("aa-1", { updatedAt: iso(NOW - 5 * DAY) }),
+      chat("aa-2", { updatedAt: iso(NOW - 9 * DAY) }),
+      chat("aa-3", { updatedAt: iso(NOW - 1 * DAY) }),
+    ];
+    expect(aa.tabToRetire(tabs, "aa-3", () => false).id).toBe("aa-2");
+    expect(aa.tabToRetire(tabs, "aa-3", (id) => id === "aa-2").id).toBe("aa-1");
+    expect(aa.tabToRetire(tabs, "aa-1", () => true)).toBe(null);
+  });
+
+  test("history dates", () => {
+    const now = new Date(2026, 10, 30, 15, 0);
+    expect(aa.historyDate(new Date(2026, 10, 30, 9, 5).toISOString(), now)).toBe("Today 09:05");
+    expect(aa.historyDate(new Date(2026, 10, 29, 18, 30).toISOString(), now)).toBe("Yesterday 18:30");
+    expect(aa.historyDate(new Date(2026, 10, 24, 10, 0).toISOString(), now)).toBe("Tue 24 Nov");
+    expect(aa.historyDate(new Date(2025, 0, 2, 10, 0).toISOString(), now)).toBe("Thu 2 Jan 2025");
+    expect(aa.historyDate("nonsense", now)).toBe("");
+  });
+
+  test("Keep closed chats for accepts only its choices, default 7", () => {
+    expect(aaMain.defaultSettings.aiAssistantKeepDays).toBe(7);
+    for (const d of [0, 7, 30, 90]) expect(aaMain.validateSettings({ aiAssistantKeepDays: d })).toBe(true);
+    for (const d of [1, -7, "7", null, 365]) expect(aaMain.validateSettings({ aiAssistantKeepDays: d })).toBe(false);
+  });
+
+  test("main saves and loads chats.json, pruning by the setting and recovering a broken file", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aa-chats-"));
+    const handlers = {};
+    const messages = {};
+    let settings = { aiAssistantKeepDays: 7 };
+    aaMain.init({
+      getDataPath: () => dir,
+      getSettings: () => settings,
+      handle: (name, fn) => { handlers[name] = fn; },
+      onMessage: (name, fn) => { messages[name] = fn; },
+      log: () => {},
+    });
+    try {
+      expect((await handlers.load()).store.chats).toEqual([]);
+      const now = Date.now();
+      const res = await handlers.save({ activeId: "aa-b", chats: [
+        chat("aa-a"), chat("aa-b"),
+        chat("aa-c", { closedAt: iso(now - DAY) }),
+        chat("aa-d", { closedAt: iso(now - 20 * DAY) }),
+      ] });
+      expect(res).toEqual({ ok: true, count: 3 });
+      let loaded = await handlers.load();
+      expect(loaded.store.activeId).toBe("aa-b");
+      expect(loaded.store.chats.map((c) => c.id)).toEqual(["aa-a", "aa-b", "aa-c"]);
+
+      settings = { aiAssistantKeepDays: 0 };
+      loaded = await handlers.load();
+      expect(loaded.store.chats.map((c) => c.id)).toEqual(["aa-a", "aa-b"]);
+
+      messages["save-sync"]({ chats: [chat("aa-z")] });
+      expect((await handlers.load()).store.chats.map((c) => c.id)).toEqual(["aa-z"]);
+
+      fs.writeFileSync(path.join(dir, "chats.json"), "{broken");
+      loaded = await handlers.load();
+      expect(loaded.ok).toBe(true);
+      expect(loaded.store.chats).toEqual([]);
+      expect(fs.readdirSync(dir).some((f) => f.startsWith("chats.json.corrupt-"))).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -62,6 +62,7 @@ Plugins get their own folder through `api.getDataPath()`. It is created the firs
 | `time-tracker\timers.json` | R W | Running and stopped timers, and the log of time logged in the last 90 days (for the daily summary). If it can't be read, it is kept as `timers.json.corrupt-<time>` and a new list is started. |
 | `follow-ups\reminders.json` | R W | Follow-up reminders (site, ticket, subject, link, note, when it's due, whether it has gone off). If it can't be read, it is kept as `reminders.json.corrupt-<time>` and a new list is started. |
 | `recent-tickets\recent.json` | R W | The Recent Tickets list (site, ticket, subject, link, when it was last viewed, pinned). If it can't be read, it is kept as `recent.json.corrupt-<time>` and a new list is started. |
+| `ai-assistant\chats.json` | R W | [AI Assistant](plugins/ai-assistant.md) chats: open tabs and closed chats kept under **Keep closed chats for**, with their questions, answers and the names of what was looked up. If it can't be read, it is kept as `chats.json.corrupt-<time>` and the Assistant starts with no chats. |
 | `ticket-notifications\state.json` | R W | Which tickets and updates have already been seen. |
 | `password-vault\vault.json` | R W D | The [Password Vault](plugins/password-vault.md), fully encrypted with your master password. Deleted only by **Delete the vault**. |
 | `password-vault\vault.json.bak` | R W D | The vault as it was before the last save, encrypted the same way. |

@@ -13,7 +13,20 @@ A general AI chat in the side panel that can look things up in Freshservice to a
 - **Looked up** – Under every answer is a list of what was looked up, which is also exactly what was sent to the AI with your question. Items with a link open in a new tab; failed lookups are marked.
 - **Ticket links** – Ticket numbers in an answer (#1234) open the ticket in a new tab.
 - **Copy** or **Add to note** puts the answer on the clipboard or into the [Notes tab](note-backup.md) (a snapshot is saved first).
-- **New chat** forgets the conversation. Within a chat, the last few questions and answers go with each new question.
+- **New chat** starts another conversation in a new tab. Within a chat, the last few questions and answers go with each new question.
+
+### Chats, tabs and history
+
+Each chat has its own tab under the Assistant header, so you can keep one going per ticket or research topic. A tab is named after the chat's first question, with the open ticket's number first when **Use the open ticket** was on (for example "#4521 summarise this ticket"). Hover a tab for its full name.
+
+- **Switch** by clicking a tab. Each chat keeps its own conversation, and whatever you'd typed but not sent.
+- **Working and new answers.** A spinning dot means the chat is waiting for an answer; a blue dot means an answer arrived while you were looking at another chat. With Azure OpenAI, OpenAI or Anthropic, several chats can be working at once.
+- **Close** a tab with its **×** (or middle-click it). A chat with messages moves to **🕘 History**; an empty one is just closed. A reply still on its way is dropped. Closing the last tab opens a new empty one.
+- **Up to 8 tabs.** Opening a 9th moves the tab you used longest ago to History (never one that's still working on an answer). **New chat** reuses an empty tab if there is one.
+- **🕘 History** lists closed chats, newest first, with when they were last used and how many questions they have. Search them by title or question, click one to open it in a tab again, **✕** deletes one, and **Clear all** deletes every closed chat (open tabs are kept). Closed chats are removed after the time set in **Keep closed chats for** (7 days by default), and at most 100 are kept.
+- Open tabs and the history come back when you restart MSP++.
+
+The Copilot website handles one request at a time, so with it only one chat can be waiting for Copilot. While it is, the other chats say "Copilot is answering in …" and their **Ask** waits until it's done (closing the waiting chat frees it straight away). The other providers have no such limit.
 
 ### How it finds data
 
@@ -26,7 +39,7 @@ Which way it works depends on the provider chosen in [AI Features](ai-features.m
 
 All lookups for one question, in either mode, count toward the limit of 8.
 
-**On the Copilot website, one Assistant conversation is one Copilot chat.** Lookup rounds and follow-up questions continue the same chat until you click **New chat** (or another feature, such as Suggest, uses the Copilot window in between, which starts a fresh chat next time). The request is pasted into Copilot's message box so its line breaks don't send it early. You press **Send** in the Copilot window and then use its reply, once per round, so a question that needs more data takes two or three Sends. With **Send Automatically** turned on in AI Features, the rounds run by themselves. The status line in the Assistant tab says when Copilot is waiting for you.
+**On the Copilot website, each Assistant chat is its own Copilot chat.** Lookup rounds and follow-up questions continue the same Copilot chat while it's the one open in the Copilot window. Asking in a different Assistant chat, or another feature such as Suggest using the Copilot window, starts a fresh Copilot chat next time; the Assistant chat's last few questions and answers are sent with the question, so it keeps the context. The request is pasted into Copilot's message box so its line breaks don't send it early. You press **Send** in the Copilot window and then use its reply, once per round, so a question that needs more data takes two or three Sends. With **Send Automatically** turned on in AI Features, the rounds run by themselves. The status line in the Assistant tab says when Copilot is waiting for you.
 
 ### What it can look up
 
@@ -50,6 +63,12 @@ All lookups for one question, in either mode, count toward the limit of 8.
 - whether [the Freshservice API](freshservice.md#the-freshservice-api) is connected,
 - **Test a ticket lookup**, which reads a ticket the way the assistant does.
 
+Under **Chats**:
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Keep closed chats for** | 7 days | How long a closed chat stays in **🕘 History**: Don't keep, 7, 30 or 90 days. With **Don't keep**, closing a tab deletes the chat. Open tabs are always kept. |
+
 Under **Prompt**:
 
 | Setting | Default | What it does |
@@ -59,7 +78,9 @@ Under **Prompt**:
 
 ## Data
 
-Two settings in `settings.json`: `aiAssistantOnlyProvidedData` (true/false) and `aiAssistantInstructions` (text). Otherwise it uses the AI Features and Freshservice settings, and keeps the conversation in memory only (it's gone when you click New chat or restart).
+Three settings in `settings.json`: `aiAssistantOnlyProvidedData` (true/false), `aiAssistantInstructions` (text) and `aiAssistantKeepDays` (0, 7, 30 or 90). Otherwise it uses the AI Features and Freshservice settings.
+
+Chats are saved in `chats.json` in the plugin's data folder (`plugins\ai-assistant\` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id)): every open tab and the closed chats still within **Keep closed chats for**, each with its questions, answers and the list of what was looked up (the looked-up data itself isn't saved). It stays on this PC; settings export doesn't include it. If the file can't be read, it's kept as `chats.json.corrupt-<time>` and the Assistant starts with no chats.
 
 ## Limits and known issues
 
@@ -69,6 +90,7 @@ Two settings in `settings.json`: `aiAssistantOnlyProvidedData` (true/false) and 
 - Results are trimmed (about 6,000 characters each, 8,000 for a ticket) and lists are capped (30 tickets, 10 assets, 5 people, 5 articles), so very long tickets or big lists are cut short.
 - When the AI asks for more data, each question takes several AI requests (one per round of lookups), which count toward your provider's usage. On the Copilot website that means one Send per round.
 - An AI without tool calling sometimes answers without asking for the data it needs, or asks in a format MSP++ can't read. Then you get its answer as it is. Rephrasing ("look up …") usually helps.
+- Chats are saved on this PC only, in plain text like your notes. Use **Don't keep** and close tabs you're done with if you'd rather not keep answers about tickets on disk.
 - Freshservice only for now. Another site plugin can take part by answering the same `assistant-tools` and `assistant-lookup` handlers.
 - Not yet tested against a live Freshservice account or a live Azure OpenAI deployment.
 

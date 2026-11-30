@@ -420,7 +420,159 @@
     return out.join("");
   }
 
+  // ===================== Chats (tabs and history) =====================
+  //
+  // A chat: { id, title, createdAt, updatedAt, closedAt, messages }. closedAt
+  // is "" while it's an open tab, else when it went to the history list.
+  // messages: { role: "user", text } | { role: "assistant", text, fetched,
+  // linkBase, toolMode } | { role: "error", text }.
+  // The store saved to chats.json: { version, activeId, chats } with open tabs
+  // in tab order first, then closed chats newest first.
+
+  const MAX_OPEN_CHATS = 8;
+  const MAX_CLOSED_CHATS = 100;
+  const MAX_CHAT_MESSAGES = 200;
+  const MAX_MESSAGE_CHARS = 20000;
+  const MAX_TITLE_CHARS = 60;
+  const MAX_FETCHED = 30;
+  const KEEP_DAYS_CHOICES = [0, 7, 30, 90];
+  const DEFAULT_KEEP_DAYS = 7;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const CHAT_ID_RE = /^aa-[a-z0-9-]{1,40}$/;
+
+  function newChatId() {
+    return "aa-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  }
+
+  // A tab's name from the chat's first question, with the open ticket first
+  // when the question was asked about one.
+  function chatTitle(question, ticketId) {
+    const q = String(question || "").replace(/\s+/g, " ").trim();
+    const prefix = ticketId && !q.includes("#" + ticketId) ? "#" + ticketId + " " : "";
+    return clip(prefix + q, MAX_TITLE_CHARS - 1) || "New chat";
+  }
+
+  function str(v, max) {
+    return typeof v === "string" ? v.substring(0, max) : "";
+  }
+
+  function isoOrEmpty(v) {
+    if (typeof v !== "string" || v.length > 40) return "";
+    const t = Date.parse(v);
+    return Number.isFinite(t) ? new Date(t).toISOString() : "";
+  }
+
+  function sanitizeMessage(m) {
+    if (!m || typeof m !== "object") return null;
+    const text = str(m.text, MAX_MESSAGE_CHARS);
+    if (m.role === "user" || m.role === "error") return text ? { role: m.role, text } : null;
+    if (m.role !== "assistant") return null;
+    const fetched = (Array.isArray(m.fetched) ? m.fetched : []).slice(0, MAX_FETCHED).map(function (f) {
+      const link = str(f && f.link, 2048);
+      return {
+        tool: str(f && f.tool, 60),
+        label: str(f && f.label, 300) || str(f && f.tool, 60) || "data",
+        link: /^https:\/\//.test(link) ? link : "",
+        error: str(f && f.error, 300),
+      };
+    });
+    const linkBase = str(m.linkBase, 2048);
+    return { role: "assistant", text, fetched, linkBase: /^https:\/\//.test(linkBase) ? linkBase : "", toolMode: m.toolMode === true };
+  }
+
+  function sanitizeChat(c) {
+    if (!c || typeof c !== "object" || Array.isArray(c)) return null;
+    const id = str(c.id, 64);
+    if (!CHAT_ID_RE.test(id)) return null;
+    const createdAt = isoOrEmpty(c.createdAt) || new Date().toISOString();
+    const messages = (Array.isArray(c.messages) ? c.messages : []).map(sanitizeMessage).filter(Boolean).slice(-MAX_CHAT_MESSAGES);
+    return {
+      id,
+      title: str(c.title, MAX_TITLE_CHARS) || "New chat",
+      createdAt,
+      updatedAt: isoOrEmpty(c.updatedAt) || createdAt,
+      closedAt: isoOrEmpty(c.closedAt),
+      messages,
+    };
+  }
+
+  // Cleans a store read from disk or sent by the window: one entry per id, at
+  // most MAX_OPEN_CHATS open, closed ones newest first, empty closed ones dropped.
+  function sanitizeStore(data) {
+    const list = data && Array.isArray(data.chats) ? data.chats : [];
+    const seen = new Set();
+    const open = [];
+    const closed = [];
+    for (const raw of list) {
+      const c = sanitizeChat(raw);
+      if (!c || seen.has(c.id)) continue;
+      seen.add(c.id);
+      if (!c.closedAt && open.length < MAX_OPEN_CHATS) open.push(c);
+      else if (c.messages.length) closed.push(Object.assign(c, { closedAt: c.closedAt || c.updatedAt }));
+    }
+    closed.sort((a, b) => (a.closedAt < b.closedAt ? 1 : a.closedAt > b.closedAt ? -1 : 0));
+    const activeId = data && open.some((c) => c.id === data.activeId) ? data.activeId : (open[0] ? open[0].id : "");
+    return { version: 1, activeId, chats: open.concat(closed.slice(0, MAX_CLOSED_CHATS)) };
+  }
+
+  // Drops closed chats older than keepDays (all of them for 0).
+  function pruneStore(store, keepDays, now) {
+    const days = KEEP_DAYS_CHOICES.includes(keepDays) ? keepDays : DEFAULT_KEEP_DAYS;
+    const cutoff = (typeof now === "number" ? now : Date.now()) - days * DAY_MS;
+    const chats = store.chats.filter(function (c) {
+      if (!c.closedAt) return true;
+      return days > 0 && Date.parse(c.closedAt) >= cutoff;
+    });
+    return Object.assign({}, store, { chats });
+  }
+
+  // The conversation so far as { role, text } pairs for the prompt: questions
+  // that got an answer, and the answers. Failed questions are left out.
+  function historyFromMessages(messages) {
+    const out = [];
+    const list = Array.isArray(messages) ? messages : [];
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      const next = list[i + 1];
+      if (m.role === "user" && next && next.role === "assistant") {
+        out.push({ role: "user", text: m.text }, { role: "assistant", text: next.text });
+        i++;
+      }
+    }
+    return out;
+  }
+
+  // Which open chat to move to history when there are too many tabs: the one
+  // used longest ago that isn't `keepId` and isn't working on an answer.
+  function tabToRetire(openChats, keepId, isBusy) {
+    let pick = null;
+    for (const c of openChats) {
+      if (c.id === keepId || (isBusy && isBusy(c.id))) continue;
+      if (!pick || c.updatedAt < pick.updatedAt) pick = c;
+    }
+    return pick;
+  }
+
+  // "Today 14:05", "Yesterday", "Mon 3 Nov" style label for the history list.
+  function historyDate(iso, now) {
+    const d = new Date(iso);
+    if (!Number.isFinite(d.getTime())) return "";
+    const n = now ? new Date(now) : new Date();
+    const pad = (x) => String(x).padStart(2, "0");
+    const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    if (sameDay(d, n)) return "Today " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    const y = new Date(n.getTime());
+    y.setDate(y.getDate() - 1);
+    if (sameDay(d, y)) return "Yesterday " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return days[d.getDay()] + " " + d.getDate() + " " + months[d.getMonth()] +
+      (d.getFullYear() !== n.getFullYear() ? " " + d.getFullYear() : "");
+  }
+
   const lib = {
+    newChatId, chatTitle, sanitizeChat, sanitizeStore, pruneStore, historyFromMessages, tabToRetire, historyDate,
+    MAX_OPEN_CHATS, MAX_CLOSED_CHATS, MAX_CHAT_MESSAGES, KEEP_DAYS_CHOICES, DEFAULT_KEEP_DAYS,
     extractTicketIds, extractEmails, wantsAssets, formatHistory, historyToMessages, buildSystemPrompt, answerRules,
     ONLY_PROVIDED_RULE, MAX_CUSTOM_INSTRUCTIONS,
     wantsMyTickets, planGather, requesterIdsFrom, followUpLookups, fitResults, buildGatherPrompt, runToolLoop, answerToHtml,
@@ -439,6 +591,8 @@
   const api = window.pluginAPI;
   if (!api.ui || typeof api.ui.addSidePanelTab !== "function") return;
 
+  const PLUGIN_ID = "ai-assistant";
+
   const sidePanelTab = api.ui.addSidePanelTab({
     id: "ai-assistant",
     label: "Assistant",
@@ -452,70 +606,434 @@
     '<div class="aa-header">' +
     '  <span class="aa-title">AI Assistant</span>' +
     '  <div class="aa-header-buttons">' +
-    '    <button type="button" id="aa-new" class="btn btn-small btn-secondary" title="Start a new conversation">New chat</button>' +
+    '    <button type="button" id="aa-history-btn" class="btn btn-small btn-secondary" title="Closed chats">🕘 History</button>' +
+    '    <button type="button" id="aa-new" class="btn btn-small btn-secondary" title="Start a new chat in a new tab">New chat</button>' +
     "  </div>" +
     "</div>" +
-    '<div id="aa-messages" class="aa-messages" aria-live="polite"></div>' +
+    '<div id="aa-tabs" class="aa-tabs" role="tablist" aria-label="Open chats"></div>' +
+    '<div class="aa-body">' +
+    '  <div id="aa-chats" class="aa-chats"></div>' +
+    '  <div id="aa-history" class="aa-history" hidden>' +
+    '    <div class="aa-history-header">' +
+    '      <span class="aa-history-title">Chat history</span>' +
+    '      <div class="aa-header-buttons">' +
+    '        <button type="button" id="aa-history-clear" class="btn btn-small btn-secondary">Clear all</button>' +
+    '        <button type="button" id="aa-history-close" class="btn btn-small btn-secondary" title="Back to the chat">✕</button>' +
+    "      </div>" +
+    "    </div>" +
+    '    <input type="search" id="aa-history-filter" class="aa-history-filter" placeholder="Search closed chats" spellcheck="false" />' +
+    '    <div id="aa-history-list" class="aa-history-list"></div>' +
+    "  </div>" +
+    "</div>" +
     '<div class="aa-composer">' +
     '  <div class="aa-composer-row">' +
     '    <label class="aa-ticket-toggle"><input type="checkbox" id="aa-use-ticket" checked /> Use the open ticket</label>' +
+    '    <span id="aa-composer-note" class="aa-composer-note"></span>' +
     "  </div>" +
     '  <textarea id="aa-input" class="aa-input" rows="3" maxlength="' + MAX_QUESTION_CHARS + '" ' +
     '    placeholder="Ask about tickets, requesters, assets… (Enter to send, Shift+Enter for a new line)"></textarea>' +
     '  <button type="button" id="aa-send" class="btn btn-small btn-primary">Ask</button>' +
     "</div>";
 
-  const elMessages = panel.querySelector("#aa-messages");
+  const elTabs = panel.querySelector("#aa-tabs");
+  const elChats = panel.querySelector("#aa-chats");
+  const elHistory = panel.querySelector("#aa-history");
+  const elHistoryList = panel.querySelector("#aa-history-list");
+  const elHistoryFilter = panel.querySelector("#aa-history-filter");
+  const elHistoryBtn = panel.querySelector("#aa-history-btn");
   const elInput = panel.querySelector("#aa-input");
   const elSend = panel.querySelector("#aa-send");
   const elUseTicket = panel.querySelector("#aa-use-ticket");
+  const elNote = panel.querySelector("#aa-composer-note");
 
-  let history = [];
-  let busy = false;
-  // One Copilot chat per Assistant conversation: every request in it, lookup
-  // rounds and follow-up questions, continues the same chat. New chat starts another.
-  let chatId = newChatId();
-  let requestSeq = 0;
+  // Every chat, open tabs (in tab order) and closed ones. Only saved fields
+  // live on these objects; what's on screen is kept in `runtime`.
+  let chats = [];
+  let activeId = "";
+  let loaded = false;
+  let loadFailed = false;
+  let panelShowing = false;
+  // id → { el, busy, seq, unread, draft }
+  const runtime = new Map();
+  // The Copilot window answers one request at a time, so on the Copilot
+  // website only one chat can be waiting for it: { chatId, token }.
+  let websiteLock = null;
+  let lastProvider = "";
 
-  function showIntro() {
-    elMessages.innerHTML =
-      '<div class="aa-msg aa-msg-assistant"><p>Ask anything about your service desk, for example ' +
-      "<em>“What else has this requester logged this month?”</em>, <em>“Which laptop does jane@example.com use?”</em> " +
-      "or <em>“Summarise ticket #4521”</em>. I can read tickets, requesters, agents, groups, assets, problems, changes " +
-      "and Solutions articles. I can't change anything.</p></div>";
+  function rt(id) {
+    let r = runtime.get(id);
+    if (!r) { r = { el: null, busy: false, seq: 0, unread: false, draft: "" }; runtime.set(id, r); }
+    return r;
   }
-  showIntro();
+  function chatById(id) { return chats.find((c) => c.id === id) || null; }
+  function openChats() { return chats.filter((c) => !c.closedAt); }
+  function closedChats() {
+    return chats.filter((c) => c.closedAt).sort((a, b) => (a.closedAt < b.closedAt ? 1 : a.closedAt > b.closedAt ? -1 : 0));
+  }
+  function settingsNow() { return (api.getSettings && api.getSettings()) || {}; }
+  function keepDays() {
+    const d = settingsNow().aiAssistantKeepDays;
+    return KEEP_DAYS_CHOICES.includes(d) ? d : DEFAULT_KEEP_DAYS;
+  }
 
-  sidePanelTab.onShow(function () { elInput.focus(); });
-  panel.querySelector("#aa-new").addEventListener("click", function () {
-    requestSeq++; // drop any reply still in flight
-    history = [];
-    chatId = newChatId();
-    setBusy(false);
-    showIntro();
-    elInput.focus();
+  // ===================== Saving =====================
+
+  let saveTimer = null;
+  function storeToSave() { return { version: 1, activeId, chats }; }
+  function scheduleSave() {
+    if (!loaded || loadFailed) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      saveTimer = null;
+      api.invoke(PLUGIN_ID, "save", storeToSave()).then(function (res) {
+        if (res && res.ok === false) saveFailed(res.error);
+      }, function (err) {
+        console.error("[AI Assistant] save:", err);
+        saveFailed();
+      });
+    }, 500);
+  }
+  function saveFailed(error) {
+    if (!api.ui || typeof api.ui.notify !== "function") return;
+    api.ui.notify({ type: PLUGIN_ID + "-save-failed", title: "AI Assistant: chats not saved",
+      desc: error || "The AI Assistant chats couldn't be saved to disk." });
+  }
+  window.addEventListener("beforeunload", function () {
+    if (!loaded || loadFailed || !saveTimer) return;
+    clearTimeout(saveTimer);
+    try { api.send(PLUGIN_ID, "save-sync", storeToSave()); } catch { /* closing anyway */ }
   });
 
-  function newChatId() {
-    return "aa-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  // ===================== Chats and tabs =====================
+
+  function introHtml() {
+    return '<div class="aa-msg aa-msg-assistant aa-intro"><p>Ask anything about your service desk, for example ' +
+      "<em>“What else has this requester logged this month?”</em>, <em>“Which laptop does jane@example.com use?”</em> " +
+      "or <em>“Summarise ticket #4521”</em>. I can read tickets, requesters, agents, groups, assets, problems, changes " +
+      "and Solutions articles. I can't change anything.</p>" +
+      "<p class=\"aa-meta\">Each tab is its own chat. Start another with <strong>New chat</strong>; closed chats are kept under " +
+      "<strong>🕘 History</strong>.</p></div>";
   }
 
-  function setBusy(value) {
-    busy = value;
-    elSend.disabled = value;
-  }
-
-  function appendMessage(role, html) {
+  // The chat's message list, built from its saved messages the first time.
+  function chatEl(chat) {
+    const r = rt(chat.id);
+    if (r.el) return r.el;
     const el = document.createElement("div");
-    el.className = "aa-msg aa-msg-" + role;
-    el.innerHTML = html;
-    elMessages.appendChild(el);
-    elMessages.scrollTop = elMessages.scrollHeight;
+    el.className = "aa-messages";
+    el.setAttribute("aria-live", "polite");
+    el.dataset.chat = chat.id;
+    el.hidden = chat.id !== activeId;
+    r.el = el;
+    elChats.appendChild(el);
+    if (!chat.messages.length) el.innerHTML = introHtml();
+    for (const m of chat.messages) renderSaved(el, m);
     return el;
+  }
+
+  function renderSaved(el, m) {
+    if (m.role === "user") {
+      appendMessage(el, "user", "<p>" + escapeHtml(m.text).replace(/\n/g, "<br>") + "</p>");
+    } else if (m.role === "assistant") {
+      renderAnswer(appendMessage(el, "assistant", ""), m.text, m.fetched, m.linkBase, m.toolMode);
+    } else if (m.role === "error") {
+      appendMessage(el, "assistant", '<p class="aa-error">' + escapeHtml(m.text) + "</p>");
+    }
+  }
+
+  function makeChat() {
+    const now = new Date().toISOString();
+    return { id: newChatId(), title: "New chat", createdAt: now, updatedAt: now, closedAt: "", messages: [] };
+  }
+
+  // Puts `chat` after the last open tab. Open tabs stay together at the
+  // front of `chats`, in tab order.
+  function placeOpen(chat) {
+    chats = chats.filter((c) => c !== chat);
+    let last = -1;
+    chats.forEach((c, i) => { if (!c.closedAt) last = i; });
+    chats.splice(last + 1, 0, chat);
+  }
+
+  // Keeps the open tabs to MAX_OPEN_CHATS by moving the oldest to history.
+  function retireExtraTabs(keepId) {
+    while (openChats().length > MAX_OPEN_CHATS) {
+      const pick = tabToRetire(openChats(), keepId, (id) => rt(id).busy);
+      if (!pick) break;
+      closeChat(pick.id, { quiet: true });
+    }
+  }
+
+  function newChat() {
+    // An empty chat already open is reused instead of piling up blank tabs.
+    const blank = openChats().find((c) => !c.messages.length && !rt(c.id).busy);
+    if (blank) { showChat(blank.id); return; }
+    const chat = makeChat();
+    placeOpen(chat);
+    retireExtraTabs(chat.id);
+    showChat(chat.id);
+  }
+
+  function showChat(id) {
+    const chat = chatById(id);
+    if (!chat || chat.closedAt) return;
+    if (activeId && activeId !== id) rt(activeId).draft = elInput.value;
+    activeId = id;
+    for (const c of openChats()) {
+      const el = chatEl(c);
+      el.hidden = c.id !== id;
+    }
+    const r = rt(id);
+    r.unread = false;
+    elInput.value = r.draft || "";
+    hideHistory();
+    renderTabs();
+    updateComposer();
+    r.el.scrollTop = r.el.scrollHeight;
+    if (panelShowing) elInput.focus();
+    scheduleSave();
+  }
+
+  // Closes a tab. A chat with messages goes to the history list (unless closed
+  // chats aren't kept); a reply still on its way is dropped.
+  function closeChat(id, opts) {
+    const chat = chatById(id);
+    if (!chat || chat.closedAt) return;
+    const r = rt(id);
+    r.seq++;
+    r.busy = false;
+    // Let another chat use the Copilot window; its next request replaces this one.
+    if (websiteLock && websiteLock.chatId === id) websiteLock = null;
+    if (r.el) r.el.remove();
+    runtime.delete(id);
+    const tabs = openChats();
+    const index = tabs.indexOf(chat);
+    chats = chats.filter((c) => c !== chat);
+    if (chat.messages.length && keepDays() > 0) {
+      chat.closedAt = new Date().toISOString();
+      chats.push(chat);
+    }
+    if (opts && opts.quiet) return;
+    if (!openChats().length) {
+      newChat();
+    } else if (activeId === id) {
+      const rest = openChats();
+      showChat(rest[Math.min(index, rest.length - 1)].id);
+    } else {
+      renderTabs();
+      scheduleSave();
+    }
+    renderHistory();
+  }
+
+  function reopenChat(id) {
+    const chat = chatById(id);
+    if (!chat || !chat.closedAt) return;
+    chat.closedAt = "";
+    chat.updatedAt = new Date().toISOString();
+    placeOpen(chat);
+    retireExtraTabs(chat.id);
+    showChat(chat.id);
+  }
+
+  function deleteChat(id) {
+    chats = chats.filter((c) => c.id !== id || !c.closedAt);
+    renderHistory();
+    scheduleSave();
+  }
+
+  function renderTabs() {
+    elTabs.textContent = "";
+    for (const c of openChats()) {
+      const r = rt(c.id);
+      const tab = document.createElement("div");
+      tab.className = "aa-tab" + (c.id === activeId ? " aa-tab-active" : "") + (r.unread ? " aa-tab-unread" : "");
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", c.id === activeId ? "true" : "false");
+      tab.tabIndex = 0;
+      tab.title = c.title + (r.busy ? " (working on an answer)" : r.unread ? " (new answer)" : "");
+      const state = document.createElement("span");
+      state.className = "aa-tab-state" + (r.busy ? " aa-tab-busy" : r.unread ? " aa-tab-dot" : "");
+      const label = document.createElement("span");
+      label.className = "aa-tab-label";
+      label.textContent = c.title;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "aa-tab-close";
+      close.title = c.messages.length && keepDays() > 0 ? "Close (keeps it in History)" : "Close";
+      close.setAttribute("aria-label", "Close " + c.title);
+      close.textContent = "×";
+      tab.append(state, label, close);
+      tab.addEventListener("click", function (e) {
+        if (e.target === close) return;
+        showChat(c.id);
+      });
+      tab.addEventListener("auxclick", function (e) {
+        if (e.button === 1) { e.preventDefault(); closeChat(c.id); }
+      });
+      tab.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showChat(c.id); }
+      });
+      close.addEventListener("click", function () { closeChat(c.id); });
+      elTabs.appendChild(tab);
+    }
+    const active = elTabs.querySelector(".aa-tab-active");
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const count = closedChats().length;
+    elHistoryBtn.textContent = "🕘 History" + (count ? " (" + count + ")" : "");
+  }
+
+  function updateComposer() {
+    const r = activeId ? rt(activeId) : null;
+    elSend.disabled = !loaded || !!(r && r.busy);
+    if (r && r.busy) {
+      elNote.textContent = "Working on an answer…";
+    } else if (lastProvider === "copilotweb" && websiteLock && websiteLock.chatId !== activeId) {
+      const other = chatById(websiteLock.chatId);
+      elNote.textContent = "Copilot is answering in “" + clip(other ? other.title : "another chat", 30) + "”.";
+    } else {
+      elNote.textContent = "";
+    }
+  }
+
+  // ===================== History list =====================
+
+  function showHistory() {
+    elHistory.hidden = false;
+    elHistoryBtn.classList.add("aa-active");
+    elHistoryFilter.value = "";
+    renderHistory();
+    elHistoryFilter.focus();
+  }
+  function hideHistory() {
+    elHistory.hidden = true;
+    elHistoryBtn.classList.remove("aa-active");
+  }
+
+  function renderHistory() {
+    if (elHistory.hidden) { renderTabs(); return; }
+    const filter = elHistoryFilter.value.trim().toLowerCase();
+    const list = closedChats().filter(function (c) {
+      if (!filter) return true;
+      return c.title.toLowerCase().includes(filter) ||
+        c.messages.some((m) => m.role === "user" && m.text.toLowerCase().includes(filter));
+    });
+    elHistoryList.textContent = "";
+    panel.querySelector("#aa-history-clear").disabled = !closedChats().length;
+    if (!list.length) {
+      const days = keepDays();
+      const empty = document.createElement("p");
+      empty.className = "aa-meta aa-history-empty";
+      empty.textContent = filter
+        ? "No closed chats match."
+        : days > 0
+          ? "No closed chats. When you close a chat's tab it's kept here for " + days + " days."
+          : "Closed chats aren't kept. You can change that under Settings → Plugins → AI Assistant.";
+      elHistoryList.appendChild(empty);
+      renderTabs();
+      return;
+    }
+    for (const c of list) {
+      const row = document.createElement("div");
+      row.className = "aa-history-item";
+      row.tabIndex = 0;
+      row.title = "Open in a tab";
+      const questions = c.messages.filter((m) => m.role === "user").length;
+      row.innerHTML =
+        '<div class="aa-history-text">' +
+        '  <div class="aa-history-name">' + escapeHtml(c.title) + "</div>" +
+        '  <div class="aa-history-meta">' + escapeHtml(historyDate(c.updatedAt)) + " · " + questions +
+        " question" + (questions === 1 ? "" : "s") + "</div>" +
+        "</div>" +
+        '<button type="button" class="aa-history-delete" title="Delete this chat" aria-label="Delete this chat">✕</button>';
+      row.addEventListener("click", function (e) {
+        if (e.target.closest(".aa-history-delete")) return;
+        reopenChat(c.id);
+      });
+      row.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); reopenChat(c.id); }
+      });
+      row.querySelector(".aa-history-delete").addEventListener("click", function () { deleteChat(c.id); });
+      elHistoryList.appendChild(row);
+    }
+    renderTabs();
+  }
+
+  elHistoryBtn.addEventListener("click", function () {
+    if (elHistory.hidden) showHistory(); else hideHistory();
+  });
+  panel.querySelector("#aa-history-close").addEventListener("click", function () { hideHistory(); elInput.focus(); });
+  elHistoryFilter.addEventListener("input", renderHistory);
+  panel.querySelector("#aa-history-clear").addEventListener("click", async function () {
+    const count = closedChats().length;
+    if (!count) return;
+    const ok = api.ui && typeof api.ui.confirm === "function"
+      ? await api.ui.confirm("Delete all " + count + " closed chat" + (count === 1 ? "" : "s") + "? Open tabs are kept.")
+      : true;
+    if (!ok) return;
+    chats = openChats();
+    renderHistory();
+    scheduleSave();
+  });
+  panel.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !elHistory.hidden) { e.preventDefault(); hideHistory(); elInput.focus(); }
+  });
+
+  sidePanelTab.onShow(function () {
+    panelShowing = true;
+    if (activeId) { rt(activeId).unread = false; renderTabs(); }
+    elInput.focus();
+  });
+  if (typeof sidePanelTab.onHide === "function") sidePanelTab.onHide(function () { panelShowing = false; });
+  panel.querySelector("#aa-new").addEventListener("click", function () { newChat(); elInput.focus(); });
+
+  api.events.on("settings:changed", function () {
+    const before = chats.length;
+    chats = pruneStore({ chats }, keepDays(), Date.now()).chats;
+    if (chats.length !== before) scheduleSave();
+    renderHistory();
+  });
+
+  // ===================== Loading =====================
+
+  (async function load() {
+    let res = null;
+    try { res = await api.invoke(PLUGIN_ID, "load", {}); } catch (err) { console.error("[AI Assistant] load:", err); }
+    if (res && res.ok && res.store) {
+      chats = sanitizeStore(res.store).chats;
+      activeId = "";
+      loaded = true;
+      const start = openChats().find((c) => c.id === res.store.activeId) || openChats()[0];
+      if (start) showChat(start.id); else newChat();
+    } else {
+      // Nothing is saved this session, so the saved chats aren't overwritten.
+      loadFailed = true;
+      loaded = true;
+      newChat();
+    }
+  }());
+
+  // ===================== Asking =====================
+
+  function appendMessage(el, role, html) {
+    const intro = el.querySelector(".aa-intro");
+    if (intro) intro.remove();
+    const msg = document.createElement("div");
+    msg.className = "aa-msg aa-msg-" + role;
+    msg.innerHTML = html;
+    el.appendChild(msg);
+    el.scrollTop = el.scrollHeight;
+    return msg;
   }
 
   function setStatus(el, text) {
     el.innerHTML = '<div class="aa-loading">' + escapeHtml(text) + "</div>";
+  }
+
+  function setBusy(chat, value) {
+    rt(chat.id).busy = value;
+    renderTabs();
+    updateComposer();
   }
 
   // Calls another plugin, turning a missing or disabled plugin into a readable error.
@@ -527,6 +1045,7 @@
       return { error: `The ${label} plugin isn't available. Turn it on under Settings → Plugins and restart.` };
     }
   }
+
 
   // The site plugin that answers lookups: the active tab's site when it has
   // them, else the first installed site that does. → { site, tools, linkBase } or { error }.
@@ -560,15 +1079,43 @@
     }
   }
 
-  async function ask(question) {
+
+  // Whether `chat` can ask now. On the Copilot website only one chat at a time.
+  function canAsk(chat) {
+    if (!loaded || rt(chat.id).busy) return false;
+    if (lastProvider === "copilotweb" && websiteLock && websiteLock.chatId !== chat.id) {
+      updateComposer();
+      return false;
+    }
+    return true;
+  }
+
+  function finishTurn(chat, message) {
+    chat.messages.push(message);
+    if (chat.messages.length > MAX_CHAT_MESSAGES) chat.messages.splice(0, chat.messages.length - MAX_CHAT_MESSAGES);
+    chat.updatedAt = new Date().toISOString();
+    const r = rt(chat.id);
+    if (chat.id !== activeId || !panelShowing) r.unread = true;
+    scheduleSave();
+  }
+
+  async function ask(chat, question) {
     question = String(question || "").trim().substring(0, MAX_QUESTION_CHARS);
-    if (!question || busy) return;
-    const seq = ++requestSeq;
-    const stale = function () { return seq !== requestSeq; };
-    setBusy(true);
-    appendMessage("user", "<p>" + escapeHtml(question).replace(/\n/g, "<br>") + "</p>");
-    const reply = appendMessage("assistant", "");
-    const pastTurns = history.slice();
+    if (!question || !canAsk(chat)) return;
+    const r = rt(chat.id);
+    const seq = ++r.seq;
+    const stale = function () { return seq !== r.seq; };
+    const el = chatEl(chat);
+    const pastTurns = historyFromMessages(chat.messages);
+    const first = !chat.messages.some((m) => m.role === "user");
+    chat.messages.push({ role: "user", text: question });
+    chat.updatedAt = new Date().toISOString();
+    if (first) chat.title = chatTitle(question, "");
+    setBusy(chat, true);
+    scheduleSave();
+    appendMessage(el, "user", "<p>" + escapeHtml(question).replace(/\n/g, "<br>") + "</p>");
+    const reply = appendMessage(el, "assistant", "");
+    const lockToken = {};
 
     try {
       setStatus(reply, "Getting ready…");
@@ -579,12 +1126,24 @@
       const siteName = target.site.name;
       const openId = elUseTicket.checked ? await openTicketId(target.site) : "";
       if (stale()) return;
+      if (first && openId) { chat.title = chatTitle(question, openId); renderTabs(); }
 
       const info = await call("ai-features", "info", {}, "AI Features");
       if (stale()) return;
       if (info.error) throw new Error(info.error);
+      lastProvider = info.provider || "";
+      const website = info.provider === "copilotweb";
+      if (website) {
+        if (websiteLock && websiteLock.chatId !== chat.id) {
+          const other = chatById(websiteLock.chatId);
+          throw new Error("Copilot is still answering in “" + (other ? other.title : "another chat") +
+            "”. Ask again here when it has finished.");
+        }
+        websiteLock = { chatId: chat.id, token: lockToken };
+        updateComposer();
+      }
       const today = isoDate(new Date());
-      const settings = (api.getSettings && api.getSettings()) || {};
+      const settings = settingsNow();
       const promptSettings = {
         onlyProvidedData: settings.aiAssistantOnlyProvidedData === true,
         customInstructions: typeof settings.aiAssistantInstructions === "string" ? settings.aiAssistantInstructions : "",
@@ -619,20 +1178,19 @@
       } else {
         // Gather what the question names, then let the AI ask for more.
         const offered = new Set(target.tools.map((t) => t.name));
-        const first = planGather(question, openId).filter((st) => offered.has(st.tool));
-        setStatus(reply, first.length ? "Looking things up…" : "Getting ready…");
+        const firstSteps = planGather(question, openId).filter((st) => offered.has(st.tool));
+        setStatus(reply, firstSteps.length ? "Looking things up…" : "Getting ready…");
         const results = [];
-        for (const step of first) {
-          const r = await lookup(step.tool, step.args);
+        for (const step of firstSteps) {
+          const res = await lookup(step.tool, step.args);
           if (stale()) return;
-          results.push(Object.assign({ tool: step.tool, args: step.args }, r));
+          results.push(Object.assign({ tool: step.tool, args: step.args }, res));
         }
         for (const step of followUpLookups(question, results).slice(0, MAX_LOOKUPS - results.length)) {
-          const r = await lookup(step.tool, step.args);
+          const res = await lookup(step.tool, step.args);
           if (stale()) return;
-          results.push(Object.assign({ tool: step.tool, args: step.args }, r));
+          results.push(Object.assign({ tool: step.tool, args: step.args }, res));
         }
-        const website = info.provider === "copilotweb";
         const waiting = website
           ? "Waiting for Copilot… (press Send in the Copilot window, then use its reply)"
           : "Writing an answer…";
@@ -653,7 +1211,8 @@
                 ? "Sending what it asked for back to Copilot… press Send in the Copilot window, then use its reply."
                 : "Sending what it asked for back to the AI…");
             }
-            return call("ai-features", "complete", { prompt, chatId }, "AI Features");
+            // One Copilot chat per Assistant chat: its id is the Copilot chat's id.
+            return call("ai-features", "complete", { prompt, chatId: chat.id }, "AI Features");
           },
           lookup: function (tool, args) {
             if (stale()) return Promise.resolve({ error: "Cancelled.", content: "Error: cancelled." });
@@ -667,18 +1226,25 @@
         });
         if (stale()) return;
         answer = result.text;
-        fetched = result.results.map((r) => ({ tool: r.tool, label: r.label || r.tool, link: r.link || "", error: r.error || "" }));
+        fetched = result.results.map((x) => ({ tool: x.tool, label: x.label || x.tool, link: x.link || "", error: x.error || "" }));
       }
 
       if (!String(answer || "").trim()) answer = "I couldn't come up with an answer. Try rephrasing the question.";
       renderAnswer(reply, answer, fetched, target.linkBase, info.tools === true);
-      history.push({ role: "user", text: question }, { role: "assistant", text: answer });
+      finishTurn(chat, { role: "assistant", text: answer, fetched, linkBase: target.linkBase, toolMode: info.tools === true });
     } catch (err) {
       if (stale()) return;
-      reply.innerHTML = '<p class="aa-error">' + escapeHtml(err && err.message ? err.message : String(err)) + "</p>";
+      const message = err && err.message ? err.message : String(err);
+      reply.innerHTML = '<p class="aa-error">' + escapeHtml(message) + "</p>";
+      finishTurn(chat, { role: "error", text: message });
     } finally {
-      if (!stale()) setBusy(false);
-      elMessages.scrollTop = elMessages.scrollHeight;
+      if (websiteLock && websiteLock.token === lockToken) websiteLock = null;
+      if (!stale()) {
+        setBusy(chat, false);
+        el.scrollTop = el.scrollHeight;
+      } else {
+        updateComposer();
+      }
     }
   }
 
@@ -753,10 +1319,12 @@
   }
 
   function send() {
+    const chat = chatById(activeId);
     const q = elInput.value;
-    if (!q.trim() || busy) return;
+    if (!chat || !q.trim() || !canAsk(chat)) return;
     elInput.value = "";
-    ask(q);
+    rt(chat.id).draft = "";
+    ask(chat, q);
   }
 
   elSend.addEventListener("click", send);

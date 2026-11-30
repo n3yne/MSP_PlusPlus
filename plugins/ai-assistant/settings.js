@@ -43,6 +43,22 @@
       "  </div>" +
       '  <p id="aa-settings-result" class="settings-description"></p>' +
       "</div>" +
+      '<h3 class="settings-section-title">Chats</h3>' +
+      '<div class="settings-field settings-field-column">' +
+      '  <label class="settings-field-label" for="aa-settings-keep">Keep closed chats for</label>' +
+      '  <div class="settings-field-row">' +
+      '    <select id="aa-settings-keep" class="settings-select-input">' +
+      '      <option value="0">Don&#39;t keep</option>' +
+      '      <option value="7">7 days</option>' +
+      '      <option value="30">30 days</option>' +
+      '      <option value="90">90 days</option>' +
+      "    </select>" +
+      "  </div>" +
+      '  <p class="settings-description">Each chat has its own tab in the Assistant. Closing a tab moves the chat to ' +
+      "<strong>🕘 History</strong>, where you can open it again or delete it, until this time has passed (up to 100 closed chats). " +
+      "With Don&#39;t keep, closing a tab deletes the chat. Open tabs are always kept. Chats are saved on this PC only, " +
+      "in chats.json in the plugin&#39;s data folder.</p>" +
+      "</div>" +
       '<h3 class="settings-section-title">Prompt</h3>' +
       '<div class="settings-field settings-field-column">' +
       '  <label class="settings-toggle">' +
@@ -78,7 +94,13 @@
     const elInstructions = panel.querySelector("#aa-settings-instructions");
     const elInstructionsState = panel.querySelector("#aa-settings-instructions-state");
 
+    const elKeep = panel.querySelector("#aa-settings-keep");
+    elKeep.addEventListener("change", function () {
+      settingsAPI.saveSettings({ aiAssistantKeepDays: Number(elKeep.value) });
+    });
+
     function showPromptSettings(s) {
+      elKeep.value = String([0, 7, 30, 90].includes(s.aiAssistantKeepDays) ? s.aiAssistantKeepDays : 7);
       elOnly.checked = s.aiAssistantOnlyProvidedData === true;
       // Don't overwrite what's being typed.
       if (document.activeElement !== elInstructions) {

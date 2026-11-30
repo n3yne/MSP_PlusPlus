@@ -76,7 +76,7 @@ Once the four Partner Center secrets below are set, every full release (a tag li
 
 Without the secrets the job does nothing and prints a notice, so releases work as before.
 
-The release notes on GitHub link to the Store page, <https://apps.microsoft.com/detail/9NVJX5HK84G2>. On a beta the link says it's for flight testers only, and **Promote beta** changes it to the everyone line.
+The release notes on GitHub link to the Store page, <https://apps.microsoft.com/detail/9NVJX5HK84G2>. On a beta the link says it's for flight testers only, and **Promote beta** changes it to the everyone line (or adds it, for a beta built before the link existed).
 
 ### One-time setup
 

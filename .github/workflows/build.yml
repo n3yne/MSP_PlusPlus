@@ -316,7 +316,14 @@ jobs:
             echo "Promoted from [$BETA_TAG](https://github.com/$REPO/releases/tag/$BETA_TAG): the same build, tested as a beta."
             echo ""
             sed "s/## MSP++ $BETA_TAG/## MSP++ $STABLE/" beta_body.md \
-              | awk -v line="$STORE_LINE" 'index($0, "- **Microsoft Store**") == 1 { print line; next } { print }'
+              | awk -v line="$STORE_LINE" '
+                  # Swap the beta Store line for the everyone line. A beta built
+                  # before the Store line existed has none, so add it as the
+                  # first download instead.
+                  index($0, "- **Microsoft Store**") == 1 { if (!done) print line; done = 1; next }
+                  { print }
+                  /^### Downloads/ && !done { print line; done = 1 }
+                '
             if [ -s existing.md ] && ! grep -q "Promoted from" existing.md; then
               echo ""
               cat existing.md

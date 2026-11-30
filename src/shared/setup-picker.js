@@ -15,7 +15,8 @@
   //   Stages     plugin-stages.js, when loaded: plugins below stable start unticked
   function buildChoices(plugins, preselect, Categories, Stages) {
     const list = (Array.isArray(plugins) ? plugins : []).filter(function (p) {
-      return p && p.status !== "installed" && p.status !== "update";
+      // Deprecated plugins aren't offered to new installs.
+      return p && p.status !== "installed" && p.status !== "update" && p.deprecated !== true;
     });
     const isSite = function (p) { return p.site === true || p.category === "Sites"; };
     const sites = list.filter(isSite).sort(function (a, b) { return a.name.localeCompare(b.name); });

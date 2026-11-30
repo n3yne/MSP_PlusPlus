@@ -497,6 +497,53 @@ document.addEventListener("DOMContentLoaded", function () {
     openNotificationsPanel();
   }
 
+  // ==================== Deprecated plugins ====================
+  // A reminder, at most once a week per plugin, for each installed plugin whose
+  // version is marked deprecated (plugin-stages.js), pointing to Settings >
+  // Plugins, where it has a Switch button for its replacement.
+  const DEPRECATED_REMIND_MS = 7 * 24 * 60 * 60 * 1000;
+
+  function deprecatedReminderDue(id, now) {
+    let last = 0;
+    try { last = Number(localStorage.getItem("msp:deprecated-reminded:" + id)) || 0; } catch { /* remind */ }
+    return !(last > 0 && last <= now && now - last < DEPRECATED_REMIND_MS);
+  }
+
+  function remindDeprecatedPlugins() {
+    Promise.all([
+      window.backupAPI.getPluginInfo(),
+      window.backupAPI.getPluginDirectory().catch(() => null),
+    ]).then(([info, dir]) => {
+      const list = Array.isArray(info) ? info : [];
+      const pendingRemove = dir && dir.pending ? dir.pending.remove : [];
+      const nameOf = (id) => {
+        const p = list.find((x) => x.id === id) || (dir && Array.isArray(dir.plugins) ? dir.plugins.find((x) => x.id === id) : null);
+        return p ? p.name || id : id;
+      };
+      const now = Date.now();
+      for (const p of list) {
+        if (!p.deprecated || !p.enabled || pendingRemove.includes(p.id) || !deprecatedReminderDue(p.id, now)) continue;
+        try { localStorage.setItem("msp:deprecated-reminded:" + p.id, String(now)); } catch { /* reminded next start */ }
+        const name = p.name || p.id;
+        addUniqueNotification({
+          id: notifNextId++,
+          type: "deprecated-plugin:" + p.id,
+          title: `${name} is no longer supported`,
+          desc: p.replacedBy
+            ? `${nameOf(p.replacedBy)} replaces it. Open Settings > Plugins and click Switch to ${nameOf(p.replacedBy)}.`
+            : `It won't get more updates. You can remove it in Settings > Plugins.`,
+          action: {
+            label: "Open Plugins",
+            kind: "callback",
+            onClick: () => window.backupAPI.openSettingsWindow({ panel: "plugins" }),
+          },
+        });
+      }
+      renderNotifications();
+      updateNotificationsBadge();
+    }).catch((err) => console.error("[Plugins] Deprecated plugin check failed:", err));
+  }
+
   // " (Beta)" for an update below stable, so people know what they're getting.
   function stageSuffix(stage) {
     const Stages = window.PluginStages;
@@ -1339,7 +1386,14 @@ document.addEventListener("DOMContentLoaded", function () {
         commands: makeCommandsFacade(),
 
         getSettings: function () { return Object.assign({}, appSettings); },
+
+        // What this app does for plugins, so a plugin can skip doing it itself.
+        //   deprecatedPluginNotices: the app reminds people about installed
+        //   deprecated plugins (0.8.13+; see remindDeprecatedPlugins).
+        features: Object.freeze({ deprecatedPluginNotices: true }),
       });
+
+      remindDeprecatedPlugins();
 
       // Notify the plugin bus that the app is ready
       _busEmit("app:ready", {});

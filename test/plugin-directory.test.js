@@ -168,6 +168,22 @@ describe("createPluginDirectory", () => {
     expect(state.updates).toEqual([{ id: "time-tracker", name: "Time Tracker", version: "0.8.1", installedVersion: "0.7.7", stage: "stable" }]);
   });
 
+  test("a deprecated plugin updates past the stage setting, keeps its replacement, and isn't offered as moved", async () => {
+    const oldMan = { id: "solutions-chat", name: "Solutions Chat", version: "0.8.1" };
+    const oldPkg = makePackage(oldMan);
+    const { dir } = setup({
+      installed: [{ id: "solutions-chat", version: "0.8.0", source: "directory" }],
+      entries: [entryFor(oldMan, oldPkg, { stage: "deprecated", replacedBy: "ai-features" }), entryFor(aiMan, aiPkg)],
+      packages: {},
+    });
+    dir.setMoved([{ id: "solutions-chat", name: "Solutions Chat" }, { id: "ai-features", name: "AI Features" }]);
+    const state = await dir.refresh();
+    const chat = state.plugins.find((p) => p.id === "solutions-chat");
+    expect(chat).toMatchObject({ status: "update", deprecated: true, replacedBy: "ai-features", belowUpdateStage: false });
+    expect(state.updates.map((u) => u.id)).toEqual(["solutions-chat"]);
+    expect(state.moved.map((m) => m.id)).toEqual(["ai-features"]);
+  });
+
   test("keeps the error when the directory can't be reached", async () => {
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), "mspp-dir-"));
     const dir = PluginDirectory.createPluginDirectory({

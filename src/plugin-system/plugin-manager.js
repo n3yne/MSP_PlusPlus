@@ -506,6 +506,10 @@ async function loadPlugin(pluginDir, source, ipcMain) {
     description: manifest.description || "",
     category: PluginCategories.normalizeCategory(manifest.category),
     stage: PluginStages.normalizeStage(manifest.stage),
+    // A deprecated plugin's last version (plugin-stages.js), and what replaces it.
+    deprecated: PluginStages.isDeprecated(manifest.stage),
+    replacedBy: PluginStages.isDeprecated(manifest.stage) && typeof manifest.replacedBy === "string" &&
+      /^[a-z0-9][a-z0-9_-]{0,62}$/.test(manifest.replacedBy) && manifest.replacedBy !== id ? manifest.replacedBy : "",
     source,         // "bundled" | "directory" | "imported" (a file, folder or unknown source)
     dir: pluginDir,
     enabled,
@@ -777,6 +781,8 @@ function getPluginInfo() {
     description: p.description,
     category: p.category,
     stage: p.stage,
+    deprecated: p.deprecated === true,
+    replacedBy: p.replacedBy || "",
     source: p.source,
     enabled: p.enabled,
     loaded: p.loaded,

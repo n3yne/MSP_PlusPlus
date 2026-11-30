@@ -83,7 +83,8 @@ Every plugin must have a `manifest.json` at its root:
 | `name` | No | Human-readable display name. |
 | `version` | No | Plugin version: `major.minor.patch`, or `major.minor.patch.fix` for a plugin-only fix (app 0.8.7+). See [Plugin version numbers](#plugin-version-numbers). |
 | `description` | No | One-line summary. |
-| `stage` | No | *App 0.8.10+.* Release stage: `pre-alpha`, `alpha`, `beta`, `rc` or `stable` (the default when left out). Shown as a badge; users choose the lowest stage they take updates at. See [Plugin release stages](plugin-release-stages.md). |
+| `stage` | No | *App 0.8.10+.* Release stage: `pre-alpha`, `alpha`, `beta`, `rc` or `stable` (the default when left out), or `deprecated` for a plugin's last version. Shown as a badge; users choose the lowest stage they take updates at. See [Plugin release stages](plugin-release-stages.md). |
+| `replacedBy` | No | Only with `"stage": "deprecated"` (a plugin's last version, out of support): the id of the plugin that replaces it. App 0.8.13+ offers a one-click switch to it. See [Deprecated plugins](plugin-release-stages.md#deprecated-plugins). |
 | `category` | No | The group the plugin is listed under in Settings → Plugins and in the Settings nav. The built-in categories, in display order, are `Sites`, `Tickets`, `Notes & Replies`, `Time & Reminders`, `AI`, `Tabs & Toolbars` and `Security` (matched case-insensitively). Any other name (up to 40 characters) becomes its own group after those. Without one, a site plugin goes under `Sites` and anything else under `Other`. See `src/shared/plugin-categories.js`. |
 | `author` | No | Plugin author name. |
 | `main` | No | Relative path to the main-process entry file. |
@@ -582,6 +583,14 @@ if (settings.theme === "dark") {
 }
 ```
 
+#### `window.pluginAPI.features`
+
+*App 0.8.13 and later* (`undefined` before). What the app does for plugins, so a plugin can skip doing it itself:
+
+| Key | Meaning |
+|---|---|
+| `deprecatedPluginNotices` | `true`: the app reminds people about installed [deprecated plugins](plugin-release-stages.md#deprecated-plugins) and offers the switch to the replacement, so a deprecated plugin needn't show its own reminder. |
+
 #### `window.pluginAPI.send(pluginId, action, data)`
 
 Sends a fire-and-forget message to a main-process handler registered with `api.onMessage()`. Use it instead of `invoke()` in `beforeunload`, where an `invoke()` reply may never arrive.
@@ -816,6 +825,7 @@ pluginAPI.browser.closeTab(tabId: string): boolean
 // TabInfo = { tabId: string, webview: HTMLElement, title: string, url: string, pinned: boolean, active: boolean, unread: boolean }
 
 pluginAPI.getSettings(): AppSettings
+pluginAPI.features: { deprecatedPluginNotices: boolean } | undefined   // app 0.8.13+
 ```
 
 ### Settings window (`window.pluginSettingsAPI`)

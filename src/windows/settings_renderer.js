@@ -360,9 +360,10 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   // A coloured badge for a release stage below stable, with what it means on
-  // hover; null for stable.
-  function stageBadge(stage) {
-    const info = window.PluginStages.info(stage);
+  // hover; null for stable. A deprecated plugin's last version gets a grey
+  // Deprecated badge instead.
+  function stageBadge(stage, deprecated) {
+    const info = deprecated ? window.PluginStages.displayInfo(window.PluginStages.DEPRECATED) : window.PluginStages.info(stage);
     if (info.id === "stable") return null;
     const badge = document.createElement("span");
     badge.className = "plugin-badge plugin-badge-stage plugin-badge-stage-" + info.id;
@@ -655,7 +656,7 @@ document.addEventListener("DOMContentLoaded", function () {
       ver.textContent = "v" + plugin.version;
       frag.appendChild(ver);
     }
-    const stage = stageBadge(plugin.stage);
+    const stage = stageBadge(plugin.stage, plugin.deprecated === true);
     if (stage) frag.appendChild(stage);
     const source = SOURCE_BADGES[plugin.source] || SOURCE_BADGES.user;
     const sourceBadge = document.createElement("span");
@@ -752,6 +753,7 @@ document.addEventListener("DOMContentLoaded", function () {
       desc.textContent = plugin.description;
       info.appendChild(desc);
     }
+    if (plugin.deprecated === true) info.appendChild(buildDeprecatedNote(plugin));
 
     item.appendChild(info);
     const actions = document.createElement("div");
@@ -774,6 +776,85 @@ document.addEventListener("DOMContentLoaded", function () {
     actions.appendChild(createPluginToggle(plugin));
     item.appendChild(actions);
     return item;
+  }
+
+  // "No longer supported. Replaced by X. [Switch to X]" under a deprecated plugin.
+  function buildDeprecatedNote(plugin) {
+    const note = document.createElement("div");
+    note.className = "plugin-deprecated-note";
+    const name = plugin.name || plugin.id;
+    const pendingRemove = directoryState && directoryState.pending.remove.includes(plugin.id);
+    const replacement = plugin.replacedBy ? replacementName(plugin.replacedBy) : "";
+    const text = document.createElement("span");
+    text.textContent = pendingRemove
+      ? name + " is no longer supported and will be removed when MSP++ restarts."
+      : name + " is no longer supported and won't get more updates." +
+        (replacement ? " " + replacement + " replaces it." : " Remove it when you no longer need it.");
+    note.appendChild(text);
+    if (replacement && !pendingRemove && plugin.source !== "bundled") {
+      const status = document.createElement("span");
+      status.className = "plugin-deprecated-status";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-small btn-primary";
+      btn.textContent = "Switch to " + replacement;
+      btn.title = "Install " + replacement + " (or turn it on) and remove " + name + " at the next restart. " + name + "'s saved data is kept.";
+      btn.addEventListener("click", function () {
+        btn.disabled = true;
+        status.className = "plugin-deprecated-status";
+        status.textContent = "Switching…";
+        switchToReplacement(plugin).then(function (res) {
+          if (res.ok) {
+            showRestartNotice();
+            refreshDirectoryState();
+            return;
+          }
+          status.className = "plugin-deprecated-status error";
+          status.textContent = res.message;
+          btn.disabled = false;
+        });
+      });
+      note.appendChild(btn);
+      note.appendChild(status);
+    }
+    return note;
+  }
+
+  // The replacement's name, from what's installed or the directory.
+  function replacementName(id) {
+    const installed = findPlugin(id);
+    if (installed) return installed.name || id;
+    const entry = directoryState && directoryState.plugins.find(function (e) { return e.id === id; });
+    return entry ? entry.name : id;
+  }
+
+  // Installs the replacement (or turns it on) and stages the deprecated
+  // plugin's removal, keeping its data. Resolves { ok, message }.
+  function switchToReplacement(plugin) {
+    const target = plugin.replacedBy;
+    const pendingInstall = directoryState && directoryState.pending.install.includes(target);
+    const have = findPlugin(target);
+    let step;
+    if (have || pendingInstall) {
+      step = have && !have.enabled
+        ? window.backupAPI.setPluginEnabled(target, true).then(function () { have.enabled = true; return { success: true }; })
+        : Promise.resolve({ success: true });
+    } else {
+      step = window.backupAPI.installFromDirectory([target]);
+    }
+    return step.then(function (res) {
+      if (!res || !res.success) {
+        return { ok: false, message: replacementName(target) + " couldn't be installed: " + ((res && res.error) || "unknown error") };
+      }
+      return window.backupAPI.removePlugin(plugin.id, false).then(function (removed) {
+        if (!removed || !removed.success) {
+          return { ok: false, message: (plugin.name || plugin.id) + " couldn't be removed: " + ((removed && removed.error) || "unknown error") };
+        }
+        return { ok: true, message: "" };
+      });
+    }).catch(function (err) {
+      return { ok: false, message: (err && err.message) || String(err) };
+    });
   }
 
   function cancelPluginChange(id) {
@@ -988,7 +1069,8 @@ document.addEventListener("DOMContentLoaded", function () {
     row.appendChild(badges);
     header.appendChild(row);
     // Only plugins from the directory get updates.
-    if (plugin.source === "directory") header.appendChild(buildStageOverrideRow(plugin));
+    // A deprecated plugin gets no more updates, so no Updates choice.
+    if (plugin.source === "directory" && plugin.deprecated !== true) header.appendChild(buildStageOverrideRow(plugin));
 
     const notice = document.createElement("div");
     notice.className = "plugin-restart-notice plugin-panel-restart" + (pluginRestartPending ? " visible" : "");
@@ -1408,7 +1490,9 @@ document.addEventListener("DOMContentLoaded", function () {
       : "v" + (entry.installedVersion && entry.status === "installed" ? entry.installedVersion : entry.version);
     header.appendChild(ver);
     // The stage of the version listed (the new one, for an update).
-    const stage = stageBadge(entry.status === "installed" && entry.installedStage ? entry.installedStage : entry.stage);
+    const listedIsIndexVersion = entry.status !== "installed" || entry.installedVersion === entry.version;
+    const stage = stageBadge(entry.status === "installed" && entry.installedStage ? entry.installedStage : entry.stage,
+      entry.deprecated === true && listedIsIndexVersion);
     if (stage) header.appendChild(stage);
     if (entry.installedSource === "bundled") {
       const b = document.createElement("span");
@@ -1529,6 +1613,8 @@ document.addEventListener("DOMContentLoaded", function () {
     let shown = 0;
     window.PluginCategories.groupPlugins(forGrouping).forEach(function (group) {
       const visible = group.plugins.filter(function (e) {
+        // Deprecated plugins are only listed for people who have them.
+        if (e.deprecated && e.status !== "installed" && e.status !== "update" && !e.pendingAction) return false;
         if (browseFilter === "available") return e.status === "available" || e.status === "incompatible";
         if (browseFilter === "updates") return e.status === "update";
         return true;

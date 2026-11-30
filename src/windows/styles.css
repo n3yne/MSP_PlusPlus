@@ -2259,6 +2259,7 @@ body[data-theme="light"] .downloads-panel {
 .plugin-badge-stage-alpha     { background: rgba(230, 126, 34, 0.2); color: #e67e22; }
 .plugin-badge-stage-beta      { background: rgba(241, 196, 15, 0.2); color: #f1c40f; }
 .plugin-badge-stage-rc        { background: rgba(52, 152, 219, 0.2); color: #3498db; }
+.plugin-badge-stage-deprecated { background: rgba(127, 140, 141, 0.25); color: var(--text-muted); }
 body[data-theme="light"] .plugin-badge-stage-pre-alpha { color: #c0392b; }
 body[data-theme="light"] .plugin-badge-stage-alpha     { color: #b9560b; }
 body[data-theme="light"] .plugin-badge-stage-beta      { color: #8a6d00; }
@@ -2513,3 +2514,18 @@ body[data-theme="light"] .plugin-badge-stage-rc        { color: #1f6fa8; }
   z-index: 1000;
 }
 .settings-save-error[hidden] { display: none; }
+
+/* Deprecated plugin in Settings > Plugins: what replaces it and a Switch button. */
+.plugin-deprecated-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.plugin-deprecated-note .plugin-deprecated-status.error {
+  color: var(--warning);
+}

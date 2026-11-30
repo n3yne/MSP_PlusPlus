@@ -37,6 +37,13 @@ describe("setup picker choices", () => {
     expect([...old.selected]).toEqual(["note-backup"]);
   });
 
+  test("leaves out deprecated plugins", () => {
+    const dep = index.map((p) => (p.id === "solutions-chat" ? Object.assign({}, p, { deprecated: true }) : p));
+    const c = SetupPicker.buildChoices(dep, ["solutions-chat"], PluginCategories, PluginStages);
+    expect(c.groups.flatMap((g) => g.plugins).map((p) => p.id)).not.toContain("solutions-chat");
+    expect([...c.selected]).toEqual([]);
+  });
+
   test("ticking adds requirements; unticking a requirement unticks what needs it", () => {
     let s = SetupPicker.toggle(new Set(), "solutions-chat", true, index);
     expect([...s].sort()).toEqual(["ai-features", "freshservice", "solutions-chat"]);

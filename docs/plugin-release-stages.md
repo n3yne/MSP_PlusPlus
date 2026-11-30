@@ -65,6 +65,13 @@ A plugin that is out of support gets one last version marked **Deprecated**, usu
 - The last version itself tells people: Solutions Chat shows a banner in its tab, a reminder at most once a week, and a **Switch to AI Assistant** button in its settings tab that installs the replacement and removes it at the next restart.
 - The plugin keeps working until it's removed. It stays in the directory for a while so the last version can still reach everyone, and is deleted later.
 
+**MSP++ 0.8.13 and later** also handle deprecated plugins themselves, for any plugin:
+
+- A grey **Deprecated** badge in **Settings → Plugins** (Installed and Browse) and in the plugin's settings tab. Hover over it to see what it means.
+- Under the plugin in the Installed list: "no longer supported", what replaces it, and a **Switch to …** button. It installs the replacement (or turns it on, if it's installed but off), removes the deprecated plugin at the next restart, and keeps its saved data.
+- A notification at startup for each installed deprecated plugin that's turned on, at most once a week, with **Open Plugins**. (Solutions Chat 0.8.10.2 leaves its own reminder to the app there, so you don't get two.)
+- **Browse** and the first-start plugin picker don't list deprecated plugins unless you have them installed, and the "plugins that moved out of the app" offer leaves them out.
+
 ## For plugin authors
 
 Set `"stage"` in the plugin's `manifest.json`:
@@ -83,7 +90,7 @@ Set `"stage"` in the plugin's `manifest.json`:
 - The stage belongs to the version. To move a plugin from beta to stable, change `stage` and bump the version, because a published version can't change.
 - **Older apps ignore the stage.** MSP++ 0.8.9 and earlier offer every update to everyone, whatever its stage. Set `"minAppVersion": "0.8.10"` on a version below stable if it must not reach those copies.
 
-To deprecate a plugin, bump its version and set `"stage": "deprecated"`, and `"replacedBy": "<plugin id>"` if another plugin replaces it (the build checks that it's a plugin in the repo, and refuses `replacedBy` without `deprecated`). Both go into `index.json`. Say so in the description and `changelog`, and have that last version tell people how to switch, since apps before 0.8.13 show no badge for it.
+To deprecate a plugin, bump its version and set `"stage": "deprecated"`, and `"replacedBy": "<plugin id>"` if another plugin replaces it (the build checks that it's a plugin in the repo, and refuses `replacedBy` without `deprecated`). Both go into `index.json`. Say so in the description and `changelog`, and have that last version tell people how to switch, since apps before 0.8.13 show no badge for it. If it shows its own reminder, skip it when `pluginAPI.features.deprecatedPluginNotices` is `true` (0.8.13+), because the app reminds people itself.
 
 Code: `src/shared/plugin-stages.js` (stage list, labels and the per-plugin lookup), used by `plugin-directory.js` (which updates are held back), the settings window and the first-start picker.
 

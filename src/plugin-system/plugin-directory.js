@@ -637,7 +637,9 @@ function createPluginDirectory(opts) {
         remove: Object.keys(pending.remove),
       },
       // Moved plugins still to offer, minus any already staged for install.
-      moved: moved.filter(m => !pending.install[m.id] && !installed.has(m.id)).map(m => Object.assign({}, m, {
+      // A deprecated plugin isn't offered again.
+      moved: moved.filter(m => !pending.install[m.id] && !installed.has(m.id) &&
+        !index.plugins.some(p => p.id === m.id && p.deprecated)).map(m => Object.assign({}, m, {
         available: index.plugins.some(p => p.id === m.id),
       })),
     };

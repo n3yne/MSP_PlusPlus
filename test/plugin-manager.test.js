@@ -70,6 +70,23 @@ describe("plugin-manager", () => {
     expect(info.credentials).toEqual(["credTestKey"]);
   });
 
+  test("reports a deprecated plugin and its replacement", async () => {
+    const { userData } = makeUserData();
+    const add = (id, extra) => {
+      const dir = path.join(userData, "plugins", id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(Object.assign({ id, version: "1.0.0" }, extra)));
+    };
+    add("old-one", { stage: "deprecated", replacedBy: "new-one" });
+    add("self-one", { stage: "deprecated", replacedBy: "self-one" });
+    add("new-one", { stage: "beta", replacedBy: "x" });
+    await pluginManager.initPlugins(userData, {}, ipcMain);
+    const info = pluginManager.getPluginInfo();
+    expect(info.find((p) => p.id === "old-one")).toMatchObject({ stage: "stable", deprecated: true, replacedBy: "new-one" });
+    expect(info.find((p) => p.id === "self-one")).toMatchObject({ deprecated: true, replacedBy: "" });
+    expect(info.find((p) => p.id === "new-one")).toMatchObject({ stage: "beta", deprecated: false, replacedBy: "" });
+  });
+
   test("minAppVersion counts a fourth version part", async () => {
     const { version } = require("../package.json");
     const { userData } = makeUserData();

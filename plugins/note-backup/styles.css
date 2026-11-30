@@ -703,3 +703,50 @@ body[data-theme="light"] .diff-dialog {
 body[data-theme="light"] .diff-overlay {
   background: rgba(0, 0, 0, 0.25);
 }
+
+/* ---- Settings: header and footer stripping ---- */
+.strip-patterns-input,
+.strip-try-text {
+  font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+}
+
+.strip-pattern-errors {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--danger, #d9534f);
+  white-space: pre-line;
+}
+
+.strip-try {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.strip-try summary {
+  cursor: pointer;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.strip-try-label {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.strip-try-text {
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.strip-try-empty {
+  color: var(--text-muted);
+  font-style: italic;
+}

@@ -15,6 +15,8 @@
   if (!api || !api.ui || typeof api.ui.addSidePanelTab !== "function") return;
 
   const PLUGIN_ID = "note-backup";
+  // This script's own file:// URL, for loading strip.js from the same folder.
+  const SCRIPT_SRC = (document.currentScript && document.currentScript.src) || "";
 
   // Note HTML comes from the clipboard, the site's own editor, backup files and
   // AI replies. It is cleaned down to plain formatting before it goes on screen
@@ -356,6 +358,7 @@
 
   function applySettings(settings) {
     appSettings = settings;
+    stripMatchers = null; // patterns may have changed; rebuilt on the next read
     btnInsertSignature.style.display = settings.signatureHtml ? "" : "none";
     btnInsertTemplate.style.display = (settings.noteTemplates && settings.noteTemplates.length > 0) ? "inline-block" : "none";
     refreshTicketList();
@@ -477,6 +480,108 @@
     return (text || "").replace(/\u00a0/g, " ").trim().replace(/\n{3,}/g, "\n\n");
   }
 
+  // ==================== Header and footer stripping ====================
+  //
+  // Text the site puts into a reply by itself (a reply template's greeting, the
+  // agent's signature) is cut off the top and bottom of what the Notes tab reads
+  // from the page, and put back around the notes when the tab pushes (strip.js).
+  // The pieces cut from each tab's field are kept in its sync state.
+
+  const BOILERPLATE_TTL = 10 * 60 * 1000; // ms — how long a site's boilerplate list is reused
+  let stripLib = null;            // window.NoteBackupStrip once strip.js has loaded
+  let stripLibLoading = null;     // Promise while it loads
+  let stripMatchers = null;       // { siteId → matchers } built from settings + site boilerplate
+  const boilerplateCache = new Map(); // siteId → { at, sources }
+
+  function stripEnabled() { return appSettings.noteStripEnabled !== false; }
+
+  function loadStripLib() {
+    if (stripLib) return Promise.resolve(stripLib);
+    if (window.NoteBackupStrip) { stripLib = window.NoteBackupStrip; return Promise.resolve(stripLib); }
+    if (stripLibLoading) return stripLibLoading;
+    stripLibLoading = new Promise(function (resolve) {
+      let src;
+      try { src = new URL("strip.js", SCRIPT_SRC).href; } catch { resolve(null); return; }
+      const el = document.createElement("script");
+      el.src = src;
+      el.onload = function () { stripLib = window.NoteBackupStrip || null; resolve(stripLib); };
+      el.onerror = function () {
+        console.error("[Notes] strip.js could not be loaded; header and footer stripping is off");
+        resolve(null);
+      };
+      document.head.appendChild(el);
+    }).finally(function () { stripLibLoading = null; });
+    return stripLibLoading;
+  }
+
+  // Literal texts the site says it adds by itself (notes.boilerplate()), as
+  // pattern sources. Cached for a while; a failing site gives none.
+  async function siteBoilerplateSources(site, lib) {
+    if (!site || !site.notes || typeof site.notes.boilerplate !== "function") return [];
+    const hit = boilerplateCache.get(site.id);
+    if (hit && Date.now() - hit.at < BOILERPLATE_TTL) return hit.sources;
+    let texts = [];
+    try {
+      const got = await site.notes.boilerplate();
+      if (Array.isArray(got)) texts = got.filter(function (t) { return typeof t === "string" && t.trim(); }).slice(0, 10);
+    } catch (e) { console.error("[Notes] " + site.id + " boilerplate:", e); }
+    const sources = texts.map(lib.literalSource).filter(Boolean);
+    boilerplateCache.set(site.id, { at: Date.now(), sources });
+    return sources;
+  }
+
+  async function matchersFor(site) {
+    const lib = await loadStripLib();
+    if (!lib) return null;
+    const key = site ? site.id : "";
+    if (stripMatchers && stripMatchers[key]) return { lib, matchers: stripMatchers[key] };
+    const user = lib.compilePatterns(appSettings.noteStripPatterns || []).sources;
+    const fromSite = await siteBoilerplateSources(site, lib);
+    // Longer site texts first, so a whole signature is cut before a pattern
+    // that only matches its last line.
+    const matchers = lib.buildMatchers(fromSite.concat(user));
+    if (!stripMatchers) stripMatchers = {};
+    stripMatchers[key] = matchers;
+    return { lib, matchers };
+  }
+
+  // Splits normalised page text into { header, body, footer }. With stripping
+  // off (or strip.js missing), body is the whole text.
+  async function splitPageText(site, text) {
+    const plain = { header: "", body: text, footer: "" };
+    if (!stripEnabled()) return plain;
+    const m = await matchersFor(site);
+    if (!m || !m.matchers.length) return plain;
+    return m.lib.split(text, m.matchers);
+  }
+
+  // Remembers the header and footer last seen in a tab's page field.
+  function rememberBoilerplate(tabId, parts) {
+    if (!tabId) return;
+    const state = getSyncState(tabId);
+    state.pageHeader = parts.header || "";
+    state.pageFooter = parts.footer || "";
+  }
+
+  // The text to write to the page for these notes: the tab's remembered header
+  // and footer put back around them.
+  function wrapForPage(tabId, plainText) {
+    if (!stripEnabled() || !stripLib || !tabId) return plainText;
+    const state = getSyncState(tabId);
+    if (!state.pageHeader && !state.pageFooter) return plainText;
+    return stripLib.wrap(plainText, state.pageHeader, state.pageFooter);
+  }
+
+  // Re-reads a tab's page field to learn its header and footer, e.g. when a new
+  // reply editor opens with the site's template already in it.
+  async function captureBoilerplate(tabId, webview, site) {
+    if (!stripEnabled() || !site || !site.notes) return;
+    let result;
+    try { result = await webview.executeJavaScript(site.notes.readScript); } catch { return; }
+    if (!result || typeof result.text !== "string") return;
+    rememberBoilerplate(tabId, await splitPageText(site, normalizeSyncText(result.text)));
+  }
+
   function fieldTypeLabel(site, type) {
     try { return site && site.notes ? String(site.notes.fieldTypeLabel(type)) : "notes field"; } catch { return "notes field"; }
   }
@@ -512,8 +617,13 @@
       return;
     }
 
-    if (result.text.trim() === "") {
-      autosaveStatus.textContent = site.name + " notes field is empty";
+    const pulledParts = await splitPageText(site, normalizeSyncText(result.text));
+    rememberBoilerplate(activeTabId, pulledParts);
+    const pulledText = pulledParts.body;
+
+    if (pulledText.trim() === "") {
+      autosaveStatus.textContent = site.name + " notes field is empty" +
+        (pulledParts.header || pulledParts.footer ? " apart from its header and footer" : "");
       autosaveStatus.className = "";
       return;
     }
@@ -526,14 +636,14 @@
     }
 
     // Snapshot current content before overwriting if the change is substantial
-    if (!(await snapshotBeforeBulkImport(result.text))) {
+    if (!(await snapshotBeforeBulkImport(pulledText))) {
       autosaveStatus.textContent = "Not pulled: the current note could not be backed up first";
       autosaveStatus.className = "";
       return;
     }
 
     // Convert plain text to safe HTML for the contenteditable panel
-    const html = result.text
+    const html = pulledText
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
@@ -594,7 +704,8 @@
     }
 
     try {
-      const result = await webview.executeJavaScript(site.notes.buildPushScript(plainText));
+      await loadStripLib();
+      const result = await webview.executeJavaScript(site.notes.buildPushScript(wrapForPage(activeTabId, plainText)));
       if (!result) {
         autosaveStatus.textContent = "No " + site.name + " notes field found — open a note or reply first";
         autosaveStatus.className = "";
@@ -644,6 +755,8 @@
         panelFocused: false,
         lastPushedText: null,  // echo suppression: text we last wrote to FS
         lastPulledText: null,  // change detection: text we last read from FS
+        pageHeader: "",        // header cut from the page field's text (put back on push)
+        pageFooter: "",        // footer cut from the page field's text
         pushTimer: null,
         pullTimer: null,
         pushInFlight: false,
@@ -705,6 +818,12 @@
         // so the next push isn't skipped as a duplicate of text sent to the old field.
         state.lastPushedText = null;
         state.lastPulledText = null;
+        state.pageHeader = "";
+        state.pageFooter = "";
+        if (state.fsFieldType) {
+          const webview = getActiveWebview();
+          if (webview) captureBoilerplate(tabId, webview, site);
+        }
         updateSyncPill();
         break;
       case "focus":
@@ -729,10 +848,14 @@
     }
   }
 
-  async function executePull(tabId, text, field, site) {
+  async function executePull(tabId, pageText, field, site) {
     if (tabId !== activeTabId) return;
     const state = getSyncState(tabId);
     if (state.panelFocused) return;
+    const parts = await splitPageText(site, pageText);
+    if (tabId !== activeTabId || state.panelFocused) return;
+    rememberBoilerplate(tabId, parts);
+    const text = parts.body;
     if (text === state.lastPulledText) return;  // no change
     if (text === state.lastPushedText) return;  // echo from our own push
     if (state.pullInFlight) return;             // previous pull not yet complete
@@ -810,7 +933,10 @@
     updateSyncPill();
 
     let pushScript;
-    try { pushScript = site.notes.buildPushScript(plainText); } catch (e) {
+    try {
+      await loadStripLib();
+      pushScript = site.notes.buildPushScript(wrapForPage(tabId, plainText));
+    } catch (e) {
       console.error("[Notes Push] " + site.id + " buildPushScript:", e);
       state.pushInFlight = false;
       updateSyncPill();
@@ -923,17 +1049,24 @@
     if (tabId !== activeTabId) return;
 
     const state = getSyncState(tabId);
-    if (fsResult && fsResult.text && fsResult.text.trim()) {
-      if (!(await snapshotBeforeBulkImport(fsResult.text))) return;
+    let pageNotes = "";
+    if (fsResult) {
+      const parts = await splitPageText(site, normalizeSyncText(fsResult.text));
       if (tabId !== activeTabId) return;
-      const html = fsResult.text
+      rememberBoilerplate(tabId, parts);
+      pageNotes = parts.body;
+    }
+    if (fsResult && pageNotes.trim()) {
+      if (!(await snapshotBeforeBulkImport(pageNotes))) return;
+      if (tabId !== activeTabId) return;
+      const html = pageNotes
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/\n/g, "<br>");
       setEditorContent(html);
       state.fsFieldType = fsResult.type;
-      state.lastPulledText = fsResult.text;
+      state.lastPulledText = pageNotes;
       state.lastPushedText = null;
     } else {
       const localHtml = await readLocalTicketContent(newTicket);

@@ -773,6 +773,30 @@ module.exports = {
       }
     });
 
+    // The signature of the agent the API key belongs to (HTML, from /agents/me),
+    // which Freshservice adds to replies by itself. Note Backup cuts it off the
+    // notes it reads (notes.boilerplate in the site adapter). Cached per domain
+    // and key for a while; { signature: "" } when the agent has none.
+    const signatureCache = new Map(); // keyCacheId → { at, signature }
+    const SIGNATURE_TTL = 10 * 60 * 1000;
+    api.handle("agent-signature", async function () {
+      const conn = connection();
+      if (conn.error) return { signature: "", error: conn.error };
+      const cacheId = keyCacheId(conn);
+      const hit = signatureCache.get(cacheId);
+      if (hit && Date.now() - hit.at < SIGNATURE_TTL) return { signature: hit.signature };
+      try {
+        const json = await apiGet(Object.assign({}, conn, { what: "Agent" }), "/agents/me");
+        const raw = json && json.agent && json.agent.signature;
+        const signature = typeof raw === "string" ? raw.slice(0, 50000) : "";
+        signatureCache.set(cacheId, { at: Date.now(), signature });
+        return { signature };
+      } catch (err) {
+        api.log("agent-signature failed:", err.message);
+        return { signature: "", error: err.message || String(err) };
+      }
+    });
+
     // ===== SLA Countdown =====
     //
     // A ticket's due times (first response and resolution) and whether it has

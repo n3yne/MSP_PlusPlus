@@ -234,6 +234,27 @@
     });
   })()`;
 
+  // The agent's signature as plain text, the way the reply editor shows it:
+  // a line break for <br> and between block elements, tags dropped. Parsed with
+  // DOMParser, which never runs scripts or loads images.
+  function signatureHtmlToText(html) {
+    if (typeof html !== "string" || !html.trim()) return "";
+    const marked = html
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|tr|h[1-6]|blockquote|table)\s*>/gi, "$&\n");
+    let text;
+    try {
+      text = new DOMParser().parseFromString(marked, "text/html").body.textContent || "";
+    } catch { return ""; }
+    return text.replace(/\u00a0/g, " ").trim().replace(/\n{3,}/g, "\n\n");
+  }
+
+  async function agentSignatureTexts() {
+    const res = await api.invoke(PLUGIN_ID, "agent-signature");
+    const text = signatureHtmlToText(res && res.signature);
+    return text ? [text] : [];
+  }
+
   function buildPushScript(plainText) {
     return `(function() {
       var text = ${JSON.stringify(plainText)};
@@ -762,6 +783,9 @@
       fieldTypeLabel: function (type) { return type === "editor" ? "note editor" : "notes field"; },
       // Rich-text editors push after a slightly longer pause than plain textareas.
       pushDelay: function (type) { return type === "editor" ? 500 : 300; },
+      // Text Freshservice adds to a reply by itself: the agent's signature, from
+      // the API. Note Backup cuts it off the notes it reads.
+      boilerplate: agentSignatureTexts,
     },
     timeEntry: {
       label: "Log in Freshservice",

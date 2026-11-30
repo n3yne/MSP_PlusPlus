@@ -2,7 +2,7 @@
 
 [Docs home](README.md) › Privacy policy
 
-*Last updated: November 25, 2026. Applies to MSP++ 0.8.9 and later, including the Microsoft Store version.*
+*Last updated: November 30, 2026. Applies to MSP++ 0.8.9 and later, including the Microsoft Store version.*
 
 MSP++ is a free, open-source desktop app published by Esscey (GitHub: [n3yne](https://github.com/n3yne)). This page explains what information MSP++ handles and where it goes.
 
@@ -16,6 +16,7 @@ MSP++ keeps its data in your user profile on your PC (see [Files and folders](da
 - **Browsing data** for the sites you open in MSP++, such as cookies and sign-ins, the same as a web browser keeps.
 - **Plugin data** that you create, such as note backups, time entries, reminders and recent tickets. These can contain ticket details from your ticketing system.
 - **API keys and sign-ins** that you enter for Freshservice or AI services. These are encrypted with Windows' own protection (DPAPI) or the macOS keychain.
+- **A log file** of warnings and errors from MSP++, its plugins and the sites you open (0.8.13 and later), kept to about 4 MB. API keys, passwords and tokens are removed before it's written. It never leaves your PC unless you copy it yourself with **Copy Diagnostics**, which only puts it on your clipboard.
 - **Password Vault** entries, if you use that plugin. The vault is encrypted with your master password and, on Windows, can be unlocked with Windows Hello. Your Windows Hello biometrics never reach MSP++.
 
 You can delete this data at any time by deleting the data folder or uninstalling MSP++. Uninstalling the Microsoft Store version also deletes the files it created.

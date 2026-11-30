@@ -27,6 +27,7 @@ Settings never leaves its own page. From MSP++ 0.8.11, a web link clicked anywhe
 | **Download Updates Automatically** | See [Updates](updates-and-notifications.md#updates). |
 | **Site Permissions** | See [Site permissions](#site-permissions). |
 | **Move Settings to Another PC** | See [below](#move-settings-to-another-pc). |
+| **Troubleshooting** | **Copy Diagnostics** and **Open Log Folder** (0.8.13+). See [Reporting a problem](troubleshooting.md#reporting-a-problem). |
 
 ### Tab colours
 

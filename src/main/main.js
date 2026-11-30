@@ -17,6 +17,14 @@ const { zoomActionForKey } = require("../shared/page-zoom");
 const { createPermissionPolicy, installPermissionHandlers } = require("./permissions");
 const settingsTransfer = require("./settings-transfer");
 const safeFile = require("./safe-file");
+const Logger = require("./logger");
+const Diagnostics = require("./diagnostics");
+
+// The log file (logger.js): everything the main process writes to the console
+// also goes to <userData>/logs, redacted. Started before anything else so early
+// start-up problems are caught; the folder is set once userData is final.
+const log = Logger.getShared();
+log.captureConsole(console, "main");
 
 // Keep using the Freshservice++ data folder after the rename to MSP++. This must
 // run before anything touches userData (the single-instance lock, sessions).
@@ -31,6 +39,8 @@ try {
 } catch (err) {
   console.error("[App] Could not check for the Freshservice++ data folder:", err);
 }
+log.init(path.join(electron.app.getPath("userData"), "logs"));
+installErrorLogging();
 
 let mainWindow;
 let updater = null;
@@ -768,6 +778,196 @@ function handleChildWindowKey(win, contents, input) {
   return false;
 }
 
+// ===================== Log file and diagnostics =====================
+
+// Where a webContents' page came from, for log lines: the app's own pages by
+// name, anything else by its address without the query or fragment.
+const APP_PAGE_NAMES = { "index.html": "main window", "settings.html": "settings", "child-window.html": "pop-out" };
+
+function pageAddress(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === "file:") {
+      const name = u.pathname.split("/").pop();
+      return APP_PAGE_NAMES[name] || name;
+    }
+    if (u.protocol === "http:" || u.protocol === "https:") return u.origin + u.pathname;
+    // data:, blob:, node: and other internal sources: the scheme and a little of the rest.
+    return u.protocol === "data:" ? "data:" : (u.protocol + u.pathname).slice(0, 80);
+  } catch {
+    return String(url || "").split(/[?#]/)[0] || "blank";
+  }
+}
+
+function contentsUrl(contents) {
+  try { return contents && !contents.isDestroyed() ? contents.getURL() : ""; } catch { return ""; }
+}
+
+function describeContents(contents) {
+  let type = "page";
+  try { type = contents.getType(); } catch { /* destroyed */ }
+  return type + " " + pageAddress(contentsUrl(contents));
+}
+
+const CONSOLE_LEVELS = ["debug", "info", "warning", "error"];
+const pageErrorFilter = Diagnostics.createPageErrorFilter();
+
+// Console messages from the app's own windows (warnings and errors: the main
+// window, where plugin scripts and the side panel run, Settings and pop-out
+// toolbars) and from site pages in tabs and windows (errors only, limited per
+// site by pageErrorFilter). Written to the log only, not echoed to the console.
+function onConsoleMessage(contents, event, legacyLevel, legacyMessage, legacyLine, legacySource) {
+  // Electron 42 passes one details object; older builds passed the values.
+  const details = event && typeof event.level === "string" ? event : null;
+  const level = details ? details.level : CONSOLE_LEVELS[legacyLevel] || "info";
+  const message = details ? details.message : legacyMessage;
+  const line = details ? details.lineNumber : legacyLine;
+  const sourceId = details ? details.sourceId : legacySource;
+  if (level !== "warning" && level !== "error") return;
+
+  const url = contentsUrl(contents);
+  const appPage = url.startsWith("file:");
+  if (!appPage && level !== "error") return;
+
+  let where = "";
+  if (sourceId) where = " (" + pageAddress(sourceId) + (line ? ":" + line : "") + ")";
+  // Chrome's console styling (console.log("%cText", "color: red")) adds nothing.
+  const text = String(message).replace(/%c/g, "");
+  if (appPage) {
+    log.write(level, pageAddress(url), [text + where]);
+    return;
+  }
+  let host = "page";
+  try {
+    const u = new URL(url);
+    host = "page:" + (u.host || u.protocol.replace(/:$/, ""));
+  } catch { /* no address yet */ }
+  const verdict = pageErrorFilter(host, message);
+  if (!verdict.log) return;
+  const note = verdict.dropped ? " [" + verdict.dropped + " similar errors from this site not logged]" : "";
+  log.write("error", host, [text + where + note]);
+}
+
+function installErrorLogging() {
+  // Monitor only: Electron still shows its own error dialog as before.
+  process.on("uncaughtExceptionMonitor", (err, origin) => {
+    log.write("error", "main", ["Uncaught exception (" + origin + "):", err]);
+  });
+  process.on("unhandledRejection", (reason) => {
+    console.error("[App] Unhandled promise rejection:", reason);
+  });
+
+  electron.app.on("render-process-gone", (_event, contents, details) => {
+    console.error("[App] Page process ended (" + details.reason + ", exit code " + details.exitCode + "): " + describeContents(contents));
+  });
+  electron.app.on("child-process-gone", (_event, details) => {
+    if (details.reason === "clean-exit") return;
+    console.error("[App] " + details.type + " process ended (" + details.reason + ", exit code " + details.exitCode + ")" +
+      (details.name ? ": " + details.name : ""));
+  });
+  electron.app.on("web-contents-created", (_event, contents) => {
+    contents.on("console-message", (...args) => {
+      try { onConsoleMessage(contents, ...args); } catch { /* never break the page */ }
+    });
+    contents.on("preload-error", (_e, preloadPath, error) => {
+      console.error("[App] Preload failed in " + describeContents(contents) + ":", error);
+    });
+    contents.on("unresponsive", () => {
+      console.warn("[App] Not responding: " + describeContents(contents));
+    });
+  });
+}
+
+// Windows' name, version and build from the registry ("Windows 11 Pro 24H2
+// (build 26100.2454)"); other systems from Electron.
+function describeOs() {
+  const os = require("os");
+  if (process.platform === "darwin") return Promise.resolve("macOS " + process.getSystemVersion());
+  if (process.platform !== "win32") return Promise.resolve(os.type() + " " + os.release());
+  return new Promise((resolve) => {
+    require("child_process").execFile("reg", ["query", Diagnostics.WINDOWS_KEY], { timeout: 3000, windowsHide: true }, (err, stdout) => {
+      const reg = err ? {} : Diagnostics.parseRegQuery(stdout);
+      if (!reg.ProductName) {
+        try { reg.ProductName = os.version(); } catch { /* old Node */ }
+      }
+      resolve(Diagnostics.describeWindows(reg, os.release()));
+    });
+  });
+}
+
+async function collectDiagnostics() {
+  const os = require("os");
+  let settings = {};
+  try { settings = await loadSettings(); } catch { /* defaults below */ }
+  let windowsSso = null;
+  if (process.platform === "win32") {
+    const sso = WindowsSso.getShared();
+    windowsSso = { supported: sso.isSupported(), available: false };
+    if (windowsSso.supported) {
+      try { windowsSso.available = await sso.isAvailable(); } catch { /* unknown */ }
+    }
+  }
+  const text = Diagnostics.buildDiagnosticsText({
+    now: new Date(),
+    appVersion: electron.app.getVersion(),
+    updateStatus: updater ? updater.getStatus() : null,
+    platform: process.platform,
+    arch: process.arch,
+    osText: await describeOs(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    locale: electron.app.getLocale(),
+    uptimeSeconds: process.uptime(),
+    memoryTotalBytes: os.totalmem(),
+    plugins: pluginManager.getPluginInfo(),
+    settings: {
+      autoUpdate: settings.autoUpdate !== false,
+      pluginUpdateStage: PluginStages.updateStageFor(pluginStageSettings, ""),
+      windowsDeviceSignOn: settings.windowsDeviceSignOn !== false,
+      sitesInUse: pluginManager.getSites().map((s) => s.name),
+    },
+    windowsSso,
+    logFile: log.file ? path.basename(log.file) : "",
+    logLines: log.tail(Diagnostics.LOG_TAIL_LINES),
+  });
+  return log.redact(text);
+}
+
+async function copyDiagnostics() {
+  try {
+    const text = await collectDiagnostics();
+    electron.clipboard.writeText(text);
+    return { ok: true, lines: text.split("\n").length - 1 };
+  } catch (err) {
+    console.error("[App] Copy diagnostics failed:", err);
+    return { ok: false, error: "Couldn't collect the diagnostics: " + (err && err.message ? err.message : String(err)) };
+  }
+}
+
+async function openLogFolder() {
+  if (!log.dir) return { ok: false, error: "The log folder isn't available." };
+  try {
+    fs.mkdirSync(log.dir, { recursive: true });
+    const error = await electron.shell.openPath(log.dir);
+    return error ? { ok: false, error } : { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err && err.message ? err.message : err) };
+  }
+}
+
+// Help menu → Copy Diagnostics: says it worked, as there's no other sign.
+function copyDiagnosticsFromMenu() {
+  copyDiagnostics().then((result) => {
+    const parent = electron.BrowserWindow.getFocusedWindow() || mainWindow;
+    const opts = result.ok
+      ? { type: "info", title: "MSP++", message: "Diagnostics copied", detail: "Paste them into your message or issue. API keys, passwords and tokens are left out, but have a quick look before sending." }
+      : { type: "error", title: "MSP++", message: "Couldn't copy diagnostics", detail: result.error };
+    if (parent && !parent.isDestroyed()) electron.dialog.showMessageBox(parent, opts);
+    else electron.dialog.showMessageBox(opts);
+  });
+}
+
 // ===================== Application Menu =====================
 
 // Items plugins add with api.addMenuItem — shown at the end of the Edit menu.
@@ -893,6 +1093,13 @@ function setApplicationMenu() {
     {
       label: "Window",
       submenu: [{ role: "minimize" }, { role: "close" }],
+    },
+    {
+      label: "Help",
+      submenu: [
+        { label: "Copy Diagnostics", click: () => copyDiagnosticsFromMenu() },
+        { label: "Open Log Folder", click: () => { openLogFolder(); } },
+      ],
     },
   ];
 
@@ -1676,6 +1883,10 @@ function registerIpcHandlers() {
     }
   });
   electron.ipcMain.handle("get-update-status", () => (updater ? updater.getStatus() : null));
+  // Settings > General > Troubleshooting.
+  electron.ipcMain.handle("copy-diagnostics", () => copyDiagnostics());
+  electron.ipcMain.handle("open-log-folder", () => openLogFolder());
+  electron.ipcMain.handle("get-log-info", () => ({ file: log.file || "" }));
   electron.ipcMain.handle("download-app-update", () => (updater ? updater.download() : null));
   electron.ipcMain.handle("install-app-update", () => (updater ? updater.install() : null));
 }
@@ -1914,6 +2125,12 @@ electron.app.whenReady().then(async () => {
       }
     },
   });
+
+  {
+    const st = updater.getStatus();
+    console.log("[App] MSP++ " + electron.app.getVersion() + " started (" + Diagnostics.describeInstall(st) + ", " +
+      process.platform + " " + require("os").release() + " " + process.arch + ", Electron " + process.versions.electron + ")");
+  }
 
   registerIpcHandlers();
   createWindow();

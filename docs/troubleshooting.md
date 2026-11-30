@@ -35,6 +35,18 @@ Problems with one plugin are also covered on that plugin's page, under **Limits 
 - **A plugin change didn't take effect** – Plugins load at start-up. Click **Restart Now** in Settings.
 - **Windows notifications don't appear** – Check that notifications are on for MSP++ in Windows Settings → System → Notifications. Notifications under the bell show either way.
 
+## Reporting a problem
+
+From MSP++ 0.8.13, click **Copy Diagnostics** in Settings → General → Troubleshooting (or **Help → Copy Diagnostics**) and paste the result into your message or GitHub issue. It copies:
+
+- the app version and how it's installed (installer, portable, Microsoft Store),
+- the Windows edition, version and build, and the Electron version,
+- whether automatic updates and Windows device sign-on are on, the plugin update stage and which sites are in use,
+- every plugin with its version, release stage, on/off and any load error,
+- the last 200 lines of the [log file](data-files.md#logs-datalogs).
+
+API keys, passwords and tokens are replaced with `[redacted]`, in the log and again when copying, but have a quick look before posting it anywhere public. **Open Log Folder** opens the folder with the full log and up to three older ones.
+
 ## Anything else
 
-Press `Ctrl+Shift+I` to open the developer tools and check the console for errors. MSP++ doesn't write log files ([Files and folders](data-files.md#logs)).
+Press `Ctrl+Shift+I` to open the developer tools and check the console for errors. Warnings and errors also go to the [log file](data-files.md#logs-datalogs) since 0.8.13.

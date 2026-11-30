@@ -572,6 +572,34 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
+  // ==================== Troubleshooting ====================
+
+  const btnCopyDiagnostics = document.getElementById("btn-copy-diagnostics");
+  const btnOpenLogFolder = document.getElementById("btn-open-log-folder");
+  const diagnosticsStatus = document.getElementById("diagnostics-status");
+
+  btnCopyDiagnostics.addEventListener("click", function () {
+    btnCopyDiagnostics.disabled = true;
+    diagnosticsStatus.textContent = "Collecting…";
+    window.backupAPI.copyDiagnostics()
+      .then(function (result) {
+        diagnosticsStatus.textContent = result && result.ok
+          ? "Copied. Paste it into your message or issue."
+          : (result && result.error) || "Something went wrong.";
+      })
+      .catch(function () { diagnosticsStatus.textContent = "Something went wrong."; })
+      .finally(function () { btnCopyDiagnostics.disabled = false; });
+  });
+
+  btnOpenLogFolder.addEventListener("click", function () {
+    diagnosticsStatus.textContent = "";
+    window.backupAPI.openLogFolder()
+      .then(function (result) {
+        if (!result || !result.ok) diagnosticsStatus.textContent = (result && result.error) || "Couldn't open the folder.";
+      })
+      .catch(function () { diagnosticsStatus.textContent = "Couldn't open the folder."; });
+  });
+
   const defaultUrlSave = debounce(function () {
     const val = settingDefaultUrl.value.trim();
     try {

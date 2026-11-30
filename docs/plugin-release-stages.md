@@ -50,11 +50,20 @@ Set with plugin versions 0.8.10.1 (November 2026). These versions need MSP++ 0.8
 |---|---|
 | Stable | [Freshservice](plugins/freshservice.md), [Metrics Bar](plugins/metrics-bar.md), [Bookmarks Bar](plugins/bookmarks-bar.md) |
 | Beta | [ConnectWise Manage](plugins/connectwise-manage.md), [Note Backup](plugins/note-backup.md), [Recent Tickets](plugins/recent-tickets.md), [Ticket Search](plugins/ticket-search.md), [Quick Actions](plugins/quick-actions.md), [SLA Countdown](plugins/sla-countdown.md), [Ticket Notifications](plugins/ticket-notifications.md), [Canned Responses](plugins/canned-responses.md), [Time Tracker](plugins/time-tracker.md), [Follow-up Reminders](plugins/follow-ups.md), [Tree Style Tabs](plugins/tree-tabs.md) |
-| Alpha | [AI Features](plugins/ai-features.md), [AI Assistant](plugins/ai-assistant.md), [Solutions Chat](plugins/solutions-chat.md), [Password Vault](plugins/password-vault.md) |
+| Alpha | [AI Features](plugins/ai-features.md), [AI Assistant](plugins/ai-assistant.md), [Password Vault](plugins/password-vault.md) |
+| Deprecated | [Solutions Chat](plugins/solutions-chat.md) (replaced by AI Assistant, from 0.8.10.2) |
 
 With the default **Beta or better**, the alpha plugins don't update automatically. Install their updates from Browse, or set them to **Alpha or better** in their settings tabs.
 
 **On MSP++ 0.8.10** the default is still **Stable only**, so only Freshservice, Metrics Bar and Bookmarks Bar update automatically there. To keep getting updates for the others, set **Settings → Plugins → Browse → Update Plugins To** to **Beta or better**, or to **Alpha or better** if you want the alpha plugins too. MSP++ 0.8.9 and earlier ignore stages and update everything.
+
+## Deprecated plugins
+
+A plugin that is out of support gets one last version marked **Deprecated**, usually naming the plugin that replaces it. Solutions Chat was the first (0.8.10.2, replaced by [AI Assistant](plugins/ai-assistant.md)).
+
+- **Every copy gets that last version**, whatever **Update Plugins To** says. Deprecated ranks like stable for updates. Apps before 0.8.13 don't know the word and treat it as stable, so they offer it too.
+- The last version itself tells people: Solutions Chat shows a banner in its tab, a reminder at most once a week, and a **Switch to AI Assistant** button in its settings tab that installs the replacement and removes it at the next restart.
+- The plugin keeps working until it's removed. It stays in the directory for a while so the last version can still reach everyone, and is deleted later.
 
 ## For plugin authors
 
@@ -68,11 +77,13 @@ Set `"stage"` in the plugin's `manifest.json`:
 }
 ```
 
-- Allowed values are `pre-alpha`, `alpha`, `beta`, `rc` and `stable`, written exactly like that. The publish build (`scripts/build-plugin-directory.js`) refuses anything else.
+- Allowed values are `pre-alpha`, `alpha`, `beta`, `rc` and `stable`, written exactly like that, plus `deprecated` for a plugin's last version (see below). The publish build (`scripts/build-plugin-directory.js`) refuses anything else.
 - If you leave `stage` out, the plugin counts as stable. Every plugin published before stages existed stays stable.
 - The build copies the stage into the directory's `index.json`, but only when it isn't stable.
 - The stage belongs to the version. To move a plugin from beta to stable, change `stage` and bump the version, because a published version can't change.
 - **Older apps ignore the stage.** MSP++ 0.8.9 and earlier offer every update to everyone, whatever its stage. Set `"minAppVersion": "0.8.10"` on a version below stable if it must not reach those copies.
+
+To deprecate a plugin, bump its version and set `"stage": "deprecated"`, and `"replacedBy": "<plugin id>"` if another plugin replaces it (the build checks that it's a plugin in the repo, and refuses `replacedBy` without `deprecated`). Both go into `index.json`. Say so in the description and `changelog`, and have that last version tell people how to switch, since apps before 0.8.13 show no badge for it.
 
 Code: `src/shared/plugin-stages.js` (stage list, labels and the per-plugin lookup), used by `plugin-directory.js` (which updates are held back), the settings window and the first-start picker.
 

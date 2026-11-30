@@ -191,3 +191,32 @@
 .sc-settings-checklist .sc-missing {
   color: var(--warning);
 }
+
+/* ===== Deprecation notice (tab banner and settings box) ===== */
+.sc-deprecated {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--warning);
+  border-left-width: 4px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.sc-deprecated p {
+  margin: 0;
+}
+
+.sc-deprecated-status {
+  color: var(--text-muted);
+}
+
+.sc-deprecated-status.sc-error {
+  color: var(--warning);
+}

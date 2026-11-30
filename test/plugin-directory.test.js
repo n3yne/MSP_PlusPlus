@@ -91,6 +91,17 @@ describe("VERSION_PATTERN", () => {
 describe("parseIndex", () => {
   const good = { id: "ok", name: "OK", version: "1.0.0", url: "ok-1.0.0.mspplugin", sha256: "a".repeat(64), size: 10 };
 
+  test("reads a deprecated entry as stable for updates, with its replacement", () => {
+    const { plugins } = PluginDirectory.parseIndex({ plugins: [
+      Object.assign({}, good, { stage: "deprecated", replacedBy: "new-one" }),
+      Object.assign({}, good, { id: "ok2", url: "ok2-1.0.0.mspplugin", replacedBy: "new-one" }),
+      Object.assign({}, good, { id: "ok3", url: "ok3-1.0.0.mspplugin", stage: "deprecated", replacedBy: "ok3" }),
+    ] }, INDEX_URL, quiet);
+    expect(plugins[0]).toMatchObject({ stage: "stable", deprecated: true, replacedBy: "new-one" });
+    expect(plugins[1]).toMatchObject({ deprecated: false, replacedBy: "" });
+    expect(plugins[2]).toMatchObject({ deprecated: true, replacedBy: "" });
+  });
+
   test("keeps valid entries and resolves package URLs inside the directory", () => {
     const { plugins } = PluginDirectory.parseIndex({ plugins: [good] }, INDEX_URL, quiet);
     expect(plugins).toHaveLength(1);

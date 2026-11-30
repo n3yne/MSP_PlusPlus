@@ -2,6 +2,10 @@
 // Solutions Chat has no settings of its own: it uses AI Features for the AI and
 // a site plugin's knowledge base for articles (the Freshservice plugin's Solutions). This panel shows whether both are
 // ready and lets you test a Solutions search with the saved API key.
+//
+// Deprecated (0.8.10.2): the top of the panel says so and has a one-click
+// switch that installs AI Assistant (if needed) and removes Solutions Chat at
+// the next restart, through the Settings window's own plugin calls.
 (function () {
   const settingsAPI = window.pluginSettingsAPI;
   if (!settingsAPI) return;
@@ -14,7 +18,83 @@
     m365copilot: "Microsoft 365 Copilot",
   };
 
+  // Installs AI Assistant (or turns it on) and stages Solutions Chat's removal.
+  // Returns { ok, message }.
+  async function switchToAssistant() {
+    const b = window.backupAPI;
+    if (!b || typeof b.installFromDirectory !== "function" || typeof b.removePlugin !== "function") {
+      return { ok: false, message: "This version of MSP++ can't switch plugins from here. Use Plugins → Browse to install AI Assistant, then remove Solutions Chat." };
+    }
+    // What's installed comes from the plugin list, which works even when the
+    // directory couldn't be reached; a staged install counts too.
+    let have = null;
+    try {
+      const info = typeof b.getPluginInfo === "function" ? await b.getPluginInfo() : [];
+      have = Array.isArray(info) ? info.find(function (p) { return p.id === "ai-assistant"; }) || null : null;
+    } catch { /* treated as not installed */ }
+    let state = null;
+    try { state = await b.getPluginDirectory(); } catch { /* no directory state */ }
+    const pendingInstall = !!(state && state.pending && state.pending.install.includes("ai-assistant"));
+    if (have) {
+      if (have.enabled === false && typeof b.setPluginEnabled === "function") {
+        try { await b.setPluginEnabled("ai-assistant", true); } catch { /* left as it is */ }
+      }
+    } else if (!pendingInstall) {
+      const res = await b.installFromDirectory(["ai-assistant"]);
+      if (!res || !res.success) {
+        return { ok: false, message: "AI Assistant couldn't be installed: " + ((res && res.error) || "unknown error") + ". Solutions Chat was left as it is." };
+      }
+    }
+    const removed = await b.removePlugin("solutions-chat", false);
+    if (!removed || !removed.success) {
+      return { ok: false, message: "AI Assistant is ready, but Solutions Chat couldn't be removed: " + ((removed && removed.error) || "unknown error") + ". Remove it under Plugins." };
+    }
+    return { ok: true, message: "Done. AI Assistant will be ready and Solutions Chat removed when MSP++ restarts." };
+  }
+
   settingsAPI.addPanel("solutions-chat", "Solutions Chat", function (panel) {
+    const notice = document.createElement("div");
+    notice.className = "settings-section";
+    notice.innerHTML =
+      '<div class="sc-deprecated" role="note">' +
+      "  <p><strong>Solutions Chat is no longer supported</strong> and won't get more updates. " +
+      "  <strong>AI Assistant</strong> replaces it: ask it in the 🤖 Assistant tab and it searches your Solutions " +
+      "  articles and reads them in full. It uses the same AI Features and Freshservice setup.</p>" +
+      '  <button type="button" id="sc-settings-switch" class="btn btn-small btn-primary">Switch to AI Assistant</button>' +
+      '  <p id="sc-settings-switch-status" class="sc-deprecated-status" aria-live="polite"></p>' +
+      '  <button type="button" id="sc-settings-restart" class="btn btn-small btn-secondary" style="display: none">Restart now</button>' +
+      "</div>";
+    panel.appendChild(notice);
+    const elSwitch = notice.querySelector("#sc-settings-switch");
+    const elSwitchStatus = notice.querySelector("#sc-settings-switch-status");
+    const elRestart = notice.querySelector("#sc-settings-restart");
+    elSwitch.title = "Install AI Assistant (if it isn't already) and remove Solutions Chat at the next restart";
+    elSwitch.addEventListener("click", async function () {
+      elSwitch.disabled = true;
+      elSwitchStatus.className = "sc-deprecated-status";
+      elSwitchStatus.textContent = "Switching…";
+      let res;
+      try { res = await switchToAssistant(); } catch (err) { res = { ok: false, message: (err && err.message) || String(err) }; }
+      elSwitchStatus.textContent = res.message;
+      elSwitchStatus.className = "sc-deprecated-status" + (res.ok ? "" : " sc-error");
+      if (res.ok) {
+        elSwitch.style.display = "none";
+        if (typeof window.backupAPI.restartApp === "function") elRestart.style.display = "";
+      } else {
+        elSwitch.disabled = false;
+      }
+    });
+    elRestart.addEventListener("click", function () { window.backupAPI.restartApp(); });
+    // Already switched (removal waiting for restart): say so instead.
+    if (window.backupAPI && typeof window.backupAPI.getPluginDirectory === "function") {
+      window.backupAPI.getPluginDirectory().then(function (state) {
+        if (state && state.pending && state.pending.remove.includes("solutions-chat")) {
+          elSwitch.style.display = "none";
+          elSwitchStatus.textContent = "Solutions Chat will be removed when MSP++ restarts.";
+        }
+      }).catch(function () {});
+    }
+
     const section = document.createElement("div");
     section.className = "settings-section";
     section.innerHTML =

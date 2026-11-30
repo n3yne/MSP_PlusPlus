@@ -36,6 +36,17 @@
     },
   ];
   const DEFAULT_STAGE = "stable";
+
+  // "deprecated" isn't a stage people can pick for updates: it marks a plugin's
+  // last version, out of support (often with a replacement, manifest
+  // "replacedBy"). It ranks like stable, so the last version reaches everyone
+  // whatever their update stage. Apps before 0.8.13 don't know it and treat it
+  // as stable too (an unknown stage), which is why it's written as a stage.
+  const DEPRECATED = "deprecated";
+  const DEPRECATED_INFO = {
+    id: DEPRECATED, label: "Deprecated", rank: 4,
+    description: "Deprecated: no longer supported and won't get more updates. Switch to its replacement, or remove it.",
+  };
   // Default lowest stage to update to.
   const DEFAULT_UPDATE_STAGE = "beta";
   const byId = {};
@@ -71,6 +82,15 @@
   // True when a version at `stage` is at least `minStage` (both normalized).
   function meetsStage(stage, minStage) {
     return rank(stage) >= rank(minStage);
+  }
+
+  function isDeprecated(value) {
+    return typeof value === "string" && value.trim().toLowerCase() === DEPRECATED;
+  }
+
+  // What to show for a manifest or index stage: Deprecated, or the stage's info.
+  function displayInfo(stage) {
+    return isDeprecated(stage) ? Object.assign({}, DEPRECATED_INFO) : info(stage);
   }
 
   function isStable(stage) {
@@ -113,6 +133,9 @@
     rank,
     meetsStage,
     isStable,
+    DEPRECATED,
+    isDeprecated,
+    displayInfo,
     updateStageFor,
     validOverrides,
   };

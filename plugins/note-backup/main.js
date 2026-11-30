@@ -449,6 +449,8 @@ module.exports = {
     liveSyncEnabled: true,
     snapshotThreshold: 5,
     backupStorageWarningMb: 100,
+    noteStripEnabled: true,
+    noteStripPatterns: [],
   },
 
   validateSettings: function (s) {
@@ -462,6 +464,11 @@ module.exports = {
       (typeof s.snapshotThreshold !== "number" || s.snapshotThreshold < 1 || s.snapshotThreshold > 9999)) return false;
     if (s.backupStorageWarningMb !== undefined &&
       (typeof s.backupStorageWarningMb !== "number" || s.backupStorageWarningMb < 0 || s.backupStorageWarningMb > 100000)) return false;
+    if (s.noteStripEnabled !== undefined && typeof s.noteStripEnabled !== "boolean") return false;
+    if (s.noteStripPatterns !== undefined) {
+      if (!Array.isArray(s.noteStripPatterns) || s.noteStripPatterns.length > 100) return false;
+      if (s.noteStripPatterns.some((p) => typeof p !== "string" || p.length > 500)) return false;
+    }
     if (s.noteTemplates !== undefined) {
       if (!Array.isArray(s.noteTemplates) || s.noteTemplates.length > 50) return false;
       for (const tmpl of s.noteTemplates) {

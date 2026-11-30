@@ -25,7 +25,20 @@ With **Live Sync** on, the Notes tab and the site's open note editor stay in ste
 - On [Freshservice](freshservice.md), the **Add note** / **Reply** editor or a note box such as the time-entry form.
 - On [ConnectWise Manage](connectwise-manage.md), the time-entry notes editor or the stopwatch notes.
 
+Text Freshservice puts into a reply by itself is kept out of the Notes tab: see [Header and footer](#header-and-footer).
+
 The pill at the bottom shows the state: `⇅ Synced`, `⇅ Pushing…` or `⇅ No notes field` (open the site's editor first). **Pull from FS / CW** and **Push to FS / CW** copy by hand when live sync is off.
+
+### Header and footer
+
+Freshservice adds text to a reply before you type anything, such as your signature at the bottom or a greeting from a reply template at the top. With **Strip Header and Footer** on, that text is cut off what the Notes tab reads from the page (live sync, **Pull**, or switching tickets). So the Notes tab, its backups and snapshots, **Copy**, and [AI Features](ai-features.md) ✨ Suggest / 📋 Summarize only see your own notes.
+
+- **Your signature** is found automatically through the [Freshservice API](freshservice.md#settings) (the signature of the agent the API key belongs to). Without an API key, add a pattern for it instead.
+- **Anything else**, such as a greeting, needs a pattern under **Strip Patterns**. Each line is a regular expression, not case-sensitive. `^` and `$` mean the start and end of a line, so `^Hi .*,$` matches a line like "Hi John,". `^Kind regards[\s\S]*` matches "Kind regards" and everything after it.
+- Only text at the very **top or bottom** is cut. Several pieces can be cut from each end. A match in the middle of a note is left alone, so a pattern can't take part of your notes.
+- When the Notes tab pushes to the page, the header and footer it cut are put back around your notes, so live sync doesn't delete your greeting or signature from the reply.
+- The **Try it** box in Settings shows what a pasted reply would keep with your patterns. It doesn't include the signature from the API.
+- A pattern that isn't valid, or that would match empty text, is listed under the box and skipped.
 
 ### No silent loss
 
@@ -49,6 +62,8 @@ If the older ConnectWise Manage++ app was used on the same computer, its notes a
 | Setting | What it does | Default |
 |---|---|---|
 | Live Sync with Active Tab | Load the ticket's note when you switch tabs and keep it in sync with the site's note editor. | On |
+| Strip Header and Footer | Cut the text the site adds to a reply by itself (your signature, plus anything matching **Strip Patterns**) off the top and bottom of notes read from the page. See [Header and footer](#header-and-footer). | On |
+| Strip Patterns | Regular expressions, one per line, for header and footer text to cut. Lines starting with `#` are ignored. | none |
 | Backup Retention | Days to keep snapshots before automatic cleanup. `0` keeps them forever. | 7 days |
 | Snapshot Threshold | Characters a note must change by before an automatic snapshot. | 5 |
 | Storage Warning | Notify when the backup folder is bigger than this. `0` turns it off. | 100 MB |
@@ -69,6 +84,9 @@ Details in [Files and folders → Note Backup](../data-files.md#note-backup-data
 ## Limits and known issues
 
 - Sync needs the site's editor to be open on the page.
+- Pushing writes plain text, so the signature's formatting (bold, links, images) is flattened in the site's editor. That happened before header and footer stripping too.
+- If you change the header or footer in the site's editor so a pattern no longer matches it, that text shows up in the Notes tab again.
+- Notes saved before stripping was turned on aren't changed.
 - Notes are stored on this PC only. [Export Settings](../settings.md#move-settings-to-another-pc) doesn't include them; copy the `note-backups` folder to move them.
 
 ## See also

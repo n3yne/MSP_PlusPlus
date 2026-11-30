@@ -1013,7 +1013,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!Array.isArray(n.fieldTypes) || !n.fieldTypes.length || n.fieldTypes.some(function (t) { return typeof t !== "string"; })) {
         return "notes.fieldTypes must list the field type names";
       }
-      for (const k of ["fieldTypeLabel", "pushDelay", "onWatcherMessage"]) {
+      for (const k of ["fieldTypeLabel", "pushDelay", "onWatcherMessage", "boilerplate"]) {
         if (n[k] !== undefined && typeof n[k] !== "function") return "notes." + k + " must be a function";
       }
     }

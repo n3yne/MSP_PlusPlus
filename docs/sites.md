@@ -150,6 +150,7 @@ notes: {
   fieldTypeLabel(type) { … },      // optional: "note editor", "time entry", …
   pushDelay(type, siteState) { … },// optional: ms before a live push
   onWatcherMessage(msg, siteState) { … }, // optional: your own watcher message kinds
+  boilerplate: async () => [ … ],  // optional: texts the site adds to a reply by itself
 }
 ```
 
@@ -166,6 +167,7 @@ notes: {
 
   Only messages from a tab whose current URL your adapter claims, starting with your exact prefix, are accepted, at most one every 50 ms per tab.
 - **`pushDelay(type, siteState)`** returns how many milliseconds to wait after the user stops typing in the panel before a live push (0 to 10,000). Return `undefined` for the default: 500 ms for type `"editor"`, 300 ms for anything else.
+- **`boilerplate()`** resolves to an array of plain-text strings the site adds to a reply by itself, such as the agent's signature. Note Backup cuts them off the top or bottom of the text it reads from the field (matching any whitespace between words) and puts them back when it pushes, next to the user's own Strip Patterns. Return `[]` when there's nothing to cut. Note Backup reuses the answer for ten minutes. Freshservice returns the signature of the agent the API key belongs to.
 - **`siteState`** is a plain object per tab that only your adapter reads or writes. It's reset when the tab navigates. Use it to carry state from `onWatcherMessage` to `pushDelay` (for example, "the stopwatch popup is visible").
 
 ### `reply` (reply box)

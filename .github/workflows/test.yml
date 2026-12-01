@@ -62,11 +62,14 @@ jobs:
           node scripts/check-windows-clipboard.js
 
   # Packs the app into a folder (no installer) to catch a broken "build" block
-  # in package.json or a missing file before a release tag finds it.
+  # in package.json or a missing file before a release tag finds it, then
+  # starts the packed app with every plugin in plugins/ (scripts/smoke-test.js):
+  # the window must open, each plugin must load and show in Settings, and the
+  # log file must have no errors when the app closes.
   package-windows:
-    name: Package check (Windows)
+    name: Package check and smoke test (Windows)
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -112,3 +115,16 @@ jobs:
             if (missing.length) { console.error("Missing from app.asar: " + missing.join(", ")); process.exit(1); }
             console.log("All " + files.length + " listed files are packed.");
           '
+
+      - name: Smoke test the packed app
+        run: node scripts/smoke-test.js --exe "dist/win-unpacked/MSP++.exe" --out smoke-test-output
+
+      # Screenshots of the main window and Settings, and the app's log file.
+      - name: Upload smoke test output
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-test-output
+          path: smoke-test-output/
+          if-no-files-found: ignore
+          retention-days: 14

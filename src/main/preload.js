@@ -4,9 +4,28 @@ const { contextBridge, ipcRenderer } = require("electron");
 // This avoids leaking the ipcRenderer reference through the context bridge
 // (ipcRenderer.on() returns the ipcRenderer instance itself, which would be
 // exposed to the renderer if returned directly).
+// Each channel has one ipcRenderer listener that calls every handler: with a
+// dozen plugins all watching settings-changed, one listener per handler set off
+// Node's MaxListenersExceededWarning. A handler that throws doesn't stop the
+// others; its error goes to the console (and so the log file).
+const ipcHandlers = new Map();
 function onIpc(channel, handler) {
-  ipcRenderer.on(channel, handler);
-  return () => ipcRenderer.removeListener(channel, handler);
+  let handlers = ipcHandlers.get(channel);
+  if (!handlers) {
+    handlers = new Set();
+    ipcHandlers.set(channel, handlers);
+    ipcRenderer.on(channel, (...args) => {
+      for (const h of Array.from(handlers)) {
+        try {
+          h(...args);
+        } catch (err) {
+          console.error("[preload] A " + channel + " handler threw:", err);
+        }
+      }
+    });
+  }
+  handlers.add(handler);
+  return () => { handlers.delete(handler); };
 }
 
 contextBridge.exposeInMainWorld("backupAPI", {

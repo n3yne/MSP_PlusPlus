@@ -112,6 +112,23 @@
   border-radius: 50%;
 }
 
+.bm-icon-folder::before {
+  content: "";
+  width: 13px;
+  height: 10px;
+  margin-top: 1px;
+  border-radius: 1px 2px 2px 2px;
+  background:
+    linear-gradient(var(--text-muted), var(--text-muted)) 0 0 / 6px 3px no-repeat,
+    linear-gradient(var(--text-muted), var(--text-muted)) 0 2px / 100% 8px no-repeat;
+  opacity: 0.85;
+}
+
+.bm-item.bm-drop-into {
+  background: rgba(var(--primary-rgb), 0.25);
+  border-color: var(--primary);
+}
+
 .bm-empty {
   padding: 0 4px;
   color: var(--text-muted);
@@ -161,11 +178,43 @@
   text-overflow: ellipsis;
 }
 
+.bm-menu .context-menu-item.bm-menu-with-icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bm-menu .bm-menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-menu .bm-menu-sub::after {
+  content: "▸";
+  margin-left: 12px;
+  color: var(--text-muted);
+}
+
+.bm-menu .bm-menu-open {
+  background: rgba(var(--primary-rgb), 0.12);
+}
+
 .bm-menu .bm-menu-danger:hover {
   background: var(--warning);
 }
 
 /* Add / edit dialog */
+.bm-dialog-label[hidden] {
+  display: none;
+}
+
+select.bm-dialog-input {
+  padding: 0 4px;
+}
+
 .bm-dialog-title {
   font-size: 14px;
   font-weight: 600;
@@ -326,4 +375,72 @@
 
 .bm-settings-status.bm-settings-error {
   color: var(--warning);
+}
+
+.bm-settings-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.bm-settings-count {
+  flex: 1;
+  margin: 0;
+}
+
+.bm-settings-list {
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.bm-settings-toggle {
+  width: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bm-settings-folder .bm-settings-name {
+  font-weight: 600;
+}
+
+.bm-settings-row.bm-drop-into {
+  background: rgba(var(--primary-rgb), 0.18);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.bm-settings-empty-folder {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.bm-settings-add + .bm-settings-add {
+  margin-top: 6px;
+}
+
+.bm-settings-add-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.bm-settings-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.bm-settings-fields .bm-settings-select {
+  flex: 0 0 25%;
+}
+
+.bm-settings-profiles {
+  margin-bottom: 8px;
 }

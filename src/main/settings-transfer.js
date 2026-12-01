@@ -9,10 +9,16 @@
 // writing them out in plain text would put them in a file people email and
 // leave in Downloads. On import, the keys already saved on the receiving PC
 // are kept as they are.
+//
+// Plugin data (Note Backup's saved notes, say) is only in the file when the
+// person ticks it on export. It sits under "pluginData", keyed by plugin ID,
+// and each plugin reads its own part back (api.registerTransferData).
 
 const EXPORT_KIND = "msp-pp-settings";
 const FORMAT_VERSION = 1;
-const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+// Notes can make an export large; settings alone are a few hundred KB at most.
+const MAX_IMPORT_BYTES = 200 * 1024 * 1024;
+const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
 // Keys that describe this install rather than the person's preferences.
 const MACHINE_KEYS = new Set(["dismissedReleaseVersion"]);
@@ -37,7 +43,8 @@ function isExportableKey(key, credentialFields) {
 }
 
 // rawSettings: settings.json as saved. plugins: [{ id, enabled }].
-function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion, now) {
+// pluginData (optional): { [pluginId]: { label, data } }, the plugin data to include.
+function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion, now, pluginData) {
   const settings = {};
   for (const [key, value] of Object.entries(isPlainObject(rawSettings) ? rawSettings : {})) {
     if (isExportableKey(key, credentialFields)) settings[key] = value;
@@ -46,7 +53,7 @@ function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion,
   for (const p of plugins || []) {
     if (p && typeof p.id === "string" && typeof p.enabled === "boolean") pluginStates[p.id] = p.enabled;
   }
-  return {
+  const out = {
     kind: EXPORT_KIND,
     formatVersion: FORMAT_VERSION,
     appVersion: String(appVersion || ""),
@@ -54,6 +61,13 @@ function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion,
     settings,
     plugins: pluginStates,
   };
+  const extra = {};
+  for (const [id, part] of Object.entries(isPlainObject(pluginData) ? pluginData : {})) {
+    if (UNSAFE_KEYS.has(id) || !PLUGIN_ID_PATTERN.test(id) || !isPlainObject(part) || part.data === undefined) continue;
+    extra[id] = { label: String(part.label || id).slice(0, 60), data: part.data };
+  }
+  if (Object.keys(extra).length) out.pluginData = extra;
+  return out;
 }
 
 // Reads an export file's text. Returns { ok: true, data } with secrets and
@@ -82,9 +96,18 @@ function parseSettingsExport(text, credentialFields) {
   const plugins = {};
   if (isPlainObject(parsed.plugins)) {
     for (const [id, enabled] of Object.entries(parsed.plugins)) {
-      if (!UNSAFE_KEYS.has(id) && /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id) && typeof enabled === "boolean") {
+      if (!UNSAFE_KEYS.has(id) && PLUGIN_ID_PATTERN.test(id) && typeof enabled === "boolean") {
         plugins[id] = enabled;
       }
+    }
+  }
+  // Each plugin checks its own data when it imports it; here only the shape.
+  const pluginData = {};
+  if (isPlainObject(parsed.pluginData)) {
+    for (const [id, part] of Object.entries(parsed.pluginData)) {
+      if (UNSAFE_KEYS.has(id) || !PLUGIN_ID_PATTERN.test(id) || !isPlainObject(part) || part.data === undefined) continue;
+      const label = typeof part.label === "string" && part.label.trim() ? part.label.trim().slice(0, 60) : id;
+      pluginData[id] = { label, data: part.data };
     }
   }
   return {
@@ -94,6 +117,7 @@ function parseSettingsExport(text, credentialFields) {
       exportedAt: typeof parsed.exportedAt === "string" ? parsed.exportedAt.slice(0, 40) : "",
       settings,
       plugins,
+      pluginData,
     },
   };
 }
@@ -147,6 +171,19 @@ function pluginChanges(currentPlugins, importedPlugins) {
   return changes;
 }
 
+// The status line after an import: what each plugin said it did with its data,
+// and the parts nothing here could take. results from pluginManager.importTransferData.
+function describeDataImport(results, pluginData) {
+  const lines = [];
+  for (const r of results || []) {
+    const label = r.label || (pluginData && pluginData[r.id] && pluginData[r.id].label) || r.id;
+    if (r.ok) lines.push(r.message || label + " imported.");
+    else if (r.label) lines.push("Couldn't import " + label.toLowerCase() + (r.message ? ": " + r.message : "."));
+    else lines.push("Didn't import " + label.toLowerCase() + ": turn on the plugin it belongs to (" + r.id + "), restart MSP++ and import the file again.");
+  }
+  return lines;
+}
+
 function defaultExportFileName(now) {
   const d = now || new Date();
   const pad = (n) => String(n).padStart(2, "0");
@@ -156,11 +193,13 @@ function defaultExportFileName(now) {
 module.exports = {
   EXPORT_KIND,
   FORMAT_VERSION,
+  MAX_IMPORT_BYTES,
   isSecretKey,
   buildSettingsExport,
   parseSettingsExport,
   mergeImportedSettings,
   pluginChanges,
   sensitiveChanges,
+  describeDataImport,
   defaultExportFileName,
 };

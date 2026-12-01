@@ -53,6 +53,11 @@ const CREDENTIAL_NAME_PATTERN = /^[a-z][A-Za-z0-9]{0,40}$/;
 const _sensitiveSettings = [];
 const MAX_SENSITIVE_SETTINGS = 10;
 
+// Plugin data that can ride along in a settings export (api.registerTransferData),
+// such as Note Backup's saved notes: pluginId → { label, exportData, importData }.
+// Only plugins that are on and loaded register, so only their data is offered.
+const _transferProviders = new Map();
+
 // Sites declared by loaded plugins in their manifests ("site": { ... }) — see docs/sites.md.
 // Core uses them for the things it has to do before any page loads: the home page
 // default, the user-agent override and which sign-in popups open as real windows.
@@ -462,6 +467,20 @@ function buildPluginApi(pluginId, ipcMain) {
       }
     },
 
+    // Offers this plugin's data (saved notes, say) as an optional part of
+    // Settings → General → Export Settings. exportData() returns something JSON
+    // can hold; importData(data) gets it back on the other PC (it must check
+    // everything: the file may have been edited) and returns a short sentence
+    // saying what it did. One registration per plugin; a later call replaces it.
+    registerTransferData(opts) {
+      const label = opts && typeof opts.label === "string" ? opts.label.trim().slice(0, 60) : "";
+      if (!label || typeof opts.exportData !== "function" || typeof opts.importData !== "function") {
+        console.warn(`[Plugin:${pluginId}] registerTransferData: needs a label, exportData and importData`);
+        return;
+      }
+      _transferProviders.set(pluginId, { label, exportData: opts.exportData, importData: opts.importData });
+    },
+
     registerSettingsTransformer(fn) {
       if (typeof fn !== "function") {
         console.warn(`[Plugin:${pluginId}] registerSettingsTransformer: argument must be a function`);
@@ -733,6 +752,7 @@ async function initPlugins(userData, initialSettings, ipcMain, rebuildMenuFn) {
   _migrators.length = 0;
   _hostRedirectRequests.clear();
   _siteHostRequests.clear();
+  _transferProviders.clear();
 
   await loadPluginsConfig();
 
@@ -860,6 +880,50 @@ function getSensitiveSettings() {
   return _sensitiveSettings.map(x => Object.assign({}, x));
 }
 
+// [{ id, label }]: the plugin data a settings export can include (api.registerTransferData).
+function getTransferProviders() {
+  return [..._transferProviders].map(([id, p]) => ({ id, label: p.label }));
+}
+
+// { [pluginId]: data } for the chosen plugins. A plugin whose export fails is
+// left out and named in `failed`, so the rest of the file is still written.
+async function exportTransferData(ids) {
+  const data = {};
+  const failed = [];
+  for (const id of Array.isArray(ids) ? ids : []) {
+    const p = _transferProviders.get(id);
+    if (!p || Object.prototype.hasOwnProperty.call(data, id)) continue;
+    try {
+      data[id] = await p.exportData();
+    } catch (err) {
+      console.error(`[PluginManager] Plugin "${id}" exportData threw:`, err);
+      failed.push(p.label);
+    }
+  }
+  return { data, failed };
+}
+
+// Hands each plugin its part of an imported file. Returns [{ id, label, ok, message }],
+// one per part of the file; a plugin that isn't on here gets ok: false.
+async function importTransferData(dataById) {
+  const results = [];
+  for (const [id, payload] of Object.entries(dataById || {})) {
+    const p = _transferProviders.get(id);
+    if (!p) {
+      results.push({ id, label: null, ok: false, message: "" });
+      continue;
+    }
+    try {
+      const message = await p.importData(payload);
+      results.push({ id, label: p.label, ok: true, message: typeof message === "string" ? message.slice(0, 300) : "" });
+    } catch (err) {
+      console.error(`[PluginManager] Plugin "${id}" importData threw:`, err);
+      results.push({ id, label: p.label, ok: false, message: String((err && err.message) || err).slice(0, 300) });
+    }
+  }
+  return results;
+}
+
 function getPluginDefaultSettings() {
   return Object.assign({}, _pluginDefaultSettings);
 }
@@ -908,6 +972,9 @@ module.exports = {
   transformSettingsForSave,
   getCredentialFields,
   getSensitiveSettings,
+  getTransferProviders,
+  exportTransferData,
+  importTransferData,
   getSites,
   findSiteForUrl,
   getHostRedirects,

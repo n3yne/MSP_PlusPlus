@@ -48,9 +48,10 @@ Every plugin has an **Enabled** switch at the top of its settings tab. Plugin ch
 Under **Settings → General → Move Settings to Another PC**:
 
 - **Export Settings…** saves your app and plugin settings, bookmarks, canned responses and which plugins are on to a `.json` file.
-- **Import Settings…** on the other PC loads it.
+- **Include saved notes** (app 0.8.13+, shown when [Note Backup](plugins/note-backup.md) 0.8.12.0 or later is on) puts every saved draft and snapshot in the file too. It's off by default: notes can be large and can hold customer details, so keep the file somewhere safe.
+- **Import Settings…** on the other PC loads it. When the file has notes, the prompt has an **Also import saved notes** box (ticked). Imported notes are added to the ones already on that PC; nothing there is replaced or deleted, and importing the same file twice adds nothing the second time. See [Note Backup → Moving notes to another PC](plugins/note-backup.md#moving-notes-to-another-pc).
 
-API keys are never in the file: they're encrypted for this PC and couldn't be read elsewhere, so enter them again on the new PC (importing keeps any keys already saved there). Notes, timers, reminders, the [Password Vault](plugins/password-vault.md) and other plugin data aren't included; to move those, copy the [data folder](data-files.md#the-data-folder).
+API keys are never in the file: they're encrypted for this PC and couldn't be read elsewhere, so enter them again on the new PC (importing keeps any keys already saved there). Timers, reminders, the [Password Vault](plugins/password-vault.md) and other plugin data aren't included; to move those, copy the [data folder](data-files.md#the-data-folder).
 
 ## Window
 

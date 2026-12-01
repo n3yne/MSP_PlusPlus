@@ -14,6 +14,7 @@ const path = require("path");
 const fs = require("fs");
 const fsp = fs.promises;
 const { importLegacyNotes } = require("./legacy-import");
+const { exportNotes, importNotes } = require("./transfer");
 
 const MAX_NOTE_CHARS = 10 * 1024 * 1024;
 const SNAPSHOT_EXTENSIONS = [".html", ".txt"];
@@ -522,6 +523,15 @@ module.exports = {
         console.error("[NoteBackup] Error saving editor state:", e);
       }
     });
+
+    // Saved notes as an option in Settings → General → Export Settings (app 0.8.13+).
+    if (typeof api.registerTransferData === "function") {
+      api.registerTransferData({
+        label: "Saved notes",
+        exportData: () => exportNotes(store),
+        importData: (data) => importNotes(store, data),
+      });
+    }
 
     // Notes from ConnectWise Manage++, if it was used on this computer. Runs
     // before the startup cleanup so the two don't touch the folder at once.

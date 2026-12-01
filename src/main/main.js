@@ -19,6 +19,7 @@ const settingsTransfer = require("./settings-transfer");
 const safeFile = require("./safe-file");
 const Logger = require("./logger");
 const Diagnostics = require("./diagnostics");
+const { createNetFetch } = require("./net-fetch");
 
 // The log file (logger.js): everything the main process writes to the console
 // also goes to <userData>/logs, redacted. Started before anything else so early
@@ -1321,7 +1322,10 @@ async function findMovedPlugins() {
 const PLUGIN_CHECK_DELAY_MS = 30 * 1000;
 const PLUGIN_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+let directoryFetch = null;
+
 function startPluginDirectory() {
+  directoryFetch = directoryFetch || createNetFetch((options) => electron.net.request(options));
   // A different index for development and testing only, never in a release build.
   const override = !electron.app.isPackaged && process.env.MSP_PLUGIN_DIRECTORY_URL;
   pluginDirectory = PluginDirectory.createPluginDirectory({
@@ -1330,9 +1334,12 @@ function startPluginDirectory() {
     getInstalled: () => pluginManager.getPluginInfo(),
     getUpdateStage: (id) => PluginStages.updateStageFor(pluginStageSettings, id),
     indexUrl: override || PluginDirectory.DEFAULT_INDEX_URL,
-    // net.fetch goes through the system proxy settings, like the tabs do.
-    fetchImpl: electron.net && typeof electron.net.fetch === "function"
-      ? (url, opts) => electron.net.fetch(url, opts)
+    // net.request goes through the system proxy settings, like the tabs do.
+    // Not net.fetch: in Electron 42 an odd answer from the server makes it
+    // throw in the main process instead of failing the request (net-fetch.js).
+    // A file:// development index still uses net.fetch (net.request is http(s) only).
+    fetchImpl: electron.net && typeof electron.net.request === "function"
+      ? (url, opts) => (/^https?:/i.test(String(url)) ? directoryFetch(url, opts) : electron.net.fetch(url, opts))
       : (url, opts) => fetch(url, opts),
   });
   const userData = electron.app.getPath("userData");

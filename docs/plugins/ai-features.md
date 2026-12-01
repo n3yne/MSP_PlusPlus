@@ -24,7 +24,7 @@ Where the ticket text comes from:
    - **Hatz AI** – an API key from the [Hatz Admin Dashboard](https://ai.hatz.ai).
    - **OpenAI** – a key from [platform.openai.com](https://platform.openai.com/api-keys).
    - **Anthropic** – a key from [console.anthropic.com](https://console.anthropic.com/settings/keys).
-   - **Azure OpenAI** or **Microsoft 365 Copilot (API)** – see [AI provider setup](ai-providers.md); both need some setup in Azure.
+   - **Azure OpenAI** or **Microsoft 365 Copilot (API)** – see [AI provider setup](ai-providers.md). Azure OpenAI needs an Azure resource; the Copilot API needs a Copilot licence and one-time admin consent.
    - **Copilot website (no setup)** – sign in to Copilot in a window MSP++ opens. No key or Azure setup. See [AI provider setup → Copilot website](ai-providers.md#copilot-website).
 3. For Hatz, OpenAI and Anthropic, pick a **Model**. The list fills in once a valid key is saved.
 
@@ -36,7 +36,7 @@ Where the ticket text comes from:
 | API Key | The provider's key (stored encrypted). | empty |
 | Model | The model to use (Hatz, OpenAI, Anthropic). | – |
 | Endpoint, Deployment Name | Azure OpenAI only. See [AI provider setup](ai-providers.md#azure-openai). | empty |
-| Directory (Tenant) ID, Application (Client) ID, Sign in | Microsoft 365 Copilot (API) only. See [AI provider setup](ai-providers.md#microsoft-365-copilot). | empty |
+| Directory (Tenant) ID, Application (Client) ID, Sign in, Copy admin consent link | Microsoft 365 Copilot (API) only. Empty IDs use MSP++'s own app registration with any work account (AI Features 0.8.12.0+); enter your company's own to override. See [AI provider setup](ai-providers.md#microsoft-365-copilot). | empty |
 | Chat site | Copilot website only: which site to use. | Microsoft Copilot (work account) |
 | Chat site address | Copilot website with **Other chat site** only. | empty |
 | Use Windows Device Sign-On | Copilot website on Windows only, MSP++ 0.8.6 to 0.8.8: prove this company PC to Microsoft sign-in, like Edge, for Conditional Access. From MSP++ 0.8.9 it's in [General settings](../settings.md#general) and covers the whole app; this page just points there. See [AI provider setup](ai-providers.md#copilot-website). | on |

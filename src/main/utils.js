@@ -46,6 +46,9 @@ const DEFAULT_SETTINGS = {
   // pluginUpdateStageOverrides { "<id>": "<stage>" } sets it for one plugin.
   pluginUpdateStage: "beta",
   pluginUpdateStageOverrides: {},
+  // Settings > Plugins > Browse > Advanced settings: list deprecated plugins
+  // you don't have (installing one asks first). Off: only installed ones show.
+  pluginShowDeprecated: false,
   // Middle-click or Ctrl+click on a link in a page: true opens the new tab in the
   // background and stays on the current tab (like Chrome). False switches to it.
   linkClickBackground: false,
@@ -82,6 +85,7 @@ function validateSettings(s) {
   if (s.pluginAutoUpdate !== undefined && typeof s.pluginAutoUpdate !== "boolean") return false;
   if (s.pluginUpdateStage !== undefined && !PluginStages.isStage(s.pluginUpdateStage)) return false;
   if (!PluginStages.validOverrides(s.pluginUpdateStageOverrides)) return false;
+  if (s.pluginShowDeprecated !== undefined && typeof s.pluginShowDeprecated !== "boolean") return false;
   if (s.linkClickBackground !== undefined && typeof s.linkClickBackground !== "boolean") return false;
   if (s.popOutAlwaysOnTop !== undefined && typeof s.popOutAlwaysOnTop !== "boolean") return false;
   if (s.windowsDeviceSignOn !== undefined && typeof s.windowsDeviceSignOn !== "boolean") return false;

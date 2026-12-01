@@ -14,13 +14,13 @@ A plugin version can be marked with how finished it is, so you know what you're 
 | **Alpha** | orange | The main features are there but barely tested. Expect bugs. |
 | **Beta** | yellow | Feature-complete and being tested. Some bugs are likely. |
 | **RC** (release candidate) | blue | Expected to become the stable version unless a problem turns up. |
-| **Stable** | none | Tested and ready for everyday use. |
+| **Stable** | green | Tested and ready for everyday use. |
 
-The badge shows next to the version number in **Settings → Plugins** (Installed and Browse), in each plugin's settings tab, in the first-start plugin picker, and in the plugin update notification. Hover over a badge to see what it means. Stable plugins have no badge.
+The badge shows next to the version number in **Settings → Plugins** (Installed and Browse), in each plugin's settings tab, and in the first-start plugin picker. The plugin update notification names the stage after the version when it is below stable. Hover over a badge to see what it means. From MSP++ 0.8.13 every plugin has a badge: a plugin whose manifest names no stage counts as stable and shows **Stable** (0.8.10 to 0.8.12 showed no badge for stable plugins).
 
 ## Choosing which updates you get
 
-**Settings → Plugins → Browse → Update Plugins To** sets the lowest stage an update has to be at before MSP++ offers it:
+**Settings → Plugins → Browse → Advanced settings → Update Plugins To** sets the lowest stage an update has to be at before MSP++ offers it:
 
 - **Stable only**
 - **RC or better**
@@ -42,6 +42,8 @@ Each directory plugin's settings tab has an **Updates** choice under its on/off 
 
 You can install a plugin at any stage. **Update Plugins To** only decides which updates are offered automatically. In Browse, installing or updating to a version below stable asks you to confirm first. In the first-start plugin picker, plugins below stable start unticked, even ones you used before. Tick them if you want them.
 
+**Advanced settings** is the collapsed section at the very bottom of **Browse** (closed each time Settings opens). It holds **Update Plugins To** and **Show Deprecated Plugins**. (Before 0.8.13, **Update Plugins To** sat at the bottom of Browse on its own.)
+
 ## Each plugin's stage
 
 Set with plugin versions 0.8.10.1 (November 2026). These versions need MSP++ 0.8.7 or later, because they have four-part version numbers. A stage changes when a plugin is tested enough to move up.
@@ -55,7 +57,7 @@ Set with plugin versions 0.8.10.1 (November 2026). These versions need MSP++ 0.8
 
 With the default **Beta or better**, the alpha plugins don't update automatically. Install their updates from Browse, or set them to **Alpha or better** in their settings tabs.
 
-**On MSP++ 0.8.10** the default is still **Stable only**, so only Freshservice, Metrics Bar and Bookmarks Bar update automatically there. To keep getting updates for the others, set **Settings → Plugins → Browse → Update Plugins To** to **Beta or better**, or to **Alpha or better** if you want the alpha plugins too. MSP++ 0.8.9 and earlier ignore stages and update everything.
+**On MSP++ 0.8.10** the default is still **Stable only**, so only Freshservice, Metrics Bar and Bookmarks Bar update automatically there. To keep getting updates for the others, set **Settings → Plugins → Browse → Update Plugins To** (under **Advanced settings** from 0.8.13) to **Beta or better**, or to **Alpha or better** if you want the alpha plugins too. MSP++ 0.8.9 and earlier ignore stages and update everything.
 
 ## Deprecated plugins
 
@@ -71,6 +73,7 @@ A plugin that is out of support gets one last version marked **Deprecated**, usu
 - Under the plugin in the Installed list: "no longer supported", what replaces it, and a **Switch to …** button. It installs the replacement (or turns it on, if it's installed but off), removes the deprecated plugin at the next restart, and keeps its saved data.
 - A notification at startup for each installed deprecated plugin that's turned on, at most once a week, with **Open Plugins**. (Solutions Chat 0.8.10.2 leaves its own reminder to the app there, so you don't get two.)
 - **Browse** and the first-start plugin picker don't list deprecated plugins unless you have them installed, and the "plugins that moved out of the app" offer leaves them out.
+- To see them in **Browse** anyway, open **Advanced settings** at the bottom of Browse and turn on **Show Deprecated Plugins** (off by default). Clicking **Install** on one shows a warning first: it's deprecated and not supported, won't get updates or fixes, may stop working, and what replaces it. Click **Install** again to go ahead, or **Cancel**. Updating a deprecated plugin you already have to its last version doesn't ask.
 
 ## For plugin authors
 
@@ -100,6 +103,7 @@ Settings (in `settings.json`):
 |---|---|---|
 | `pluginUpdateStage` | `"beta"` | The lowest stage for updates (`"stable"` in 0.8.10). |
 | `pluginUpdateStageOverrides` | `{}` | `{ "<plugin id>": "<stage>" }` for plugins that don't follow the default. |
+| `pluginShowDeprecated` | `false` | *0.8.13+.* List deprecated plugins you don't have in Browse (**Show Deprecated Plugins**). |
 
 A settings import that would change `pluginUpdateStage` lists it in the import prompt before applying it.
 

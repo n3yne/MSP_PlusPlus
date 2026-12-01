@@ -461,6 +461,43 @@ class VaultSession {
     });
   }
 
+  // Adds many entries with one save (CSV import). An entry with the same
+  // website, username and password as one already in the vault, or earlier in
+  // the list, is left out. Stops at the vault's entry limit.
+  importEntries(items, sameLoginKey) {
+    return this._serial(async () => {
+      this._requireUnlocked();
+      const nowIso = new Date(this.now()).toISOString();
+      const list = this._payload.entries;
+      const before = list.length;
+      const seen = new Set(list.map(sameLoginKey));
+      let added = 0;
+      let duplicates = 0;
+      let overLimit = 0;
+      let bad = 0;
+      for (const item of Array.isArray(items) ? items : []) {
+        const clean = sanitizeEntry(Object.assign({}, item, { id: undefined, created: nowIso, updated: nowIso }), nowIso);
+        if (!clean) { bad++; continue; }
+        const k = sameLoginKey(clean);
+        if (seen.has(k)) { duplicates++; continue; }
+        if (list.length >= MAX_ENTRIES) { overLimit++; continue; }
+        while (list.some((x) => x.id === clean.id)) clean.id = newId();
+        seen.add(k);
+        list.push(clean);
+        added++;
+      }
+      if (added) {
+        try {
+          await this._persist();
+        } catch (err) {
+          list.splice(before); // nothing was saved, so nothing was added
+          throw err;
+        }
+      }
+      return { added, duplicates, overLimit, bad };
+    });
+  }
+
   deleteEntry(id) {
     return this._serial(async () => {
       this._requireUnlocked();

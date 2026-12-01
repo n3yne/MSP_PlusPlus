@@ -2,7 +2,7 @@
 
 [Docs home](../README.md) › [All plugins](README.md) › [AI Features](ai-features.md) › AI provider setup
 
-Hatz AI, OpenAI and Anthropic only need an API key (see [AI Features → Setting it up](ai-features.md#setting-it-up)). Azure OpenAI and the Microsoft 365 Copilot API need a little setup in Azure first. The [Copilot website](#copilot-website) option needs no setup at all.
+Hatz AI, OpenAI and Anthropic only need an API key (see [AI Features → Setting it up](ai-features.md#setting-it-up)). Azure OpenAI needs a little setup in Azure first, and the Microsoft 365 Copilot API needs a one-time admin consent. The [Copilot website](#copilot-website) option needs no setup at all.
 
 ## Copilot website
 
@@ -71,11 +71,44 @@ Shown as **Microsoft 365 Copilot (API)** in Settings. Uses the [Microsoft 365 Co
 **Requirements**
 
 - A **Microsoft 365 Copilot** licence for each user (the add-on licence; free Copilot Chat isn't supported by the API).
-- A one-time **Entra ID app registration**, set up by a tenant admin.
+- **Admin consent**, granted once for your organisation by a Microsoft 365 admin.
 
-### Admin setup (once per tenant)
+*AI Features 0.8.12.0 and later:* MSP++ has its own app registration, so nobody has to create one. Leave **Directory (Tenant) ID** and **Application (Client) ID** empty and MSP++ uses it, signing in with any work account. Your admin only has to grant consent. Companies that prefer their own registration can still [use it](#using-your-own-app-registration).
 
-A tenant admin (someone who can create app registrations and grant admin consent) does this once. You can paste [the request text below](#request-text-for-your-admin) into a ticket.
+### Admin consent (once per organisation)
+
+1. In **Settings → Plugins → AI Features**, choose **Microsoft 365 Copilot (API)** and click **Copy admin consent link**. With both IDs empty the link is:
+
+   `https://login.microsoftonline.com/organizations/adminconsent?client_id=bf89a00c-2805-4bf7-89ab-6d4a1e0d5866`
+
+   If you enter your tenant ID or domain first, the link names your tenant instead of `organizations`.
+2. Send the link to someone who can grant tenant-wide admin consent (Cloud Application Administrator, Application Administrator or Global Administrator). You can paste [the request text below](#request-text-for-your-admin) into a ticket.
+3. They open it, sign in, check the permissions and click **Accept**. That adds **MSP++** under **Enterprise applications** in their tenant with the permissions consented for everyone. Afterwards the browser goes to a blank Microsoft page, which they can close.
+
+The permissions are all **delegated** Microsoft Graph read permissions: `Sites.Read.All`, `Mail.Read`, `People.Read.All`, `OnlineMeetingTranscript.Read.All`, `Chat.Read`, `ChannelMessage.Read.All` and `ExternalItem.Read.All`, plus the standard `User.Read`, `openid`, `profile` and `offline_access`. Copilot acts as the signed-in user and can only see what they can already see. There are no application permissions and nothing runs in the background.
+
+**Why all seven?** Microsoft's [Chat API reference](https://learn.microsoft.com/microsoft-365/copilot/extensibility/api/ai-services/chat/copilotroot-post-conversations) says every one is required, even for prompts that don't use that data, and there's no smaller set. Without them the API returns 403.
+
+After consent, admins can limit who uses it by turning on **Assignment required** for MSP++ under **Enterprise applications → Properties** and assigning users or groups.
+
+#### Request text for your admin
+
+> **Request: admin consent for MSP++ (Microsoft 365 Copilot Chat API)**
+>
+> **Purpose:** MSP++ is a Windows desktop app that sends prompts to the Microsoft 365 Copilot Chat API (Microsoft Graph beta, `/copilot/conversations`). Each user signs in with their own work account using delegated permissions only, so Copilot only sees what that user can already access. No application permissions, no background access, no client secret. Users also need a Microsoft 365 Copilot licence.
+>
+> **What's needed:** tenant-wide admin consent for the MSP++ multi-tenant app (Application ID `bf89a00c-2805-4bf7-89ab-6d4a1e0d5866`). Open this link, sign in as an admin and click Accept:
+> `https://login.microsoftonline.com/organizations/adminconsent?client_id=bf89a00c-2805-4bf7-89ab-6d4a1e0d5866`
+>
+> **Permissions** (Microsoft Graph, Delegated): Sites.Read.All, Mail.Read, People.Read.All, OnlineMeetingTranscript.Read.All, Chat.Read, ChannelMessage.Read.All, ExternalItem.Read.All, User.Read. Microsoft requires all seven read permissions for the Chat API.
+>
+> **Optional:** turn on "Assignment required" for the MSP++ enterprise app and assign the users who should have it.
+>
+> **Conditional Access:** the sign-in happens in a window inside MSP++, which can't prove the device is managed the way Edge does. If a policy requires a compliant or managed device, sign-in fails with error 53000; the app may need to be excluded from that policy.
+
+### Using your own app registration
+
+If your company would rather not consent to an app registered outside your tenant, an admin can create its own and users enter its IDs:
 
 1. In the [Entra admin center](https://entra.microsoft.com), go to **App registrations → New registration**:
    - Name: anything, e.g. `MSP++`
@@ -83,42 +116,22 @@ A tenant admin (someone who can create app registrations and grant admin consent
    - Redirect URI: platform **Public client/native (mobile & desktop)** (shown as **Mobile and desktop applications** under **Authentication**), value `https://login.microsoftonline.com/common/oauth2/nativeclient`
 2. Leave **Certificates & secrets** empty. MSP++ is a public client and signs in with the authorization code flow plus PKCE, so it has no client secret or certificate.
 3. Under **Authentication**, **Allow public client flows** can stay **No**. That switch is only for device code and username/password sign-in, which MSP++ doesn't use.
-4. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions**, add all of `Sites.Read.All`, `Mail.Read`, `People.Read.All`, `OnlineMeetingTranscript.Read.All`, `Chat.Read`, `ChannelMessage.Read.All` and `ExternalItem.Read.All` (the Chat API requires every one, even for prompts that don't use that data). Keep the default `User.Read`. Then click **Grant admin consent for _your organisation_**. Several of these permissions can't be consented to by users themselves, so sign-in fails without it.
-5. Share the **Directory (tenant) ID** and **Application (client) ID** from the app's **Overview** page with your team.
-
-MSP++ only uses delegated permissions: Copilot acts as the signed-in user and can only see what they can already see. It asks for no application permissions and nothing runs in the background. Besides the Graph permissions above it requests the standard `openid`, `profile` and `offline_access` sign-in scopes, which need no setup.
-
-#### Request text for your admin
-
-> **Request: Entra app registration for MSP++ (Microsoft 365 Copilot Chat API)**
->
-> **Purpose:** MSP++ is a Windows desktop app that sends prompts to the Microsoft 365 Copilot Chat API (Microsoft Graph beta, `/copilot/conversations`). Each user signs in with their own work account using delegated permissions only, so Copilot only sees what that user can already access. No application permissions, no background access. Users also need a Microsoft 365 Copilot licence.
->
-> **Registration settings**
-> - Supported account types: Accounts in this organizational directory only (single tenant)
-> - Platform: Mobile and desktop applications (public client)
-> - Redirect URI: `https://login.microsoftonline.com/common/oauth2/nativeclient`
-> - Client secret or certificate: none (public client, authorization code + PKCE)
-> - Allow public client flows: No (not needed)
->
-> **API permissions** (Microsoft Graph, Delegated), then **Grant admin consent** for the tenant: Sites.Read.All, Mail.Read, People.Read.All, OnlineMeetingTranscript.Read.All, Chat.Read, ChannelMessage.Read.All, ExternalItem.Read.All. Keep the default User.Read.
->
-> **Conditional Access:** the sign-in happens in a window inside MSP++, which can't prove the device is managed the way Edge does. If a policy requires a compliant or managed device, sign-in fails with error 53000; the app may need to be excluded from that policy.
->
-> **Please send back:** the Application (client) ID and the Directory (tenant) ID from the app's Overview page.
+4. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions**, add all seven permissions listed above and keep the default `User.Read`. Then click **Grant admin consent for _your organisation_**.
+5. Share the **Directory (tenant) ID** and **Application (client) ID** from the app's **Overview** page. Users enter both in AI Features.
 
 ### Per-user setup
 
-1. In **Settings → Plugins → AI Features**, choose **Microsoft 365 Copilot**.
-2. Enter the **Directory (Tenant) ID** (or your domain, e.g. `contoso.onmicrosoft.com`) and the **Application (Client) ID**.
-3. Click **Sign in** and complete the Microsoft sign-in window.
+1. In **Settings → Plugins → AI Features**, choose **Microsoft 365 Copilot (API)**.
+2. Leave **Directory (Tenant) ID** and **Application (Client) ID** empty, or enter your company's own if it has [its own registration](#using-your-own-app-registration). The tenant can be a GUID or a domain such as `contoso.onmicrosoft.com`.
+3. Click **Sign in** and complete the Microsoft sign-in window. If it says an admin needs to approve the app, send them the admin consent link.
 
-The sign-in is stored encrypted (in `plugins\ai-features\m365-token.dat`, never in `settings.json`) and refreshes by itself. **Sign out** removes it. The sign-in window uses its own browser profile, separate from your tabs.
+The sign-in is stored encrypted (in `plugins\ai-features\m365-token.dat`, never in `settings.json`) and refreshes by itself. **Sign out** removes it. The sign-in window uses its own browser profile, separate from your tabs. Changing either ID means signing in again.
 
 **Limits**
 
 - The sign-in window doesn't use [Windows device sign-on](#copilot-website), so a Conditional Access policy that requires a managed or compliant device blocks it with error **53000**. Ask your admin to exclude the app from that policy, or use the [Copilot website](#copilot-website) option instead.
 - An error 403 from Copilot usually means the user has no Microsoft 365 Copilot licence, or admin consent wasn't granted for every permission.
+- A sign-in error asking for admin approval (AADSTS65001 or "Need admin approval") means consent hasn't been granted in your tenant yet. Send your admin the consent link.
 - Only the global Microsoft cloud is supported (not GCC High, DoD or 21Vianet), and only work or school accounts.
 
 ## See also

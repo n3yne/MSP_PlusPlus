@@ -186,9 +186,17 @@
             <p class="settings-description settings-description-field settings-description-field-spaced">
               Export your settings to a file, then import it in MSP++ on the other PC. The file has your app and
               plugin settings, bookmarks, canned responses and which plugins are on. API keys are left out:
-              enter them again on the other PC. Notes, timers and other plugin data aren't included.
-              Importing replaces the settings on this PC, except for its saved API keys.
+              enter them again on the other PC. Importing replaces the settings on this PC, except for its saved
+              API keys. Timers and most other plugin data aren't included.
             </p>
+
+            <div id="settings-transfer-data" class="settings-transfer-data" hidden>
+              <p class="settings-description settings-description-field">
+                Tick to put this in the file as well. It's added to what the other PC has when you import,
+                never replacing it. Notes can hold customer details, so keep the file somewhere safe.
+              </p>
+              <div id="settings-transfer-data-list"></div>
+            </div>
 
             <div class="plugin-import-row settings-update-row">
               <button type="button" id="btn-export-settings" class="btn btn-small btn-secondary">

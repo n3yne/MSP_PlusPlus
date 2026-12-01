@@ -1,6 +1,6 @@
 "use strict";
 
-const { createM365Client, TENANT_PATTERN, CLIENT_ID_PATTERN } = require("./m365");
+const { createM365Client, adminConsentUrl, TENANT_PATTERN, CLIENT_ID_PATTERN } = require("./m365");
 const { fetchWithTimeout } = require("./http");
 const { createCopilotWeb, siteFor, normalizeSiteUrl, SITES } = require("./copilot-web");
 const toolChat = require("./tool-chat");
@@ -276,7 +276,7 @@ module.exports = {
       if (!PROVIDERS.includes(provider)) return notConfigured;
       if (provider === "m365copilot") {
         if (!m365.status(settings.aiM365TenantId, settings.aiM365ClientId)) {
-          return "Not signed in to Microsoft 365. Enter your tenant and client IDs and click Sign in under Settings → AI Features.";
+          return "Not signed in to Microsoft 365. Click Sign in under Settings → AI Features.";
         }
         return null;
       }
@@ -448,6 +448,22 @@ module.exports = {
       } catch (err) {
         return { error: err.message || String(err) };
       }
+    });
+
+    // Copies the admin consent link for the current (or typed) tenant and client ID.
+    api.handle("m365-admin-consent-link", async function (data) {
+      const s = api.getSettings();
+      const tenant = data && typeof data.tenant === "string" ? data.tenant : s.aiM365TenantId;
+      const clientId = data && typeof data.clientId === "string" ? data.clientId : s.aiM365ClientId;
+      const url = adminConsentUrl(tenant, clientId);
+      if (!url) return { error: "Fix the tenant or client ID first." };
+      try {
+        require("electron").clipboard.writeText(url);
+      } catch (err) {
+        api.log("Could not copy admin consent link:", err.message);
+        return { url, copied: false };
+      }
+      return { url, copied: true };
     });
 
     api.handle("m365-sign-out", async function () {

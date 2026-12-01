@@ -727,6 +727,54 @@ describe("ai-features providers", () => {
     expect(await handlers["m365-status"]()).toEqual({ account: null });
   });
 
+  test("empty tenant and client ID use MSP++'s own app through the organizations authority", async () => {
+    const { DEFAULT_CLIENT_ID } = require("../plugins/ai-features/m365");
+    settings = { aiProvider: "m365copilot", aiM365TenantId: "", aiM365ClientId: "" };
+    fs.writeFileSync(path.join(dataDir, "m365-token.dat"),
+      JSON.stringify({ tenant: "organizations", clientId: DEFAULT_CLIENT_ID, refreshToken: "rt-1", account: "a@contoso.com" }));
+    initPlugin();
+    expect(await handlers["m365-status"]()).toEqual({ account: "a@contoso.com" });
+    const calls = [];
+    global.fetch = jest.fn(async (url, opts) => {
+      calls.push({ url, opts });
+      if (url.includes("/oauth2/v2.0/token")) return jsonResponse({ access_token: "at", expires_in: 3600 });
+      if (url.endsWith("/conversations")) return jsonResponse({ id: "c" });
+      return jsonResponse({ messages: [{ text: "q" }, { text: "Answer" }] });
+    });
+    const res = await handlers.summarize({ text: "x", settings: { aiProvider: "m365copilot" } });
+    expect(res).toEqual({ result: "Answer" });
+    expect(calls[0].url).toBe("https://login.microsoftonline.com/organizations/oauth2/v2.0/token");
+    expect(new URLSearchParams(calls[0].opts.body).get("client_id")).toBe(DEFAULT_CLIENT_ID);
+  });
+
+  test("a sign-in made with the defaults doesn't count once a company's own app is entered", async () => {
+    const { DEFAULT_CLIENT_ID } = require("../plugins/ai-features/m365");
+    settings = { aiProvider: "m365copilot", aiM365TenantId: TENANT, aiM365ClientId: CLIENT };
+    fs.writeFileSync(path.join(dataDir, "m365-token.dat"),
+      JSON.stringify({ tenant: "organizations", clientId: DEFAULT_CLIENT_ID, refreshToken: "rt-1", account: "a" }));
+    initPlugin();
+    expect(await handlers["m365-status"]()).toEqual({ account: null });
+  });
+
+  test("admin consent link uses the typed IDs, else the defaults, and is copied", async () => {
+    const { DEFAULT_CLIENT_ID } = require("../plugins/ai-features/m365");
+    const writeText = jest.fn();
+    jest.resetModules();
+    jest.doMock("electron", () => ({ clipboard: { writeText } }), { virtual: true });
+    settings = { aiProvider: "m365copilot", aiM365TenantId: "", aiM365ClientId: "" };
+    initPlugin();
+    const def = await handlers["m365-admin-consent-link"]({ tenant: "", clientId: "" });
+    expect(def).toEqual({
+      url: `https://login.microsoftonline.com/organizations/adminconsent?client_id=${DEFAULT_CLIENT_ID}`,
+      copied: true,
+    });
+    expect(writeText).toHaveBeenCalledWith(def.url);
+    const own = await handlers["m365-admin-consent-link"]({ tenant: "contoso.onmicrosoft.com", clientId: CLIENT });
+    expect(own.url).toBe(`https://login.microsoftonline.com/contoso.onmicrosoft.com/adminconsent?client_id=${CLIENT}`);
+    expect(await handlers["m365-admin-consent-link"]({ tenant: "a/b", clientId: "" })).toEqual({ error: "Fix the tenant or client ID first." });
+    jest.dontMock("electron");
+  });
+
   test("sign-out deletes the stored token and clears the sign-in window's cookies", async () => {
     settings = { aiProvider: "m365copilot", aiM365TenantId: TENANT, aiM365ClientId: CLIENT };
     const file = path.join(dataDir, "m365-token.dat");

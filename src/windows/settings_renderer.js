@@ -529,6 +529,32 @@ document.addEventListener("DOMContentLoaded", function () {
   const btnExportSettings = document.getElementById("btn-export-settings");
   const btnImportSettings = document.getElementById("btn-import-settings");
   const settingsTransferStatus = document.getElementById("settings-transfer-status");
+  const settingsTransferData = document.getElementById("settings-transfer-data");
+  const settingsTransferDataList = document.getElementById("settings-transfer-data-list");
+
+  // A checkbox for each plugin's data that can go in the file (Note Backup's
+  // saved notes, say). Off by default: notes can be large and hold customer details.
+  window.backupAPI.getSettingsTransferOptions()
+    .then(function (options) {
+      const list = (options && options.pluginData) || [];
+      settingsTransferDataList.textContent = "";
+      list.forEach(function (p) {
+        const label = document.createElement("label");
+        label.className = "settings-transfer-data-item";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = p.id;
+        label.appendChild(box);
+        label.appendChild(document.createTextNode(" Include " + p.label.charAt(0).toLowerCase() + p.label.slice(1)));
+        settingsTransferDataList.appendChild(label);
+      });
+      settingsTransferData.hidden = list.length === 0;
+    })
+    .catch(function () { settingsTransferData.hidden = true; });
+
+  function chosenTransferData() {
+    return Array.from(settingsTransferDataList.querySelectorAll("input:checked")).map(function (box) { return box.value; });
+  }
 
   function runSettingsTransfer(action, done) {
     btnExportSettings.disabled = true;
@@ -551,16 +577,20 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   btnExportSettings.addEventListener("click", function () {
-    runSettingsTransfer(window.backupAPI.exportSettings, function () {
-      settingsTransferStatus.textContent = "Exported. API keys weren't included.";
+    const pluginData = chosenTransferData();
+    runSettingsTransfer(function () { return window.backupAPI.exportSettings({ pluginData: pluginData }); }, function (result) {
+      const parts = ["Exported. API keys weren't included."];
+      if (result.included && result.included.length) parts.push("Included: " + result.included.join(", ") + ".");
+      if (result.failed && result.failed.length) parts.push("Couldn't include: " + result.failed.join(", ") + ".");
+      settingsTransferStatus.textContent = parts.join(" ");
     });
   });
 
   btnImportSettings.addEventListener("click", function () {
     runSettingsTransfer(window.backupAPI.importSettings, function (result) {
-      settingsTransferStatus.textContent = result.restartNeeded
+      settingsTransferStatus.textContent = (result.restartNeeded
         ? "Imported. Restart the app to apply the plugin changes."
-        : "Imported.";
+        : "Imported.") + ((result.dataMessages || []).length ? " " + result.dataMessages.join(" ") : "");
       // Plugin on/off switches may have changed; the settings themselves arrive
       // through settings-changed like any other save.
       loadPluginInfo().then(function () {

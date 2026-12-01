@@ -19,6 +19,7 @@ const settingsTransfer = require("./settings-transfer");
 const safeFile = require("./safe-file");
 const Logger = require("./logger");
 const Diagnostics = require("./diagnostics");
+const { createNetFetch } = require("./net-fetch");
 
 // The log file (logger.js): everything the main process writes to the console
 // also goes to <userData>/logs, redacted. Started before anything else so early
@@ -1321,7 +1322,10 @@ async function findMovedPlugins() {
 const PLUGIN_CHECK_DELAY_MS = 30 * 1000;
 const PLUGIN_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+let directoryFetch = null;
+
 function startPluginDirectory() {
+  directoryFetch = directoryFetch || createNetFetch((options) => electron.net.request(options));
   // A different index for development and testing only, never in a release build.
   const override = !electron.app.isPackaged && process.env.MSP_PLUGIN_DIRECTORY_URL;
   pluginDirectory = PluginDirectory.createPluginDirectory({
@@ -1330,9 +1334,12 @@ function startPluginDirectory() {
     getInstalled: () => pluginManager.getPluginInfo(),
     getUpdateStage: (id) => PluginStages.updateStageFor(pluginStageSettings, id),
     indexUrl: override || PluginDirectory.DEFAULT_INDEX_URL,
-    // net.fetch goes through the system proxy settings, like the tabs do.
-    fetchImpl: electron.net && typeof electron.net.fetch === "function"
-      ? (url, opts) => electron.net.fetch(url, opts)
+    // net.request goes through the system proxy settings, like the tabs do.
+    // Not net.fetch: in Electron 42 an odd answer from the server makes it
+    // throw in the main process instead of failing the request (net-fetch.js).
+    // A file:// development index still uses net.fetch (net.request is http(s) only).
+    fetchImpl: electron.net && typeof electron.net.request === "function"
+      ? (url, opts) => (/^https?:/i.test(String(url)) ? directoryFetch(url, opts) : electron.net.fetch(url, opts))
       : (url, opts) => fetch(url, opts),
   });
   const userData = electron.app.getPath("userData");
@@ -1501,9 +1508,21 @@ function registerIpcHandlers() {
     return { success: true };
   }));
 
+  // "saved notes", "saved notes and timers": labels in a sentence, first letter lowercased.
+  function listLabels(labels) {
+    const words = labels.map((l) => l.charAt(0).toLowerCase() + l.slice(1));
+    return words.length > 1 ? words.slice(0, -1).join(", ") + " and " + words[words.length - 1] : words[0] || "";
+  }
+
+  // The plugin data Export Settings can include, for the checkboxes next to it.
+  electron.ipcMain.handle("settings-transfer-options", () => ({ pluginData: pluginManager.getTransferProviders() }));
+
   // Settings export: writes app and plugin settings to a JSON file the user picks,
-  // without API keys (see settings-transfer.js for why).
-  electron.ipcMain.handle("export-settings", async (event) => {
+  // without API keys (see settings-transfer.js for why). options.pluginData lists
+  // the plugins whose data (saved notes, say) the person ticked to include.
+  electron.ipcMain.handle("export-settings", async (event, options) => {
+    const wanted = options && Array.isArray(options.pluginData)
+      ? options.pluginData.filter((id) => typeof id === "string").slice(0, 50) : [];
     const parent = electron.BrowserWindow.fromWebContents(event.sender) || undefined;
     const result = await electron.dialog.showSaveDialog(parent, {
       title: "Export Settings",
@@ -1515,14 +1534,22 @@ function registerIpcHandlers() {
     try {
       // With defaults filled in, so the file carries every setting of the plugins
       // this PC has (an import keeps settings the file doesn't have).
+      const labels = new Map(pluginManager.getTransferProviders().map((p) => [p.id, p.label]));
+      const extra = await pluginManager.exportTransferData(wanted);
+      const pluginData = {};
+      for (const [id, data] of Object.entries(extra.data)) pluginData[id] = { label: labels.get(id) || id, data };
       const data = settingsTransfer.buildSettingsExport(
         await loadSettings(),
         pluginManager.getPluginInfo(),
         pluginManager.getCredentialFields(),
         electron.app.getVersion(),
+        undefined,
+        pluginData,
       );
-      await fsp.writeFile(result.filePath, JSON.stringify(data, null, 2), "utf-8");
-      return { success: true, filePath: result.filePath };
+      // Plugin data can be large, so no indenting once it's in.
+      const text = Object.keys(pluginData).length ? JSON.stringify(data) : JSON.stringify(data, null, 2);
+      await fsp.writeFile(result.filePath, text, "utf-8");
+      return { success: true, filePath: result.filePath, included: Object.keys(pluginData).map((id) => pluginData[id].label), failed: extra.failed };
     } catch (err) {
       console.error("[Settings] Export failed:", err);
       return { success: false, error: "The settings couldn't be saved to that file." };
@@ -1544,7 +1571,7 @@ function registerIpcHandlers() {
     let text;
     try {
       const stat = await fsp.stat(picked.filePaths[0]);
-      if (stat.size > 5 * 1024 * 1024) return { success: false, error: "The file is too large to be an MSP++ settings export." };
+      if (stat.size > settingsTransfer.MAX_IMPORT_BYTES) return { success: false, error: "The file is too large to be an MSP++ settings export." };
       text = await fsp.readFile(picked.filePaths[0], "utf-8");
     } catch (err) {
       console.error("[Settings] Import read failed:", err);
@@ -1559,6 +1586,9 @@ function registerIpcHandlers() {
     const sensitive = settingsTransfer.sensitiveChanges(
       await readSettingsFile(), imported.settings, CORE_SENSITIVE_SETTINGS.concat(pluginManager.getSensitiveSettings()));
 
+    // Plugin data in the file (saved notes, say) is added to what's here, never
+    // replacing it; a checkbox in the prompt can leave it out.
+    const dataLabels = Object.values(imported.pluginData).map((p) => p.label);
     const from = [
       imported.appVersion ? "MSP++ " + imported.appVersion : "",
       imported.exportedAt && !isNaN(Date.parse(imported.exportedAt))
@@ -1575,12 +1605,17 @@ function registerIpcHandlers() {
       detail: (from ? "Exported from " + from + ".\n\n" : "") +
         "This replaces your bookmarks, canned responses, home page and plugin settings. " +
         "API keys aren't in the file, so any keys saved on this PC are kept. " +
-        "Notes, timers and other plugin data aren't changed." +
+        (dataLabels.length
+          ? "The file also has " + listLabels(dataLabels) + ". If you import them they're added to what's on this PC; nothing here is replaced or deleted."
+          : "Notes, timers and other plugin data aren't changed.") +
         (sensitive.length
           ? "\n\nThe file also changes these. Only import them if you know where the file came from:\n" +
             sensitive.map((c) => "• " + c.label + ": " + c.display).join("\n")
           : ""),
+      checkboxLabel: dataLabels.length ? "Also import " + listLabels(dataLabels) : undefined,
+      checkboxChecked: dataLabels.length > 0,
     });
+    const importData = dataLabels.length > 0 && answer.checkboxChecked;
     if (answer.response === (sensitive.length ? 2 : 1)) return { cancelled: true };
     if (sensitive.length && answer.response === 1) {
       for (const c of sensitive) delete imported.settings[c.key];
@@ -1603,6 +1638,13 @@ function registerIpcHandlers() {
       const changes = settingsTransfer.pluginChanges(pluginManager.getPluginInfo(), imported.plugins);
       for (const c of changes) await pluginManager.setPluginEnabled(c.id, c.enabled);
 
+      let dataMessages = [];
+      if (importData) {
+        const byId = {};
+        for (const [id, part] of Object.entries(imported.pluginData)) byId[id] = part.data;
+        dataMessages = settingsTransfer.describeDataImport(await pluginManager.importTransferData(byId), imported.pluginData);
+      }
+
       const publicSettings = toPublicSettings(toSave);
       pluginManager.updateSettings(toSave);
       applyCoreWindowSettings(toSave);
@@ -1610,7 +1652,7 @@ function registerIpcHandlers() {
       electron.BrowserWindow.getAllWindows().forEach((win) => {
         if (!win.isDestroyed()) win.webContents.send("settings-changed", publicSettings);
       });
-      return { success: true, restartNeeded: changes.some((c) => c.installed) };
+      return { success: true, restartNeeded: changes.some((c) => c.installed), dataMessages };
     });
   });
 

@@ -496,3 +496,41 @@ describe("plugin-manager", () => {
     });
   });
 });
+
+describe("plugin data for settings exports", () => {
+  const ipcMain = { handle: () => {}, on: () => {} };
+
+  function makePlugin(userData, id, body) {
+    const dir = path.join(userData, "plugins", id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ id, name: id, main: "main.js" }));
+    fs.writeFileSync(path.join(dir, "main.js"), body);
+  }
+
+  test("registers, exports and imports through the plugin", async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "transfer-"));
+    makePlugin(userData, "notes-x", `module.exports = { init(api) {
+      api.registerTransferData({ label: "Saved notes", exportData: async () => ({ n: 1 }),
+        importData: async (d) => "got " + d.n });
+    } };`);
+    makePlugin(userData, "broken-x", `module.exports = { init(api) {
+      api.registerTransferData({ label: "Broken", exportData: () => { throw new Error("no"); },
+        importData: () => { throw new Error("bad data"); } });
+      api.registerTransferData({ label: "" });
+    } };`);
+    await pluginManager.initPlugins(userData, {}, ipcMain, () => {});
+    // The repo's own plugins load too (Note Backup registers its notes); look at ours.
+    const ours = pluginManager.getTransferProviders().filter((p) => p.id.endsWith("-x"));
+    expect(ours.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { id: "broken-x", label: "Broken" }, { id: "notes-x", label: "Saved notes" },
+    ]);
+    const out = await pluginManager.exportTransferData(["notes-x", "broken-x", "missing"]);
+    expect(out).toEqual({ data: { "notes-x": { n: 1 } }, failed: ["Broken"] });
+    const results = await pluginManager.importTransferData({ "notes-x": { n: 2 }, "broken-x": {}, other: {} });
+    expect(results).toEqual([
+      { id: "notes-x", label: "Saved notes", ok: true, message: "got 2" },
+      { id: "broken-x", label: "Broken", ok: false, message: "bad data" },
+      { id: "other", label: null, ok: false, message: "" },
+    ]);
+  });
+});

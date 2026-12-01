@@ -315,16 +315,33 @@
                 listed here and in the notifications.
               </p>
 
-              <div class="settings-field plugin-update-stage-field">
-                <label class="settings-field-label" for="setting-plugin-update-stage">Update Plugins To</label>
-                <select id="setting-plugin-update-stage" class="settings-select-input"></select>
-              </div>
-              <p class="settings-description">
-                Plugins can be marked pre-alpha, alpha, beta, RC (release candidate) or stable. An update below the
-                stage you pick here isn't announced or installed automatically; you stay on the version you have until
-                one at your stage comes out. You can still install it yourself from the list above. A plugin's own
-                settings tab can change this for that plugin.
-              </p>
+              <!-- Starts collapsed every time Settings opens. -->
+              <details id="plugin-browse-advanced" class="plugin-advanced">
+                <summary class="plugin-advanced-summary">Advanced settings</summary>
+                <div class="plugin-advanced-body">
+                  <div class="settings-field plugin-update-stage-field">
+                    <label class="settings-field-label" for="setting-plugin-update-stage">Update Plugins To</label>
+                    <select id="setting-plugin-update-stage" class="settings-select-input"></select>
+                  </div>
+                  <p class="settings-description">
+                    Plugins can be marked pre-alpha, alpha, beta, RC (release candidate) or stable. An update below the
+                    stage you pick here isn't announced or installed automatically; you stay on the version you have until
+                    one at your stage comes out. You can still install it yourself from the list above. A plugin's own
+                    settings tab can change this for that plugin.
+                  </p>
+
+                  <label class="settings-toggle plugin-show-deprecated-toggle">
+                    <input type="checkbox" id="setting-plugin-show-deprecated" />
+                    <span class="settings-toggle-slider"></span>
+                    <span class="settings-toggle-label">Show Deprecated Plugins</span>
+                  </label>
+                  <p class="settings-description">
+                    Deprecated plugins are no longer supported and won't get updates or fixes, usually because another
+                    plugin replaces them. They're hidden from the list above unless you have them installed. Turn this on
+                    to list them; installing one warns you first.
+                  </p>
+                </div>
+              </details>
             </div>
           </div>
 

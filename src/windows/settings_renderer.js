@@ -76,6 +76,7 @@ document.addEventListener("DOMContentLoaded", function () {
     pluginAutoUpdate: false,
     pluginUpdateStage: "beta",
     pluginUpdateStageOverrides: {},
+    pluginShowDeprecated: false,
     linkClickBackground: false,
     popOutAlwaysOnTop: false,
     windowsDeviceSignOn: true,
@@ -115,6 +116,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const btnPluginDirCheck     = document.getElementById("btn-plugin-directory-check");
   const settingPluginAutoUpd  = document.getElementById("setting-plugin-auto-update");
   const settingPluginStage    = document.getElementById("setting-plugin-update-stage");
+  const settingShowDeprecated = document.getElementById("setting-plugin-show-deprecated");
   const pluginMovedBox        = document.getElementById("plugin-moved");
   const pluginUpdateCounts    = [document.getElementById("plugin-update-count"), document.getElementById("nav-plugin-update-count")];
 
@@ -170,6 +172,12 @@ document.addEventListener("DOMContentLoaded", function () {
     settingAutoUpdate.checked = settings.autoUpdate !== false;
     if (settingPluginAutoUpd) settingPluginAutoUpd.checked = settings.pluginAutoUpdate === true;
     if (settingPluginStage) settingPluginStage.value = window.PluginStages.updateStageFor(settings, null);
+    if (settingShowDeprecated) {
+      const show = settings.pluginShowDeprecated === true;
+      const changed = settingShowDeprecated.checked !== show;
+      settingShowDeprecated.checked = show;
+      if (changed) renderBrowseList();
+    }
     refreshStageOverrideSelects();
     settingRestoreTabs.checked = settings.restoreTabs !== false;
     settingUnreadBadges.checked = settings.unreadTabBadges !== false;
@@ -336,6 +344,14 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  if (settingShowDeprecated) {
+    settingShowDeprecated.addEventListener("change", function () {
+      appSettings.pluginShowDeprecated = settingShowDeprecated.checked;
+      saveSettings({ pluginShowDeprecated: appSettings.pluginShowDeprecated });
+      renderBrowseList();
+    });
+  }
+
   // ==================== Plugin release stages ====================
   // Stable first: the list reads from safest to least finished.
   const STAGES_SAFEST_FIRST = window.PluginStages.STAGES.slice().reverse();
@@ -359,12 +375,11 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  // A coloured badge for a release stage below stable, with what it means on
-  // hover; null for stable. A deprecated plugin's last version gets a grey
-  // Deprecated badge instead.
+  // A coloured badge for a plugin's release stage, with what it means on
+  // hover. Every plugin gets one (no stage in the manifest means stable). A
+  // deprecated plugin's last version gets a grey Deprecated badge instead.
   function stageBadge(stage, deprecated) {
     const info = deprecated ? window.PluginStages.displayInfo(window.PluginStages.DEPRECATED) : window.PluginStages.info(stage);
-    if (info.id === "stable") return null;
     const badge = document.createElement("span");
     badge.className = "plugin-badge plugin-badge-stage plugin-badge-stage-" + info.id;
     badge.textContent = info.label;
@@ -423,13 +438,18 @@ document.addEventListener("DOMContentLoaded", function () {
   // installing or updating to a version below stable.
   function showStageConfirm(item, entry, verb, onConfirm) {
     if (item.querySelector(".plugin-stage-confirm")) return;
-    const info = window.PluginStages.info(entry.stage);
     const row = document.createElement("div");
     row.className = "plugin-stage-confirm";
     const text = document.createElement("span");
-    const meaning = info.description.replace(/^[^:]+:\s*/, "");
-    text.textContent = entry.name + " v" + entry.version + " is marked " + info.label + ". " +
-      meaning.charAt(0).toUpperCase() + meaning.slice(1) + " " + verb + " anyway?";
+    if (entry.deprecated === true && entry.status !== "update") {
+      row.classList.add("plugin-stage-confirm-deprecated");
+      text.textContent = deprecatedWarning(entry) + " " + verb + " anyway?";
+    } else {
+      const info = window.PluginStages.info(entry.stage);
+      const meaning = info.description.replace(/^[^:]+:\s*/, "");
+      text.textContent = entry.name + " v" + entry.version + " is marked " + info.label + ". " +
+        meaning.charAt(0).toUpperCase() + meaning.slice(1) + " " + verb + " anyway?";
+    }
     row.appendChild(text);
     const ok = document.createElement("button");
     ok.type = "button";
@@ -446,6 +466,13 @@ document.addEventListener("DOMContentLoaded", function () {
     row.appendChild(cancel);
     item.classList.add("confirming");
     item.appendChild(row);
+  }
+
+  // "X is deprecated and not supported..." for installing a deprecated plugin.
+  function deprecatedWarning(entry) {
+    let msg = entry.name + " is deprecated and not supported. It won't get updates or fixes, and it may stop working.";
+    if (entry.replacedBy) msg += " " + directoryName(entry.replacedBy) + " replaces it.";
+    return msg;
   }
 
   // ==================== Updates ====================
@@ -1498,9 +1525,11 @@ document.addEventListener("DOMContentLoaded", function () {
         : "Downloading " + entry.name + "…";
       reportInstall(window.backupAPI.installFromDirectory([entry.id]), label);
     };
-    // Below stable asks first.
+    // Below stable, or deprecated, asks first.
     const install = function () {
-      if (window.PluginStages.isStable(entry.stage)) { doInstall(); return; }
+      // (Updating a deprecated plugin you have to its last version doesn't.)
+      const warnDeprecated = entry.deprecated === true && entry.status !== "update";
+      if (!warnDeprecated && window.PluginStages.isStable(entry.stage)) { doInstall(); return; }
       showStageConfirm(item, entry, entry.status === "update" ? "Update" : "Install", doInstall);
     };
 
@@ -1668,11 +1697,13 @@ document.addEventListener("DOMContentLoaded", function () {
     const forGrouping = entries.map(function (e) {
       return Object.assign({}, e, { enabled: e.status === "installed" || e.status === "update" });
     });
+    const showDeprecated = appSettings.pluginShowDeprecated === true;
     let shown = 0;
     window.PluginCategories.groupPlugins(forGrouping).forEach(function (group) {
       const visible = group.plugins.filter(function (e) {
-        // Deprecated plugins are only listed for people who have them.
-        if (e.deprecated && e.status !== "installed" && e.status !== "update" && !e.pendingAction) return false;
+        // Deprecated plugins are only listed for people who have them, unless
+        // Advanced settings > Show Deprecated Plugins is on.
+        if (e.deprecated && !showDeprecated && e.status !== "installed" && e.status !== "update" && !e.pendingAction) return false;
         if (browseFilter === "available") return e.status === "available" || e.status === "incompatible";
         if (browseFilter === "updates") return e.status === "update";
         return true;

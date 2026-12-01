@@ -121,6 +121,11 @@
 }
 .pv-ok { color: var(--success); border-color: var(--success); }
 .pv-error { color: var(--warning); border-color: var(--warning); }
+.pv-warn { border-color: var(--warning); }
+
+/* Import from CSV: the first few names found */
+.pv-import-sample { margin: 4px 0; padding-left: 18px; font-size: 12px; }
+.pv-import-sample li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* "This page": logins for the active tab's site, with Fill buttons */
 .pv-matches {

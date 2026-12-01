@@ -16,7 +16,7 @@
       "    Open the <strong>🔑 Vault</strong> tab in the side panel to set up the vault or use it. Its settings are behind " +
       "    the <strong>⚙</strong> button in that tab, once the vault is unlocked: how often it asks for the master password " +
       "    again, Windows Hello, locking when Windows locks, how long a copied password stays on the clipboard, " +
-      "    changing the master password and saving an encrypted copy." +
+      "    changing the master password, importing logins from a CSV file and saving an encrypted copy." +
       "  </p>" +
       '  <p class="settings-description settings-description-field">' +
       "    They're kept inside the encrypted vault, so they can't be changed while it's locked, and making the vault " +

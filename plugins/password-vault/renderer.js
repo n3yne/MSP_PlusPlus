@@ -68,7 +68,21 @@
     "fill-not-https": "Auto-fill only works on https:// pages.",
     "fill-wrong-site": "That page isn't this entry's website (or it changed), so nothing was filled.",
     "fill-no-fields": "Couldn't find a sign-in box on this page.",
+    "import-bad-file": "That file doesn't look like a password export. Export a CSV from Bitwarden, KeePass, KeePassXC, Chrome, Edge or Firefox and try again.",
+    "import-too-big": "That file is too big to import (over 10 MB or 20,000 rows).",
+    "import-expired": "The import took too long or the vault locked. Choose the file again.",
   };
+
+  // What an import did, in a sentence.
+  function importSummary(res) {
+    const parts = [res.added === 1 ? "Imported 1 login." : "Imported " + res.added + " logins."];
+    if (res.duplicates) parts.push(res.duplicates + (res.duplicates === 1 ? " was" : " were") + " already in the vault, so left out.");
+    if (res.overLimit) parts.push(res.overLimit + " didn't fit: the vault holds up to 5,000 entries.");
+    if (res.bad) parts.push(res.bad + " couldn't be read.");
+    if (res.fileDeleted) parts.push("The CSV file was deleted.");
+    else parts.push("Delete the CSV file now: it has your passwords in plain text.");
+    return parts.join(" ");
+  }
 
   function messageFor(res) {
     if (!res) return "Something went wrong.";
@@ -131,7 +145,7 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { strength, messageFor, hostOf, filterEntries, folderList, repromptLabel, MESSAGES, REPROMPT_OPTIONS, CLIPBOARD_OPTIONS };
+    module.exports = { strength, messageFor, importSummary, hostOf, filterEntries, folderList, repromptLabel, MESSAGES, REPROMPT_OPTIONS, CLIPBOARD_OPTIONS };
   }
 
   if (typeof window === "undefined" || !window.pluginAPI) return;
@@ -159,7 +173,8 @@
   panel.classList.add("pv-panel");
 
   let status = null;      // last status from main.js
-  let view = "list";      // list | edit | settings (when unlocked)
+  let view = "list";      // list | edit | settings | import (when unlocked)
+  let importPreview = null; // what import-pick found, while you decide
   let entries = [];
   let query = "";
   let folder = "";
@@ -202,10 +217,10 @@
     }, [label]);
   }
 
-  function flash(text, kind) {
+  function flash(text, kind, ms) {
     flashMsg = text ? { text: text, kind: kind || "info" } : null;
     clearTimeout(flashTimer);
-    if (text) flashTimer = setTimeout(function () { flashMsg = null; render(); }, 6000);
+    if (text) flashTimer = setTimeout(function () { flashMsg = null; render(); }, ms || 6000);
     render();
   }
 
@@ -232,6 +247,7 @@
       editing = null;
       pendingSettings = null;
       generatorOpen = false;
+      importPreview = null;
       view = "list";
     }
     if (was !== res.state) {
@@ -496,7 +512,8 @@
       list.textContent = "";
       const shown = filterEntries(entries, query, folder);
       if (!entries.length) {
-        list.appendChild(h("p", { className: "pv-empty" }, ["No entries yet. Press + New to add your first one."]));
+        list.appendChild(h("p", { className: "pv-empty" }, ["No entries yet. Press + New to add your first one, or ",
+          button("import them from a CSV file", startImport, "pv-link"), " exported from another password manager."]));
         return;
       }
       if (!shown.length) {
@@ -799,6 +816,13 @@
       h("div", { className: "pv-actions" }, [h("button", { type: "submit", className: "btn btn-secondary", disabled: busy }, ["Change password"])]),
     ]));
 
+    // --- Import ---
+    children.push(h("div", { className: "pv-form pv-section" }, [
+      h("h4", { className: "pv-subtitle" }, ["Import from CSV"]),
+      h("p", { className: "pv-muted" }, ["Adds the logins from a CSV file exported by Bitwarden, KeePass, KeePassXC, Chrome, Edge or Firefox. You'll see how many it found before anything is added, and logins already in the vault are left out."]),
+      h("div", { className: "pv-actions" }, [button("Import from CSV…", startImport)]),
+    ]));
+
     // --- Backup ---
     children.push(h("div", { className: "pv-form pv-section" }, [
       h("h4", { className: "pv-subtitle" }, ["Encrypted copy"]),
@@ -830,6 +854,77 @@
     return h("div", {}, children);
   }
 
+  // ---------- Import ----------
+
+  async function startImport() {
+    if (busy) return;
+    busy = true;
+    render();
+    const res = await call("import-pick");
+    busy = false;
+    if (!res.ok) {
+      if (res.error === "locked") await refresh();
+      flash(messageFor(res), "error");
+    } else if (res.picked) {
+      importPreview = res;
+      view = "import";
+      flashMsg = null;
+    }
+    render();
+  }
+
+  function leaveImport(toView) {
+    if (importPreview) call("import-cancel");
+    importPreview = null;
+    view = toView;
+    if (toView === "list") loadEntries();
+    render();
+  }
+
+  function renderImport() {
+    const p = importPreview;
+    const children = [
+      h("div", { className: "pv-header" }, [
+        button("← Back", function () { leaveImport("settings"); }),
+        h("span", { className: "pv-title" }, ["Import from CSV"]),
+        h("span", { className: "pv-spacer" }),
+        button("🔒", function () { act("lock"); }, null, "Lock now (Ctrl+Shift+L)"),
+      ]),
+    ];
+    const fl = flashEl();
+    if (fl) children.push(fl);
+    const notes = [];
+    if (p.skipped && p.skipped.notLogin) notes.push(p.skipped.notLogin + " other item" + (p.skipped.notLogin === 1 ? "" : "s") + " (notes, cards, identities) will be skipped.");
+    if (p.skipped && p.skipped.empty) notes.push(p.skipped.empty + " row" + (p.skipped.empty === 1 ? " has" : "s have") + " no username or password and will be skipped.");
+    if (p.folders) notes.push("Their " + p.folders + " folder" + (p.folders === 1 ? " comes" : "s come") + " along too.");
+    const del = h("input", { type: "checkbox" });
+    children.push(h("form", {
+      className: "pv-form pv-section",
+      onsubmit: function (ev) {
+        ev.preventDefault();
+        const token = p.token;
+        act("import-confirm", { token: token, deleteFile: del.checked }, function (res) {
+          importPreview = null;
+          view = "list";
+          loadEntries();
+          flash(importSummary(res), res.fileDeleted ? "ok" : "warn", 20000);
+        });
+      },
+    }, [
+      h("p", {}, [h("strong", {}, [p.count === 1 ? "1 login" : p.count + " logins"]), " found in ", h("strong", {}, [p.file]), " (" + p.format + " export)."]),
+      notes.length ? h("p", { className: "pv-muted" }, [notes.join(" ")]) : null,
+      h("ul", { className: "pv-import-sample" }, p.sample.map(function (e) {
+        return h("li", {}, [e.name, e.username ? h("span", { className: "pv-muted" }, [" · " + e.username]) : null]);
+      }).concat(p.count > p.sample.length ? [h("li", { className: "pv-muted" }, ["and " + (p.count - p.sample.length) + " more"])] : [])),
+      h("label", { className: "pv-check" }, [del, " Delete the CSV file after importing (it has your passwords in plain text)"]),
+      h("div", { className: "pv-actions" }, [
+        h("button", { type: "submit", className: "btn btn-primary", disabled: busy }, ["Import"]),
+        h("button", { type: "button", className: "btn btn-secondary", onclick: function () { leaveImport("settings"); } }, ["Cancel"]),
+      ]),
+    ]));
+    return h("div", {}, children);
+  }
+
   function render() {
     matchBox = null; // renderList makes a new one
     // Keep focus in an input that is re-rendered only when nothing is typed there.
@@ -843,6 +938,7 @@
     else if (status.state !== "unlocked") content = renderLocked();
     else if (view === "edit" && editing) content = renderEditor();
     else if (view === "settings") content = renderSettings();
+    else if (view === "import" && importPreview) content = renderImport();
     else content = renderList();
     if (status.state !== "unlocked") {
       const fl = flashEl();

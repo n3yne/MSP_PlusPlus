@@ -58,7 +58,8 @@ const SLA_STATS_CACHE_MS = 30 * 60 * 1000;
 // the account's statuses by slaOpenStatusQuery(); the filter has no NOT.
 // Statuses whose names mean the SLA clock is normally stopped (Pending, and
 // custom ones such as "Awaiting Vendor" or "On Hold"). Freshservice's API
-// doesn't say which statuses stop the clock, so this goes by name.
+// doesn't say which statuses stop the clock, so this is only the automatic
+// guess; fsSlaPausedStatuses (ticked in Settings → Freshservice) replaces it.
 const SLA_PAUSED_LABEL_PATTERN = /^(?:pending|on[ -]?hold|awaiting\b.*|waiting\b.*)$/i;
 
 const STATUS_LABELS = { 2: "Open", 3: "Pending", 4: "Resolved", 5: "Closed" };
@@ -82,6 +83,9 @@ module.exports = {
     // fsStatusNames (not set until used): status names typed in Settings →
     // Freshservice, { "7": "Awaiting Vendor" }, for statuses the API doesn't
     // name, or to rename one. Left out here so moved-plugins.json stays as it is.
+    // fsSlaPausedStatuses (not set until used): the status numbers that stop
+    // the SLA clock, [3, 7], ticked in Settings → Freshservice → Ticket
+    // Statuses. Not set (or null) means the automatic guess by name.
   },
 
   validateSettings: function (s) {
@@ -98,6 +102,7 @@ module.exports = {
       if (s.fsAliasHost && (normalizeDomain(s.fsAliasHost) !== s.fsAliasHost || isFreshworksHost(s.fsAliasHost))) return false;
     }
     if (s.fsStatusNames !== undefined && cleanStatusNames(s.fsStatusNames) === null) return false;
+    if (s.fsSlaPausedStatuses != null && cleanPausedStatuses(s.fsSlaPausedStatuses) === null) return false;
     if (s.fsAliasTarget !== undefined) {
       if (typeof s.fsAliasTarget !== "string") return false;
       if (s.fsAliasTarget && (normalizeDomain(s.fsAliasTarget) !== s.fsAliasTarget || !isFreshworksHost(s.fsAliasTarget))) return false;
@@ -835,7 +840,10 @@ module.exports = {
     });
 
     // ===== SLA Countdown =====
-    //
+
+    // The statuses ticked as stopping the SLA clock, or undefined for the guess.
+    const pausedSetting = () => cleanPausedStatuses(api.getSettings().fsSlaPausedStatuses);
+
     // A ticket's due times (first response and resolution) and whether it has
     // had its first response yet (?include=stats), for the SLA Countdown plugin
     // through the site adapter's ticketSla part.
@@ -853,7 +861,7 @@ module.exports = {
         ]);
         const t = json && json.ticket;
         if (t && isId(t.id)) { rememberSlaStats(conn, t); noteStatuses(conn, [t]); }
-        const sla = formatTicketSla(t, labels);
+        const sla = formatTicketSla(t, labels, pausedSetting());
         return sla ? { ticket: sla } : { error: "Freshservice returned no ticket." };
       } catch (err) {
         if (err && err.status === 404) return { error: "Ticket #" + ticketId + " wasn't found (it may have been deleted)." };
@@ -889,6 +897,7 @@ module.exports = {
       try {
         const me = Number(await currentAgentId(conn));
         const labels = await fieldLabels(conn);
+        const paused = pausedSetting();
         const built = buildFilterQuery("agent_id:" + me + " AND " + slaOpenStatusQuery(labels));
         if (built.error) return built;
         const what = Object.assign({ what: "Ticket filter" }, conn);
@@ -910,7 +919,7 @@ module.exports = {
         for (const t of raw) {
           const cached = cachedSlaStats(conn, t);
           if (cached) { t.stats = cached; continue; }
-          const sla = formatTicketSla(t, labels);
+          const sla = formatTicketSla(t, labels, paused);
           if (sla && sla.frDueBy && sla.state === "running") needStats.push(t);
         }
         needStats.sort((a, b) => String(a.fr_due_by).localeCompare(String(b.fr_due_by)));
@@ -932,7 +941,7 @@ module.exports = {
           }));
         }
         if (failed) warnings.push("Couldn't check the first response on " + failed + " ticket" + (failed === 1 ? "" : "s") + ".");
-        const tickets = raw.map((t) => formatTicketSla(t, labels)).filter(Boolean);
+        const tickets = raw.map((t) => formatTicketSla(t, labels, paused)).filter(Boolean);
         if (total > raw.length) {
           warnings.push("Showing the first " + raw.length + " of your " + total + " open tickets.");
         }
@@ -952,7 +961,10 @@ module.exports = {
     // ===== Ticket statuses =====
     //
     // The account's statuses for settings pages and other plugins:
-    // { statuses: [{ value, label, apiName, closed, source }], fromAccount, error?, warnings }.
+    // { statuses: [{ value, label, apiName, closed, source, slaPaused, slaPausedGuess }],
+    //   fromAccount, slaPausedChosen, error?, warnings }.
+    // slaPaused is whether the status stops the SLA clock (the ticked list when
+    // slaPausedChosen, else the guess by name); slaPausedGuess is the guess.
     // source is "account" (named by Freshservice), "standard" (2-5, when the
     // API gave no list), "typed" (named in Settings → Freshservice) or
     // "unnamed" (seen on a ticket, but nobody has named it). data.scan also
@@ -962,8 +974,9 @@ module.exports = {
     api.handle("ticket-statuses", async function (data) {
       const conn = connection();
       const typed = cleanStatusNames(api.getSettings().fsStatusNames) || {};
+      const paused = cleanPausedStatuses(api.getSettings().fsSlaPausedStatuses);
       if (conn.error) {
-        return { statuses: statusList(choicesToLabels({}).status, {}, typed, []), fromAccount: false, error: conn.error, warnings: [] };
+        return { statuses: statusList(choicesToLabels({}).status, {}, typed, [], paused), fromAccount: false, slaPausedChosen: !!paused, error: conn.error, warnings: [] };
       }
       const info = await fieldLabelsInfo(conn);
       const warnings = [];
@@ -984,8 +997,9 @@ module.exports = {
       }
       const seen = [...(seenStatuses.get(conn.domain) || [])];
       return {
-        statuses: statusList(info.value.status, info.fromAccount, typed, seen),
+        statuses: statusList(info.value.status, info.fromAccount, typed, seen, paused),
         fromAccount: Object.keys(info.fromAccount).length > 0,
+        slaPausedChosen: !!paused,
         error: info.failed ? "Couldn't read the status list from Freshservice: " + info.error : undefined,
         warnings,
       };
@@ -1088,6 +1102,8 @@ module.exports = {
   statusName,
   statusList,
   customStatusRangeQuery,
+  cleanPausedStatuses,
+  isSlaPausedStatus,
 };
 
 // The ids get_ticket adds above the ticket text, so the AI Assistant can look
@@ -1293,10 +1309,30 @@ function isClosedStatus(value, label) {
   return value === 4 || value === 5 || /^(?:resolved|closed)$/i.test(String(label || ""));
 }
 
+// The fsSlaPausedStatuses setting → sorted unique status numbers ([] is valid:
+// nothing stops the clock), undefined when it isn't set (null or undefined:
+// use the guess by name), or null when it isn't a valid setting.
+function cleanPausedStatuses(raw) {
+  if (raw == null) return undefined;
+  if (!Array.isArray(raw) || raw.length > 200) return null;
+  if (!raw.every((n) => Number.isInteger(n) && n >= 1 && n <= 999999)) return null;
+  return [...new Set(raw)].sort((a, b) => a - b);
+}
+
+// Whether a ticket in this status has its SLA clock stopped. paused is the
+// cleaned fsSlaPausedStatuses (an array), or null / undefined for the
+// automatic guess: Pending (3) or a name like On Hold, Awaiting… or Waiting….
+// A finished status is never paused (it's done).
+function isSlaPausedStatus(value, label, paused) {
+  if (!Number.isInteger(value) || isClosedStatus(value, label)) return false;
+  if (Array.isArray(paused)) return paused.includes(value);
+  return value === 3 || SLA_PAUSED_LABEL_PATTERN.test(String(label || ""));
+}
+
 // Every known status, sorted: the list from the API (or the standard ones),
 // typed names, and numbers seen on tickets that nobody has named. apiName is
 // the name Freshservice (or the standard list) gives, "" when there is none.
-function statusList(apiLabels, fromAccount, typed, seen) {
+function statusList(apiLabels, fromAccount, typed, seen, paused) {
   const values = new Set();
   for (const k of Object.keys(apiLabels || {})) values.add(Number(k));
   for (const k of Object.keys(typed || {})) values.add(Number(k));
@@ -1308,7 +1344,11 @@ function statusList(apiLabels, fromAccount, typed, seen) {
     else if (fromAccount && fromAccount[value]) source = "account";
     else if (apiName) source = "standard";
     const label = (typed && typed[value]) || apiName || "Status " + value;
-    return { value, label, apiName: String(apiName), closed: isClosedStatus(value, label), source };
+    return {
+      value, label, apiName: String(apiName), closed: isClosedStatus(value, label), source,
+      slaPaused: isSlaPausedStatus(value, label, paused),
+      slaPausedGuess: isSlaPausedStatus(value, label, null),
+    };
   });
 }
 
@@ -1658,9 +1698,10 @@ function slaOpenStatusQuery(labels) {
 
 // A ticket from the API (raw, with or without ?include=stats) → its SLA view
 // for the SLA Countdown plugin. state is "done" (resolved or closed), "paused"
-// (a status that normally stops the clock, by name) or "running". responded is
+// (a status that stops the clock: one of paused, the fsSlaPausedStatuses
+// setting, or by name when that isn't set) or "running". responded is
 // true / false when the stats were read, null when they weren't.
-function formatTicketSla(t, labels) {
+function formatTicketSla(t, labels, paused) {
   if (!t || typeof t !== "object" || !isId(t.id)) return null;
   const names = labels || choicesToLabels({});
   const status = Number.isInteger(t.status) ? t.status : null;
@@ -1668,8 +1709,8 @@ function formatTicketSla(t, labels) {
   const time = (v) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : "");
   const stats = t.stats && typeof t.stats === "object" ? t.stats : null;
   let state = "running";
-  if (status === 4 || status === 5 || /^(?:resolved|closed)$/i.test(statusLabel)) state = "done";
-  else if (status === 3 || SLA_PAUSED_LABEL_PATTERN.test(statusLabel)) state = "paused";
+  if (isClosedStatus(status, statusLabel)) state = "done";
+  else if (isSlaPausedStatus(status, statusLabel, paused)) state = "paused";
   return {
     id: t.id,
     subject: typeof t.subject === "string" ? t.subject.substring(0, 300) : "",

@@ -96,7 +96,8 @@ describe("connectwise-manage Custom URL", () => {
   });
 
   test("settings accept a bare host or nothing", () => {
-    expect(cwMain.defaultSettings).toEqual({ cwCustomHost: "" });
+    expect(cwMain.defaultSettings.cwCustomHost).toBe("");
+    expect(cwMain.validateSettings(cwMain.defaultSettings)).toBe(true);
     expect(cwMain.validateSettings({})).toBe(true);
     expect(cwMain.validateSettings({ cwCustomHost: "" })).toBe(true);
     expect(cwMain.validateSettings({ cwCustomHost: "cw.acme.com" })).toBe(true);
@@ -226,7 +227,7 @@ describe("connectwise time entry", () => {
   });
 
   test("the adapter offers a time entry fill", async () => {
-    expect(cw.adapter.timeEntry.label).toBe("Fill CW time entry");
+    expect(cw.adapter.timeEntry.label).toBe("Log in ConnectWise");
     expect((await cw.fillTimeEntry({ webview: null, url: "https://na.myconnectwise.net/", minutes: 30 })).error).toMatch(/ConnectWise tab/);
     const webview = { executeJavaScript: jest.fn(async () => ({ field: "Actual Hours" })) };
     const res = await cw.fillTimeEntry({ webview, url: "https://na.myconnectwise.net/v4_6_release/x", minutes: 90 });

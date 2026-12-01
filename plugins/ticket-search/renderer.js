@@ -60,12 +60,19 @@
     return parts.join(" · ");
   }
 
+  // True unless the site says its search isn't set up (ticketSearch.ready()
+  // returning false, as ConnectWise Manage does without API keys).
+  function isReady(site) {
+    try { return typeof site.ticketSearch.ready !== "function" || site.ticketSearch.ready() !== false; } catch { return true; }
+  }
+
   // Which site to search: the active tab's, when it can search, else the one
-  // chosen last, else the first that can.
+  // chosen last, else the first that is set up, else the first that can.
   function pickSite(sites, activeId, preferredId) {
     const able = (sites || []).filter(function (s) { return s && s.ticketSearch; });
     return able.find(function (s) { return s.id === activeId; }) ||
       able.find(function (s) { return s.id === preferredId; }) ||
+      able.find(isReady) ||
       able[0] || null;
   }
 
@@ -148,7 +155,7 @@
     elInput.placeholder = site ? site.ticketSearch.placeholder : "Search tickets";
     elInput.disabled = !site;
     if (!site) {
-      renderMessage("No installed site can search tickets yet. Turn on a site plugin that can (such as Freshservice) under Settings → Plugins.", "openSettings");
+      renderMessage("No installed site can search tickets yet. Turn on a site plugin that can (such as Freshservice or ConnectWise Manage) under Settings → Plugins.", "openSettings");
     }
   }
 

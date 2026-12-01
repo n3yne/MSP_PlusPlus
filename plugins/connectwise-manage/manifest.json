@@ -1,19 +1,27 @@
 {
   "id": "connectwise-manage",
   "name": "ConnectWise Manage",
-  "version": "0.8.10.1",
+  "version": "0.8.12.0",
   "stage": "beta",
   "distribution": "directory",
-  "description": "Site support for ConnectWise Manage: ticket detection, live note sync with time-entry and stopwatch notes, ticket notes for AI Summarize, and filling the hours of a time entry for the Time Tracker. Works on myconnectwise.net and on your own server or domain (Custom URL).",
+  "description": "Site support for ConnectWise Manage: ticket detection, live note sync with time-entry and stopwatch notes, ticket notes for AI Summarize, and time entries for the Time Tracker. With API keys (optional), also ticket search, hover previews, quick actions and real time entries through the ConnectWise REST API. Works on myconnectwise.net and on your own server or domain (Custom URL).",
   "category": "Sites",
   "main": "main.js",
   "renderer": "renderer.js",
   "settings": "settings.js",
   "minAppVersion": "0.8.7",
+  "credentials": [
+    "cwApiPrivateKey"
+  ],
+  "sensitiveSettings": {
+    "cwApiSite": "ConnectWise API site (where API calls go)"
+  },
   "site": {
     "name": "ConnectWise Manage",
     "shortName": "CW",
-    "hosts": ["myconnectwise.net"],
+    "hosts": [
+      "myconnectwise.net"
+    ],
     "chromeUserAgent": true,
     "color": "#f0812f"
   }

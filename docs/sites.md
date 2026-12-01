@@ -185,7 +185,7 @@ reply: {
 - **`buildInsertScript(text)`** returns a page script that inserts `text` (plain text, `\n` line breaks) **at the cursor** in the reply or note box on screen, and returns `{ type }`, or `null` when no box is open. Unlike `notes.buildPushScript` it must never replace what's already there. When the caret isn't in the box, add the text at the end. Embed the text with `JSON.stringify(text)`.
 - **`readContext({ webview, url, record })`** returns `{ requester, requesterFirstName, subject }` (any may be missing) for the open record, for placeholders such as `{{requester_first}}`. `record` is the `recordScript` result. It's only called when a reply uses one of those placeholders.
 
-Freshservice inserts into the Froala reply/note editor (or a note textarea) and reads the requester and subject through its API, falling back to the page. ConnectWise Manage pastes into the Draft.js notes editor (or the stopwatch notes when that popup is open) and reads the Contact and Summary fields from the page.
+Freshservice inserts into the Froala reply/note editor (or a note textarea) and reads the requester and subject through its API, falling back to the page. ConnectWise Manage pastes into the Draft.js notes editor (or the stopwatch notes when that popup is open) and reads the Contact and Summary through its REST API when the API keys are set up, else from the page.
 
 ### `ticketSearch` (searching tickets)
 
@@ -227,10 +227,10 @@ ticketActions: {
 ```
 
 - **`options({ force })`** returns the choices: `statuses` and `priorities` as `[{ value, label }]` (custom statuses included), `agents` as `[{ id, name, email }]`, `groups` as `[{ id, name }]`, and `me`, the agent id of the signed-in user (or `null`). Cache them; `force` asks for a fresh copy. `warnings` lists parts that failed while the rest worked.
-- **`get(ctx)`** reads the ticket. `ctx` is `{ site, record, url, tabId, webview }` for the active tab, `record` being your `recordScript` result. `ticket` is `{ id, subject, status, priority, groupId, agentId, updatedAt }`, with `groupId` / `agentId` `null` when unset.
+- **`get(ctx)`** reads the ticket. `ctx` is `{ site, record, url, tabId, webview }` for the active tab, `record` being your `recordScript` result. `ticket` is `{ id, subject, status, priority, groupId, agentId, updatedAt, statuses? }`, with `groupId` / `agentId` `null` when unset. `statuses` (Quick Actions 0.8.12.0+) is the ticket's own `[{ value, label, closed? }]` list, used instead of the one from `options` for sites whose statuses depend on the ticket (ConnectWise statuses belong to its board); `closed: true` marks a status **Resolve** may use when none is named Resolved. The Group box is hidden when `groups` is empty and the ticket has no group.
 - **`update(ctx, changes)`** saves `changes`, any of `{ status, priority, groupId, agentId }`. `groupId` / `agentId` `null` clears them, and `agentId: "me"` means the signed-in agent. Return the ticket as saved.
 
-Return `{ error, skipped: true }` when the site isn't set up (no API key, say), so the user is offered Settings. Freshservice reads the choices from `/ticket_form_fields`, `/agents`, `/groups` and `/agents/me`, and saves with `PUT /tickets/{id}`; changes, problems and releases aren't supported.
+Return `{ error, skipped: true }` when the site isn't set up (no API key, say), so the user is offered Settings. Freshservice reads the choices from `/ticket_form_fields`, `/agents`, `/groups` and `/agents/me`, and saves with `PUT /tickets/{id}`; changes, problems and releases aren't supported. ConnectWise Manage reads `/service/priorities` and `/system/members` for the choices and `/service/boards/{id}/statuses` with each ticket, and saves with a JSON Patch to `/service/tickets/{id}`.
 
 ### `ticketPreview` (hover preview of a ticket)
 
@@ -254,7 +254,7 @@ ticketPreview: {
 | `description` | A short snippet, shown when there are no replies |
 | `lastReply` | `{ type: "requester" \| "reply" \| "note", from, at, snippet }` or `null` |
 
-The card caches each answer for a minute and drops errors so the next hover tries again. Freshservice reads the ticket and its conversations through the REST API (tickets only, on the configured domain). ConnectWise Manage has no API in MSP++ yet, so it has no preview.
+The card caches each answer for a minute and drops errors so the next hover tries again. Freshservice reads the ticket and its conversations through the REST API (tickets only, on the configured domain). ConnectWise Manage reads the ticket and its newest note through its REST API when the API keys are set up.
 
 ### `ticketSla` (SLA due times)
 
@@ -316,7 +316,7 @@ timeEntry: {
 | `startedAt` | ISO time the timer was first started |
 | `webview`, `url` | The active tab if it's on your site, else another tab on your site, else `null` and the URL saved with the timer |
 
-Return `{ ok: true, message }` once the time is saved (or filled in, if the user still has to save it on the page; say so in `message`), or `{ error }`. On an error the user is offered **Copy** instead. Freshservice adds a time entry through its REST API; ConnectWise Manage fills the hours of the time entry open on the page.
+Return `{ ok: true, message }` once the time is saved (or filled in, if the user still has to save it on the page; say so in `message`), or `{ error }`. On an error the user is offered **Copy** instead. Freshservice adds a time entry through its REST API; ConnectWise Manage adds a time entry through its REST API when the API keys are set up, else fills the hours of the time entry open on the page.
 
 ---
 

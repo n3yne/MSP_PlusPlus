@@ -22,7 +22,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] First-run "Choose your plugins" dialog, and installing, updating and removing plugins from the directory.
 - [ ] Each plugin, live, at least once. None of these has been tried against a real site yet:
   - [ ] Freshservice (note sync, Copy Ticket Link, ticket hover preview)
-  - [ ] ConnectWise Manage (note sync, CW++ note import)
+  - [ ] ConnectWise Manage (note sync, CW++ note import, API: search, previews, quick actions, time entries)
   - [ ] Note Backup
   - [ ] Canned Responses
   - [ ] Quick Actions
@@ -57,7 +57,8 @@ Most of the app has only been run through automated tests and the Linux dev buil
 
 ## Feature ideas
 
-- [ ] **ConnectWise Manage API support.** Ticket Search, Quick Actions, SLA Countdown, Ticket Notifications, hover previews and saving time entries are Freshservice only; adding a ConnectWise API adapter to the site plugin (through the existing `pluginAPI.sites` layer) would bring most of them to ConnectWise without changing those plugins much.
+- [x] **ConnectWise Manage API support.** Done in ConnectWise Manage 0.8.12.0 (with Quick Actions, Ticket Search, Time Tracker and Recent Tickets 0.8.12.0): optional API keys bring Ticket Search, hover previews, Quick Actions, real time entries and API reading for AI Summarize to ConnectWise, calling the API only when you do something ([API](docs/plugins/connectwise-manage.md#api)). Untested against a live ConnectWise yet.
+- [ ] **ConnectWise SLA Countdown, Ticket Notifications and Metrics Bar.** Still Freshservice only. They poll on a timer, so they need a careful look at ConnectWise's rate limits first, and SLA due times have to be worked out from the ticket's SLA fields.
 - [ ] **run in the system tray and start with Windows** (core, off by default). Follow-up Reminders and Ticket Notifications only work while MSP++ is open, so closing the window means missed alerts.
 - [ ] **separate sign-in profiles per tab** (core). MSPs often need two accounts on the same site at once, such as their own Microsoft 365 admin and a customer's tenant, which a single shared sign-in can't do.
 - [ ] **Ticket Watchlist plugin.** Pin any ticket (not just ones assigned to you) and get alerted when it changes; useful for escalations, tickets you've handed over, and ones a customer is chasing.

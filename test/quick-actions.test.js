@@ -149,3 +149,18 @@ describe("freshservice quick action handlers", () => {
     expect((await handlers["get-ticket-state"]({ ticketId: "CHN-4" })).skipped).toBe(true);
   });
 });
+
+describe("quick-actions per-ticket statuses", () => {
+  test("a ticket's own status list wins over the shared one", () => {
+    const shared = { statuses: [{ value: 2, label: "Open" }] };
+    const own = [{ value: 10, label: "New" }, { value: 11, label: ">Closed", closed: true }];
+    expect(qa.statusesFor({ statuses: own }, shared)).toBe(own);
+    expect(qa.statusesFor({}, shared)).toBe(shared.statuses);
+    expect(qa.statusesFor(null, null)).toEqual([]);
+  });
+
+  test("a status the site marks closed counts as resolved when none is named Resolved", () => {
+    expect(qa.resolvedStatus([{ value: 10, label: "New" }, { value: 11, label: ">Closed", closed: true }])).toBe(11);
+    expect(qa.resolvedStatus([{ value: 11, label: ">Closed", closed: true }, { value: 4, label: "Resolved" }])).toBe(4);
+  });
+});

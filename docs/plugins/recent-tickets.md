@@ -12,7 +12,7 @@ A list of the tickets you've viewed lately, on any site, newest first. Click one
 - **Reopen** – Click an entry to switch to the tab already showing that ticket, or open it in a new tab if none is. `Ctrl`+click or middle-click always opens a new tab.
 - **Filter** by number, subject or site, then press `Enter` to open the first match.
 - **Pin** (☆) keeps a ticket at the top. Each row also has **Copy link** and **✕**. **Clear** empties the list but keeps pinned tickets.
-- **Preview** – Rest the mouse on a Freshservice ticket to see its status, requester, agent and latest reply.
+- **Preview** – Rest the mouse on a Freshservice or ConnectWise Manage ticket to see its status, requester, agent and latest reply.
 - **Command palette** – `Ctrl+K` lists your pinned and latest few tickets straight away, and every remembered ticket once you type part of its number, subject or site.
 
 ## Settings
@@ -31,7 +31,7 @@ A list of the tickets you've viewed lately, on any site, newest first. Click one
 
 ## Limits and known issues
 
-- Hover previews need the site's API ([Freshservice API](freshservice.md#the-freshservice-api)); ConnectWise Manage tickets have no preview yet.
+- Hover previews need the site's API ([Freshservice API](freshservice.md#the-freshservice-api) or [ConnectWise Manage API](connectwise-manage.md#api)).
 - Only tickets shown in the active tab are added.
 
 ## See also

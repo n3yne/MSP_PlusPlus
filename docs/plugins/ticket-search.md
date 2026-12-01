@@ -2,9 +2,9 @@
 
 [Docs home](../README.md) › [All plugins](README.md) › Ticket Search
 
-**Stage:** [Beta](../plugin-release-stages.md) · **Category:** Tickets · **Side panel tab:** 🔎 Search · **Needs:** [the Freshservice API](freshservice.md#the-freshservice-api)
+**Stage:** [Beta](../plugin-release-stages.md) · **Category:** Tickets · **Side panel tab:** 🔎 Search · **Needs:** [the Freshservice API](freshservice.md#the-freshservice-api) or [the ConnectWise Manage API](connectwise-manage.md#api)
 
-Find Freshservice tickets as you type, and open them in a tab.
+Find Freshservice or ConnectWise Manage tickets as you type, and open them in a tab.
 
 ## Using it
 
@@ -30,7 +30,8 @@ Settings only, in `settings.json`. Results are kept in memory for two minutes.
 
 ## Limits and known issues
 
-- Freshservice only. The key's agent needs permission to view tickets and requesters.
+- Freshservice and ConnectWise Manage. On Freshservice the key's agent needs permission to view tickets and requesters; on ConnectWise the keys' member needs to view service tickets.
+- On ConnectWise Manage the search looks up a number directly, or the 10 newest tickets whose summary, contact name or email, or company name contains the words as typed. The days setting doesn't apply there.
 - **Subject search is limited.** Freshservice's API can't search subjects, so MSP++ fetches up to the 300 most recently updated tickets in the window above and matches subjects itself. An older ticket, or one outside the 300, won't be found by subject. Ticket numbers and requesters are looked up directly, however old the ticket.
 - Custom statuses Freshservice's API doesn't name show as **Status 7**; name them in [Freshservice → Ticket statuses](freshservice.md#ticket-statuses).
 

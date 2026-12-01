@@ -46,11 +46,21 @@
     return hit ? (hit.label || hit.name || hit.email) : (fallback ? fallback + " " : "#") + value;
   }
 
-  // The status meaning "resolved": the one labelled Resolved, else Freshservice's 4.
+  // The status meaning "resolved": the one labelled Resolved, else the first
+  // one the site marks closed (ConnectWise boards), else Freshservice's 4.
   function resolvedStatus(statuses) {
     const hit = (statuses || []).find(function (s) { return /^resolved$/i.test(s.label); });
     if (hit) return hit.value;
+    const closed = (statuses || []).find(function (s) { return s.closed === true; });
+    if (closed) return closed.value;
     return (statuses || []).some(function (s) { return s.value === 4; }) ? 4 : null;
+  }
+
+  // The statuses to offer for a ticket: its own list when the site sends one
+  // (ConnectWise statuses belong to the ticket's board), else the shared one.
+  function statusesFor(ticket, options) {
+    if (ticket && Array.isArray(ticket.statuses)) return ticket.statuses;
+    return (options && options.statuses) || [];
   }
 
   function pendingStatus(statuses) {
@@ -75,7 +85,7 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { diffChanges, parseChoice, labelFor, resolvedStatus, pendingStatus, describeChanges };
+    module.exports = { diffChanges, parseChoice, labelFor, resolvedStatus, pendingStatus, describeChanges, statusesFor };
     return;
   }
   if (typeof window === "undefined" || !window.pluginAPI) return;
@@ -215,7 +225,7 @@
     el.save.disabled = busy || !dirty;
     el.reset.disabled = busy || !dirty;
     [el.status, el.priority, el.group, el.agent, el.refresh].forEach(function (x) { x.disabled = busy; });
-    const st = options ? options.statuses : [];
+    const st = statusesFor(ticket, options);
     el.me.disabled = busy || !ticket || !options || options.me == null || ticket.agentId === options.me;
     el.me.title = options && options.me == null ? "Couldn't tell which agent the API key belongs to" : "Make yourself the ticket's agent";
     const pend = pendingStatus(st);
@@ -231,9 +241,12 @@
     el.subject.textContent = ticket.subject || "(no subject)";
     el.subject.title = ticket.subject || "";
     const o = options || { statuses: [], priorities: [], groups: [], agents: [] };
-    fillSelect(el.status, o.statuses, ticket.status, null, "Status");
+    fillSelect(el.status, statusesFor(ticket, o), ticket.status, null, "Status");
     fillSelect(el.priority, o.priorities, ticket.priority, null, "Priority");
     fillSelect(el.group, o.groups, ticket.groupId, "— No group —", "Group");
+    // Sites without groups (ConnectWise) don't get an empty Group box.
+    const groupField = el.group.parentElement;
+    if (groupField) groupField.hidden = !(o.groups && o.groups.length) && ticket.groupId == null;
     const agents = (o.agents || []).map(function (a) {
       return Object.assign({}, a, { name: a.id === o.me ? (a.name || a.email) + " (me)" : a.name });
     });
@@ -299,7 +312,7 @@
     }
     if (found.unsupported) {
       current = null; ticket = null; clearHeader();
-      showEmpty((found.site.shortName || found.site.name) + " doesn't support quick actions yet. They work on Freshservice tickets.");
+      showEmpty((found.site.shortName || found.site.name) + " doesn't support quick actions yet. They work on Freshservice and ConnectWise Manage tickets.");
       return;
     }
     if (!found.record) {
@@ -387,7 +400,7 @@
     if (resolved.agentId === "me") resolved.agentId = options ? options.me : null;
     ticket = res.ticket || Object.assign({}, before, resolved);
     renderTicket();
-    const text = "Saved. " + describeChanges(before, resolved, options) + ".";
+    const text = "Saved. " + describeChanges(before, resolved, Object.assign({}, options, { statuses: statusesFor(before, options) })) + ".";
     let reloaded = false;
     if (settings.quickActionsReloadTab !== false) reloaded = await reloadTicketTab(false);
     if (reloaded) setNote(text, "ok", false);
@@ -396,7 +409,8 @@
 
   async function confirmResolve(forTicket) {
     if (settings.quickActionsConfirmResolve === false) return true;
-    const msg = "Resolve ticket #" + forTicket.id + "? Freshservice may email the requester.";
+    const siteName = (current && current.site && current.site.name) || "The site";
+    const msg = "Resolve ticket #" + forTicket.id + "? " + siteName + " may email the requester.";
     if (api.ui.confirm) return api.ui.confirm(msg, { defaultYes: true });
     return true;
   }
@@ -404,7 +418,7 @@
   el.save.addEventListener("click", async function () {
     const changes = diffChanges(ticket, formValues());
     const expected = { current: current, ticket: ticket };
-    if ("status" in changes && changes.status === resolvedStatus(options && options.statuses) && !(await confirmResolve(ticket))) return;
+    if ("status" in changes && changes.status === resolvedStatus(statusesFor(ticket, options)) && !(await confirmResolve(ticket))) return;
     apply(changes, undefined, expected);
   });
   el.reset.addEventListener("click", function () { renderTicket(); });
@@ -413,11 +427,11 @@
 
   function assignToMe() { if (ticket) apply({ agentId: "me" }, "Assigning to you"); }
   function setPending() {
-    const v = pendingStatus(options && options.statuses);
+    const v = pendingStatus(statusesFor(ticket, options));
     if (ticket && v != null) apply({ status: v }, "Setting pending");
   }
   async function resolve() {
-    const v = resolvedStatus(options && options.statuses);
+    const v = resolvedStatus(statusesFor(ticket, options));
     if (!ticket || v == null) return;
     const expected = { current: current, ticket: ticket };
     if (!(await confirmResolve(ticket))) return;

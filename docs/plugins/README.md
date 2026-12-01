@@ -15,7 +15,7 @@ A site plugin teaches MSP++ about a ticketing site: how to find the ticket numbe
 | Plugin | Stage | What it does | Needs |
 |---|---|---|---|
 | [Freshservice](freshservice.md) | Stable | Ticket detection, note sync and the Freshservice API that many plugins use | – |
-| [ConnectWise Manage](connectwise-manage.md) | Beta | Ticket detection and note sync for ConnectWise Manage, including your own server | – |
+| [ConnectWise Manage](connectwise-manage.md) | Beta | Ticket detection and note sync for ConnectWise Manage, including your own server; optional API keys for search, previews, quick actions and time entries | – |
 
 ### Tickets
 

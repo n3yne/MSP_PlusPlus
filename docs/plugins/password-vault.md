@@ -11,6 +11,7 @@ Keep passwords in an encrypted vault on this PC, opened with a master password. 
 - **Set up** – Open the 🔑 Vault tab and choose a master password of at least 12 characters, typed twice. There is **no way to recover the vault** if you forget it, so pick something you'll remember (a few unrelated words work well).
 - **Unlock** – Type the master password. After 3 wrong tries in a row, each further try waits longer (2, 4, 8, 16, then 30 seconds).
 - **Add an entry** – **+ New**: name, username, password, website, folder and notes. The website is what auto-fill matches (see below). **Generate** makes a password: 8 to 64 characters with the character types you pick, or a passphrase of 3 to 10 words.
+- **Bring logins from another password manager** – See [Import from CSV](#import-from-csv).
 - **Find one** – Type in the search box (searches name, username, website and folder), or pick a folder.
 - **Use one** – On each row, 👤 copies the username, 🔑 copies the password, and ↗ opens the website in a new tab. A copied password is cleared from the clipboard after 30 seconds, unless you've copied something else since. On Windows with MSP++ 0.8.9 or later, copied usernames and passwords are also kept out of clipboard history (`Win+V`) and cloud clipboard sync; on older versions they show up there and stay after the clipboard is cleared. Click a row to edit or delete the entry.
 - **Fill a sign-in page** – See [Auto-fill](#auto-fill).
@@ -36,6 +37,33 @@ Auto-fill only happens when you ask for it, never just because a page loaded.
 Tick **Also auto-fill on its subdomains** in the entry only when you trust every site under that name. It's ignored for names anyone can have a subdomain of, such as `co.uk`, `github.io`, `azurewebsites.net` or `freshservice.com`: those entries only fill their exact site. It's off by default, so a login for one client's `x.freshservice.com` is never offered on another client's tenant.
 
 **Safety checks:** it only fills `https://` pages, only when the page in the tab right now, or a frame in it, matches the entry's website (it checks again at the moment it fills, in case the page changed). In a frame, the login only goes into that frame, never into the page around it or into other frames, and the frame must be `https://` too. When more than one place matches, it first asks each one which boxes it has, without sending the login, and fills only the best one. The password goes from the vault straight into the page and never passes through the side panel. Once filled, the page can read what's in the box, just as it can when you type it, so only fill sites you trust.
+
+### Import from CSV
+
+Brings your logins over from another password manager in one go, instead of typing them in one at a time.
+
+1. Export your logins as a CSV file from the other password manager:
+   - **Bitwarden** – *File › Export vault*, format **.csv**.
+   - **KeePass 2** – *File › Export*, **KeePass CSV (1.x)**.
+   - **KeePassXC** – *Database › Export › CSV File*.
+   - **Chrome** – *Google Password Manager › Settings › Export passwords* (`chrome://password-manager/settings`).
+   - **Edge** – *Settings › Passwords*, then *⋯ › Export passwords*.
+   - **Firefox** – *Passwords › ⋯ › Export passwords*.
+2. In the Vault tab, press **⚙**, then **Import from CSV…** (or, in an empty vault, the **import them from a CSV file** link), and choose the file.
+3. It shows how many logins it found, which kind of export it is, and the first few names, before anything is added. Press **Import**, or **Cancel** to add nothing.
+4. **Delete the CSV file** afterwards: it holds every password in plain text. Tick **Delete the CSV file after importing** to have Password Vault delete it for you (it's deleted, not moved to the Recycle Bin). Also empty the Recycle Bin if you deleted it by hand.
+
+What comes across: name, username, password, website, notes and folder. Other CSV files work too when their first row names the columns in a usual way (*name* or *title*, *username*, *password*, *url* or *website*, *notes*, *folder* or *group*).
+
+- A login with the **same website, username and password** as one already in the vault (or earlier in the file) is left out, so importing the same file twice adds nothing.
+- Bitwarden's secure notes, cards and identities are skipped; so are rows with no username and no password.
+- When a login has no name, its website (or username) is used.
+- If a Bitwarden login has several websites, the first web address is kept; the others go nowhere, so check those entries.
+- KeePass and KeePassXC groups become folders, without the top-level group (`Root/Customers` becomes `Customers`).
+- Imported logins fill **this site only**; tick **Also auto-fill on its subdomains** in an entry afterwards where you want that.
+- The vault holds up to 5,000 entries; logins past that are left out and the message says how many.
+
+The file is read by MSP++'s main process. The side panel only sees the count and the first few names and usernames, never the passwords.
 
 ### When it asks for the password again
 
@@ -63,6 +91,7 @@ In the Vault tab, behind the **⚙** button (the vault must be unlocked). They'r
 | Clear a copied password from the clipboard after | 10 seconds, 30 seconds, 1 minute, 2 minutes or never. | 30 seconds |
 | Windows Hello | Lets your face, fingerprint or PIN answer when the vault asks again. Turning it on needs the master password. Only shown on Windows PCs with Windows Hello set up. | Off |
 | Change master password | Needs the current one. Entries stay, but the vault is encrypted again with a new key and its `.bak` copy is replaced, so the old password no longer opens it (or any later save). Windows Hello is turned off, because it held the old key: turn it on again afterwards. Encrypted copies saved earlier still open with the old password. | – |
+| Import from CSV… | Adds logins from another password manager's CSV export. See [Import from CSV](#import-from-csv). | – |
 | Save an encrypted copy… | Saves the vault file, still encrypted, wherever you choose. It opens with the master password you had when you saved it. | – |
 | Delete the vault | Needs the master password. Removes the vault and its `.bak` copy from this PC. | – |
 
@@ -106,7 +135,7 @@ Argon2id comes from [hash-wasm](https://github.com/Daninet/hash-wasm) (MIT, incl
 - Auto-fill needs Password Vault 0.8.8.1 or later, which needs MSP++ 0.8.7 or later. Filling inside frames needs Password Vault 0.8.12.0 or later.
 - A sign-in frame that loads well after the page may take a moment to appear in **This page**; `Ctrl+Shift+F` always looks at the frames there are when you press it.
 - On a page that embeds another site's sign-in frame, the page can't read the frame's boxes, but it can cover or disguise the frame. Only fill when you can see what you're signing in to.
-- There's no import from other password managers yet.
+- **Import** reads CSV exports only (not Bitwarden's .json, KeePass's .kdbx or 1Password's .1pux), in UTF-8, up to 10 MB or 20,000 rows. One-time codes (TOTP), custom fields and passkeys are not imported. Import needs Password Vault 0.8.12.1 or later.
 - There's no plain-text export.
 
 ## See also

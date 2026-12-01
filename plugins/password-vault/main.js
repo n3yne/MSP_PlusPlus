@@ -11,6 +11,10 @@
 //     master password), or locked when Windows Hello is off
 //   - Lock now, Ctrl+Shift+L, closing the app: locked
 //
+// Import (vault-import.js) reads a CSV export from another password manager.
+// The file is read and parsed here; the tab only sees a count and names until
+// you press Import, then the entries go straight into the vault.
+//
 // Auto-fill (vault-fill.js) only happens when asked: a Fill button in the tab
 // or Ctrl+Shift+F. The password goes from here straight into the page, or
 // into a frame in it whose own site matches the entry.
@@ -19,6 +23,7 @@ const path = require("path");
 const { VaultSession, VaultError } = require("./vault-session");
 const { generate, createClipboardGuard } = require("./vault-tools");
 const Fill = require("./vault-fill");
+const Import = require("./vault-import");
 
 const TICK_MS = 15000;
 // The isolated world the fill script runs in (not the page's own world, 0,
@@ -32,6 +37,7 @@ const KNOWN_ERRORS = new Set([
   "decrypt-failed", "hello-unavailable", "hello-cancelled", "hello-not-set-up", "hello-locked-out",
   "hello-busy", "hello-failed", "hello-mismatch",
   "fill-no-tab", "fill-wrong-site", "fill-not-https", "fill-no-fields",
+  "import-bad-file", "import-too-big", "import-expired",
 ]);
 
 function errorResult(err, log) {
@@ -99,7 +105,13 @@ module.exports = {
     function onLockedOrReprompt() {
       // Nothing to copy any more: don't leave a password on the clipboard.
       clip.clearNow();
+      // Nor a parsed CSV waiting to be imported.
+      pendingImport = null;
     }
+
+    // A CSV that has been read and shown to the tab, waiting for Import.
+    let pendingImport = null; // { token, filePath, parsed, at }
+    const IMPORT_TTL_MS = 10 * 60 * 1000;
 
     handle("status", async () => status());
     handle("create", async (d) => { await session.create(d.password); return status(); });
@@ -322,6 +334,68 @@ module.exports = {
       await session.backupTo(res.filePath);
       return { saved: true, path: res.filePath };
     });
+    // ---------- Import from CSV ----------
+
+    handle("import-pick", async () => {
+      session.listEntries(); // throws when locked, before any dialog
+      pendingImport = null;
+      const win = BrowserWindow.getFocusedWindow();
+      const res = await dialog.showOpenDialog(win, {
+        title: "Import logins from a CSV file",
+        defaultPath: app.getPath("downloads"),
+        filters: [{ name: "CSV file", extensions: ["csv"] }, { name: "All files", extensions: ["*"] }],
+        properties: ["openFile"],
+      });
+      if (res.canceled || !res.filePaths || !res.filePaths[0]) return { picked: false };
+      const filePath = res.filePaths[0];
+      const fs = require("fs");
+      const stat = await fs.promises.stat(filePath);
+      if (stat.size > Import.MAX_FILE_BYTES) throw new VaultError("import-too-big");
+      let parsed;
+      try {
+        parsed = Import.parseExport(await fs.promises.readFile(filePath, "utf8"));
+      } catch (err) {
+        if (err && (err.code === "import-bad-file" || err.code === "import-too-big")) throw new VaultError(err.code);
+        throw err;
+      }
+      if (!parsed.entries.length) throw new VaultError("import-bad-file");
+      session.listEntries(); // locked while the dialog was open?
+      const token = require("crypto").randomBytes(12).toString("hex");
+      pendingImport = { token, filePath, parsed, at: Date.now() };
+      const folders = new Set(parsed.entries.map((e) => e.folder).filter(Boolean));
+      return {
+        picked: true,
+        token,
+        file: path.basename(filePath),
+        format: parsed.label,
+        count: parsed.entries.length,
+        folders: folders.size,
+        skipped: parsed.skipped,
+        // Names and usernames only, so you can check it's the right file.
+        sample: parsed.entries.slice(0, 5).map((e) => ({ name: e.name, username: e.username })),
+      };
+    });
+    handle("import-confirm", async (d) => {
+      const p = pendingImport;
+      if (!p || p.token !== d.token || Date.now() - p.at > IMPORT_TTL_MS) {
+        pendingImport = null;
+        throw new VaultError("import-expired");
+      }
+      pendingImport = null;
+      const res = await session.importEntries(p.parsed.entries, Import.sameLoginKey);
+      let fileDeleted = false;
+      if (d.deleteFile === true) {
+        try {
+          await require("fs").promises.unlink(p.filePath);
+          fileDeleted = true;
+        } catch (err) {
+          api.log("Password Vault: couldn't delete the imported CSV:", err.message);
+        }
+      }
+      return Object.assign(res, { fileDeleted });
+    });
+    handle("import-cancel", async () => { pendingImport = null; return {}; });
+
     handle("delete-vault", async (d) => {
       await session.deleteVault(d.password);
       onLockedOrReprompt();

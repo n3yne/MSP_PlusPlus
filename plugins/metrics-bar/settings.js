@@ -57,6 +57,10 @@
   let metricsPickerPendingSelector = null;
   let metricsPickerDashboardId = null;
   let metricsPickerTargetFieldId = null;
+  // The status part of the API query hint: the account's statuses once the
+  // Freshservice plugin has listed them (custom ones included).
+  let apiStatusHint = "2 Open, 3 Pending, 4 Resolved, 5 Closed; custom statuses have higher numbers";
+  let apiStatusHintAsked = false;
 
   // Panel element refs — set after addPanel() creates the DOM
   let metricsDashboardsList = null;
@@ -424,6 +428,30 @@
   // Optional Freshservice ticket filter query for a field. When set, the
   // metrics bar shows the query's ticket count and only scrapes the dashboard
   // for this field if the API call fails.
+  function apiQueryTitle() {
+    return "Freshservice ticket filter query. When set, the bar shows how many tickets match it, " +
+      "and reads the dashboard only if the API call fails.\n" +
+      "Fields: agent_id, group_id, status (" + apiStatusHint + "), priority, " +
+      "tag, created_at, updated_at, due_by and custom fields. Use single quotes for text and dates.\n" +
+      "Placeholders: {today}, {weekStart}, {monthStart}, e.g. updated_at:>'{weekStart}'. They are your local dates, " +
+      "but Freshservice reads a date as a whole day in UTC, so tickets from the first or last few hours of a day " +
+      "can count on the neighbouring day.\n" +
+      "Needs the API key in Settings → Freshservice.";
+  }
+
+  // Asks the Freshservice plugin (0.8.8.7+) for the account's statuses once,
+  // then updates every API query box's hint. Older plugins keep the standard hint.
+  async function loadApiStatusHint() {
+    if (apiStatusHintAsked) return;
+    apiStatusHintAsked = true;
+    let res;
+    try { res = await window.backupAPI.pluginInvoke("plugin:freshservice:ticket-statuses", {}); } catch { return; }
+    const list = res && Array.isArray(res.statuses) ? res.statuses : [];
+    if (!list.length || !res.fromAccount && !list.some(function (st) { return st.value > 5; })) return;
+    apiStatusHint = list.slice(0, 40).map(function (st) { return st.value + " " + st.label; }).join(", ");
+    document.querySelectorAll(".metrics-api-query-input").forEach(function (el) { el.title = apiQueryTitle(); });
+  }
+
   function buildApiQueryRow(dbId, f) {
     const apiRow = document.createElement("div");
     apiRow.className = "metrics-field-selector-row";
@@ -437,15 +465,9 @@
     apiInput.maxLength = 500;
     apiInput.spellcheck = false;
     apiInput.placeholder = "optional, e.g. agent_id:123 AND status:2";
-    apiInput.title =
-      "Freshservice ticket filter query. When set, the bar shows how many tickets match it, " +
-      "and reads the dashboard only if the API call fails.\n" +
-      "Fields: agent_id, group_id, status (2 Open, 3 Pending, 4 Resolved, 5 Closed; custom statuses have higher numbers), priority, " +
-      "tag, created_at, updated_at, due_by and custom fields. Use single quotes for text and dates.\n" +
-      "Placeholders: {today}, {weekStart}, {monthStart}, e.g. updated_at:>'{weekStart}'. They are your local dates, " +
-      "but Freshservice reads a date as a whole day in UTC, so tickets from the first or last few hours of a day " +
-      "can count on the neighbouring day.\n" +
-      "Needs the API key in Settings → Freshservice.";
+    apiInput.classList.add("metrics-api-query-input");
+    apiInput.title = apiQueryTitle();
+    loadApiStatusHint();
     const apiTest = document.createElement("button");
     apiTest.type = "button";
     apiTest.className = "btn btn-small btn-secondary";

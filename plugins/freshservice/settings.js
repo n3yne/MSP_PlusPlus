@@ -71,6 +71,112 @@
       "</p>";
     panel.appendChild(aliasSection);
 
+    // ===== Ticket statuses =====
+    // Every status the plugins know, with a box to name it. Freshservice's API
+    // may leave custom statuses unnamed; a name typed here is used by Ticket
+    // Search, previews, Quick Actions, SLA Countdown and the AI features.
+    const statusSection = document.createElement("div");
+    statusSection.className = "settings-section";
+    statusSection.innerHTML =
+      '<h3 class="settings-section-title">Ticket Statuses</h3>' +
+      '<p class="settings-description settings-description-field">' +
+      "The statuses on your Freshservice account. Type a name for any that say <em>not named</em> " +
+      "(custom statuses Freshservice's API didn't name), or to show a status under another name. " +
+      "Leave a box empty to use Freshservice's name. Needs the API key above." +
+      "</p>" +
+      '<div id="fsapi-status-list" class="settings-field settings-field-column"></div>' +
+      '<div class="settings-field">' +
+      '  <div class="settings-field-row">' +
+      '    <button type="button" id="fsapi-status-scan" class="btn btn-small btn-secondary">Look for other statuses</button>' +
+      '    <span id="fsapi-status-note" class="settings-description"></span>' +
+      "  </div>" +
+      "</div>";
+    panel.appendChild(statusSection);
+
+    const elStatusList = statusSection.querySelector("#fsapi-status-list");
+    const elStatusScan = statusSection.querySelector("#fsapi-status-scan");
+    const elStatusNote = statusSection.querySelector("#fsapi-status-note");
+    let statusRows = [];
+
+    function typedNames() {
+      const raw = settingsAPI.getSettings().fsStatusNames;
+      return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    }
+
+    function renderStatuses(list) {
+      statusRows = list;
+      elStatusList.textContent = "";
+      const typed = typedNames();
+      list.forEach(function (st) {
+        const row = document.createElement("div");
+        row.className = "settings-field-row fsapi-status-row";
+        row.style.alignItems = "center";
+        row.style.gap = "8px";
+        row.style.marginBottom = "4px";
+
+        const num = document.createElement("span");
+        num.className = "settings-description";
+        num.style.minWidth = "3.5em";
+        num.textContent = "#" + st.value;
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "settings-text-input";
+        input.maxLength = 100;
+        input.spellcheck = false;
+        input.dataset.status = String(st.value);
+        input.value = typeof typed[st.value] === "string" ? typed[st.value] : "";
+        input.placeholder = st.apiName || "Status " + st.value;
+        input.setAttribute("aria-label", "Name for status " + st.value);
+        input.style.flex = "1";
+
+        const note = document.createElement("span");
+        note.className = "settings-description";
+        if (!st.apiName) note.textContent = "not named by Freshservice";
+        else if (st.closed) note.textContent = "finished";
+
+        input.addEventListener("change", function () {
+          const names = Object.assign({}, typedNames());
+          const value = input.value.replace(/\s+/g, " ").trim();
+          if (value) names[st.value] = value;
+          else delete names[st.value];
+          input.value = value;
+          settingsAPI.saveSettings({ fsStatusNames: names });
+        });
+
+        row.appendChild(num);
+        row.appendChild(input);
+        row.appendChild(note);
+        elStatusList.appendChild(row);
+      });
+    }
+
+    async function loadStatuses(scan) {
+      elStatusNote.textContent = scan ? "Looking through tickets…" : "";
+      elStatusScan.disabled = true;
+      try {
+        const res = await window.backupAPI.pluginInvoke("plugin:freshservice:ticket-statuses", { scan: !!scan });
+        if (res && Array.isArray(res.statuses)) renderStatuses(res.statuses);
+        const notes = [];
+        if (res && res.error) notes.push(res.error);
+        (res && res.warnings || []).forEach(function (w) { notes.push(w); });
+        if (!notes.length && scan) {
+          const unnamed = (res.statuses || []).filter(function (st) { return !st.apiName; }).length;
+          notes.push(unnamed
+            ? unnamed + " status" + (unnamed === 1 ? " isn't" : "es aren't") + " named by Freshservice."
+            : "No other statuses found.");
+        }
+        elStatusNote.textContent = notes.join(" ");
+      } catch {
+        elStatusNote.textContent = "Couldn't load the statuses.";
+      } finally {
+        elStatusScan.disabled = false;
+      }
+    }
+
+    elStatusScan.addEventListener("click", function () { loadStatuses(true); });
+    loadStatuses(false);
+
     const elEnabled = panel.querySelector("#fsapi-plugin-enabled");
     const elDomain  = panel.querySelector("#fsapi-plugin-domain");
     const elKey     = panel.querySelector("#fsapi-plugin-key");
@@ -117,6 +223,15 @@
 
     applyForm(settingsAPI.getSettings());
     settingsAPI.onSettingsChanged(applyForm);
+    // A new domain or key means a different status list; typed names changed
+    // elsewhere (Import Settings) show in the boxes.
+    const accountKey = function (s) { return String(s.fsApiDomain || "") + "|" + (s.fsApiKeySet ? "key" : ""); };
+    let lastAccount = accountKey(settingsAPI.getSettings());
+    settingsAPI.onSettingsChanged(function (s) {
+      const now = accountKey(s || settingsAPI.getSettings());
+      if (now !== lastAccount) { lastAccount = now; loadStatuses(false); return; }
+      if (!elStatusList.contains(document.activeElement)) renderStatuses(statusRows);
+    });
 
     elEnabled.addEventListener("change", function () {
       settingsAPI.saveSettings({ fsApiEnabled: elEnabled.checked });

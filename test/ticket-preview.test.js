@@ -101,7 +101,8 @@ describe("freshservice formatTicketPreview", () => {
     expect(formatTicketPreview(ticket, { id: 1, incoming: true, body: "<p>Still&nbsp;broken</p>", created_at: "x" }, {}).lastReply)
       .toMatchObject({ type: "requester", from: "Ann Lee", snippet: "Still broken" });
     expect(formatTicketPreview(ticket, null, {}).lastReply).toBeNull();
-    expect(formatTicketPreview({ id: 7, status: 99 }, null, {}).status).toBe("");
+    expect(formatTicketPreview({ id: 7, status: 99 }, null, {}).status).toBe("Status 99");
+    expect(formatTicketPreview({ id: 7 }, null, {}).status).toBe("");
   });
 });
 

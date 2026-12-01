@@ -50,6 +50,20 @@ If your company reaches Freshservice through its own address (such as `service.y
 
 Pages opened on the alias load from the Freshservice host instead, with the path, query and `#` unchanged. Form posts to the alias (such as a sign-in response) and API calls to the domain above are left as they are.
 
+## Ticket statuses
+
+Ticket Search, hover previews, Quick Actions, SLA Countdown, the AI features and the Metrics Bar query hint all show your account's status names, custom ones included. The names come from your Freshservice ticket form through the API, are kept for 10 minutes, and fall back to the standard four (Open, Pending, Resolved, Closed) if the API can't be reached.
+
+Freshservice's API doesn't always name custom statuses. A status nobody has named shows as **Status 7** (its number) rather than blank. To give it a name, open **Settings → Plugins → Freshservice → Ticket Statuses**:
+
+- Every known status is listed with its number. Ones marked **not named by Freshservice** are custom statuses the API left unnamed. Resolved and Closed are marked **finished**.
+- Type a name in a status's box to use it everywhere. Leave the box empty to use Freshservice's own name. You can rename a standard status too.
+- **Look for other statuses** looks through tickets (up to 90, through the ticket filter) for status numbers above 5 that aren't listed yet. Statuses on tickets MSP++ has read since it started are listed even without a scan.
+
+Typed names are saved in `settings.json` (`fsStatusNames`) and move with **Export Settings**.
+
+**For other plugins:** `pluginInvoke("plugin:freshservice:ticket-statuses", { scan })` returns `{ statuses: [{ value, label, apiName, closed, source }], fromAccount, error?, warnings }`, where `source` is `account`, `standard`, `typed` or `unnamed`.
+
 ## Settings
 
 | Setting | What it does | Default |
@@ -58,17 +72,18 @@ Pages opened on the alias load from the Freshservice host instead, with the path
 | Freshservice Domain | Your instance, for the API. | empty |
 | API Key | Your Freshservice API key (stored encrypted). | empty |
 | Alias host / Freshservice host | See [Alias host](#alias-host). | empty |
+| Ticket Statuses | Names for statuses, typed over Freshservice's. See [Ticket statuses](#ticket-statuses). | none typed |
 
 ## Data
 
-Settings live in `settings.json`; the key is stored encrypted there. The plugin keeps no files of its own. See [Files and folders](../data-files.md).
+Settings, including typed status names, live in `settings.json`; the key is stored encrypted there. The plugin keeps no files of its own. See [Files and folders](../data-files.md).
 
 ## Limits and known issues
 
 - The live note editor only exists after you click **Add note** or **Reply**, so sync waits for that.
 - Freshservice's API can't search ticket subjects; see [Ticket Search](ticket-search.md#limits-and-known-issues) for how MSP++ works around it.
 - Filter queries compare dates as whole days in UTC.
-- Some features (Ticket Search, hover preview, AI ticket text) show only the standard statuses (Open, Pending, Resolved, Closed); custom statuses may show blank there. [Quick Actions](quick-actions.md) lists custom statuses.
+- Custom statuses the API doesn't name show as **Status 7** until you name them under [Ticket statuses](#ticket-statuses). Statuses between the listed ones that no ticket has used yet can't be found by **Look for other statuses**.
 - Quick Actions and SLA Countdown work on tickets only, not changes, problems or releases.
 
 ## See also

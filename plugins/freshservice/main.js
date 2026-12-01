@@ -79,6 +79,9 @@ module.exports = {
     // instance) are loaded from fsAliasTarget (its *.freshservice.com host) instead.
     fsAliasHost: "",
     fsAliasTarget: "",
+    // fsStatusNames (not set until used): status names typed in Settings →
+    // Freshservice, { "7": "Awaiting Vendor" }, for statuses the API doesn't
+    // name, or to rename one. Left out here so moved-plugins.json stays as it is.
   },
 
   validateSettings: function (s) {
@@ -94,6 +97,7 @@ module.exports = {
       if (typeof s.fsAliasHost !== "string") return false;
       if (s.fsAliasHost && (normalizeDomain(s.fsAliasHost) !== s.fsAliasHost || isFreshworksHost(s.fsAliasHost))) return false;
     }
+    if (s.fsStatusNames !== undefined && cleanStatusNames(s.fsStatusNames) === null) return false;
     if (s.fsAliasTarget !== undefined) {
       if (typeof s.fsAliasTarget !== "string") return false;
       if (s.fsAliasTarget && (normalizeDomain(s.fsAliasTarget) !== s.fsAliasTarget || !isFreshworksHost(s.fsAliasTarget))) return false;
@@ -246,21 +250,44 @@ module.exports = {
     // Status and priority names, custom ones included, from /ticket_form_fields,
     // cached per domain. Never throws: on an error the standard names are used,
     // and asked for again after a couple of minutes.
-    const labelsCache = new Map(); // domain → { at, value, failed? }
-    async function fieldLabels(conn) {
+    // The names typed in Settings → Freshservice (fsStatusNames) are laid over
+    // whatever the API gave; see fieldLabelsInfo() for where each came from.
+    const labelsCache = new Map(); // domain → { at, value, fromAccount, failed? }
+    async function fieldLabelsInfo(conn) {
       const cached = labelsCache.get(conn.domain);
       const maxAge = cached && cached.failed ? SCAN_CACHE_MS : ACTION_OPTIONS_CACHE_MS;
-      if (cached && Date.now() - cached.at < maxAge) return cached.value;
+      if (cached && Date.now() - cached.at < maxAge) return cached;
       try {
         const json = await apiGet(Object.assign({}, conn, { what: "Ticket fields" }), "/ticket_form_fields");
-        const value = choicesToLabels(fieldChoices(json));
-        labelsCache.set(conn.domain, { at: Date.now(), value });
-        return value;
+        const choices = fieldChoices(json);
+        return rememberLabels(conn, choices);
       } catch (err) {
         api.log("ticket field names failed, using the standard ones:", err.message);
-        const value = choicesToLabels({});
-        labelsCache.set(conn.domain, { at: Date.now(), value, failed: true });
-        return value;
+        const entry = { at: Date.now(), value: choicesToLabels({}), fromAccount: {}, failed: true, error: err.message || String(err) };
+        labelsCache.set(conn.domain, entry);
+        return entry;
+      }
+    }
+    function rememberLabels(conn, choices) {
+      const fromAccount = {};
+      for (const c of (choices && choices.status) || []) fromAccount[c.value] = c.label;
+      const entry = { at: Date.now(), value: choicesToLabels(choices), fromAccount };
+      labelsCache.set(conn.domain, entry);
+      return entry;
+    }
+    async function fieldLabels(conn) {
+      const entry = await fieldLabelsInfo(conn);
+      return applyStatusNames(entry.value, api.getSettings());
+    }
+
+    // Status numbers seen on tickets, per domain, so Settings can list the
+    // ones nobody has named yet.
+    const seenStatuses = new Map(); // domain → Set of numbers
+    function noteStatuses(conn, tickets) {
+      let set = seenStatuses.get(conn.domain);
+      if (!set) { set = new Set(); seenStatuses.set(conn.domain, set); }
+      for (const t of tickets) {
+        if (t && Number.isInteger(t.status) && t.status > 0 && t.status <= 100000 && set.size < 500) set.add(t.status);
       }
     }
 
@@ -293,6 +320,7 @@ module.exports = {
           fieldLabels(conn),
         ]);
         const ticket = ticketJson.ticket || {};
+        noteStatuses(conn, [ticket]);
         return { ticketId, text: formatTicketText(ticket, conversations, labels) };
       } catch (err) {
         api.log("get-ticket failed:", err.message);
@@ -595,10 +623,11 @@ module.exports = {
         fieldLabels(conn),
         ...unknown.map((id) => lookUpPerson(conn, id).catch(() => null)),
       ]);
+      noteStatuses(conn, merged);
       const tickets = merged.map((t) => {
         const person = t.requesterId ? peopleCache.get(conn.domain + ":" + t.requesterId) : null;
         return Object.assign({}, t, {
-          statusLabel: labels.status[t.status] || "",
+          statusLabel: statusName(labels, t.status),
           priorityLabel: labels.priority[t.priority] || "",
           requester: person ? person.name : "",
           requesterEmail: person ? person.email : "",
@@ -625,7 +654,9 @@ module.exports = {
     // Used by the Quick Actions plugin through the site adapter's ticketActions.
     // The choices (statuses incl. custom ones, agents, groups) are cached per
     // domain for a few minutes; data.force refreshes them.
-    const optionsCache = new Map(); // keyCacheId → { at, value }
+    const optionsCache = new Map(); // keyCacheId → { at, value, names }
+    // The typed status names the cached options were built with.
+    const statusNamesKey = () => JSON.stringify(cleanStatusNames(api.getSettings().fsStatusNames) || {});
 
     async function listAll(conn, path, key, maxPages) {
       const all = [];
@@ -651,7 +682,9 @@ module.exports = {
       const conn = connection();
       if (conn.error) return conn;
       const cached = optionsCache.get(keyCacheId(conn));
-      if (cached && !(data && data.force) && Date.now() - cached.at < ACTION_OPTIONS_CACHE_MS) return cached.value;
+      if (cached && !(data && data.force) && Date.now() - cached.at < ACTION_OPTIONS_CACHE_MS && cached.names === statusNamesKey()) {
+        return cached.value;
+      }
       const [fields, agents, groups, me] = await Promise.allSettled([
         apiGet(Object.assign({}, conn, { what: "Ticket fields" }), "/ticket_form_fields"),
         listAll(Object.assign({}, conn, { what: "Agent list" }), "/agents?active=true", "agents", MAX_AGENT_PAGES),
@@ -663,16 +696,17 @@ module.exports = {
       if (groups.status === "rejected") warnings.push("Couldn't list groups: " + groups.reason.message);
       warnings.forEach((w) => api.log("get-ticket-options:", w));
       const choices = fields.status === "fulfilled" ? fieldChoices(fields.value) : {};
-      if (fields.status === "fulfilled") labelsCache.set(conn.domain, { at: Date.now(), value: choicesToLabels(choices) });
+      if (fields.status === "fulfilled") rememberLabels(conn, choices);
+      const statusLabels = applyStatusNames(choicesToLabels(choices), api.getSettings()).status;
       const value = {
-        statuses: choices.status && choices.status.length ? choices.status : labelsToChoices(STATUS_LABELS),
+        statuses: labelsToChoices(statusLabels).sort((a, b) => a.value - b.value),
         priorities: choices.priority && choices.priority.length ? choices.priority : labelsToChoices(PRIORITY_LABELS),
         agents: agents.status === "fulfilled" ? agents.value.map(formatAgent).filter(Boolean).sort(byName) : [],
         groups: groups.status === "fulfilled" ? groups.value.map(formatGroup).filter(Boolean).sort(byName) : [],
         me: me.status === "fulfilled" ? Number(me.value) : null,
         warnings,
       };
-      if (!warnings.length) optionsCache.set(keyCacheId(conn), { at: Date.now(), value });
+      if (!warnings.length) optionsCache.set(keyCacheId(conn), { at: Date.now(), value, names: statusNamesKey() });
       return value;
     });
 
@@ -685,6 +719,7 @@ module.exports = {
       if (wrongHost) return wrongHost;
       try {
         const json = await apiGet(Object.assign({}, conn, { what: "Ticket" }), "/tickets/" + ticketId);
+        if (json && json.ticket) noteStatuses(conn, [json.ticket]);
         const state = formatTicketState(json && json.ticket);
         return state ? { ticket: state } : { error: "Freshservice returned no ticket." };
       } catch (err) {
@@ -709,6 +744,7 @@ module.exports = {
         if (built.error) return built;
         const json = await apiRequest(Object.assign({}, conn, { what: "Ticket update" }),
           "/tickets/" + ticketId, { method: "PUT", body: built.body });
+        if (json && json.ticket) noteStatuses(conn, [json.ticket]);
         const state = formatTicketState(json && json.ticket);
         return { ok: true, ticket: state };
       } catch (err) {
@@ -734,6 +770,7 @@ module.exports = {
           fetchConversations(conn, ticketId),
         ]);
         const ticket = (ticketJson && ticketJson.ticket) || {};
+        noteStatuses(conn, [ticket]);
         const last = latestConversation(conversations);
         const [agent, author, labels] = await Promise.all([
           isId(ticket.responder_id) ? lookUpPerson(conn, ticket.responder_id).catch(() => null) : null,
@@ -815,7 +852,7 @@ module.exports = {
           fieldLabels(conn),
         ]);
         const t = json && json.ticket;
-        if (t && isId(t.id)) rememberSlaStats(conn, t);
+        if (t && isId(t.id)) { rememberSlaStats(conn, t); noteStatuses(conn, [t]); }
         const sla = formatTicketSla(t, labels);
         return sla ? { ticket: sla } : { error: "Freshservice returned no ticket." };
       } catch (err) {
@@ -865,6 +902,7 @@ module.exports = {
           raw.push(...batch);
           if (batch.length < FILTER_PAGE_SIZE || raw.length >= total) break;
         }
+        noteStatuses(conn, raw);
         // Which tickets need their first response time: a response due time,
         // a running clock, and nothing cached for this version of the ticket.
         const warnings = [];
@@ -911,6 +949,48 @@ module.exports = {
       }
     });
 
+    // ===== Ticket statuses =====
+    //
+    // The account's statuses for settings pages and other plugins:
+    // { statuses: [{ value, label, apiName, closed, source }], fromAccount, error?, warnings }.
+    // source is "account" (named by Freshservice), "standard" (2-5, when the
+    // API gave no list), "typed" (named in Settings → Freshservice) or
+    // "unnamed" (seen on a ticket, but nobody has named it). data.scan also
+    // looks for unnamed statuses on tickets (one ticket filter call per page,
+    // up to 3 pages); without a scan only statuses seen on tickets read since
+    // MSP++ started are listed as unnamed.
+    api.handle("ticket-statuses", async function (data) {
+      const conn = connection();
+      const typed = cleanStatusNames(api.getSettings().fsStatusNames) || {};
+      if (conn.error) {
+        return { statuses: statusList(choicesToLabels({}).status, {}, typed, []), fromAccount: false, error: conn.error, warnings: [] };
+      }
+      const info = await fieldLabelsInfo(conn);
+      const warnings = [];
+      if (data && data.scan) {
+        try {
+          const known = Object.keys(info.value.status).map(Number);
+          const query = customStatusRangeQuery(known);
+          for (let page = 1; page <= 3; page++) {
+            const json = await apiGet(Object.assign({ what: "Ticket filter" }, conn),
+              "/tickets/filter?query=" + encodeURIComponent("\"" + query + "\"") + "&page=" + page);
+            const batch = Array.isArray(json.tickets) ? json.tickets : [];
+            noteStatuses(conn, batch);
+            if (batch.length < FILTER_PAGE_SIZE) break;
+          }
+        } catch (err) {
+          warnings.push("Couldn't look through tickets for other statuses: " + (err.message || String(err)));
+        }
+      }
+      const seen = [...(seenStatuses.get(conn.domain) || [])];
+      return {
+        statuses: statusList(info.value.status, info.fromAccount, typed, seen),
+        fromAccount: Object.keys(info.fromAccount).length > 0,
+        error: info.failed ? "Couldn't read the status list from Freshservice: " + info.error : undefined,
+        warnings,
+      };
+    });
+
     // ===== AI Assistant lookups =====
     //
     // The AI Assistant plugin asks for the list of lookups (assistant-tools)
@@ -920,12 +1000,17 @@ module.exports = {
       const conn = connection();
       // The filter tool tells the AI how to ask for "open" on this account.
       let openQuery = "";
+      let statuses = null;
       if (!conn.error) {
-        try { openQuery = slaOpenStatusQuery(await fieldLabels(conn)); } catch { /* generic wording */ }
+        try {
+          const labels = await fieldLabels(conn);
+          openQuery = slaOpenStatusQuery(labels);
+          statuses = labels.status;
+        } catch { /* generic wording */ }
       }
       return {
         site: "Freshservice",
-        tools: assistantTools.toolsFor(openQuery),
+        tools: assistantTools.toolsFor(openQuery, statuses),
         ready: !conn.error,
         error: conn.error || undefined,
         linkBase: conn.error ? "" : "https://" + conn.domain + "/a/tickets/",
@@ -998,6 +1083,11 @@ module.exports = {
   formatTicketSla,
   slaOpenStatusQuery,
   assistantTicketHeader,
+  cleanStatusNames,
+  applyStatusNames,
+  statusName,
+  statusList,
+  customStatusRangeQuery,
 };
 
 // The ids get_ticket adds above the ticket text, so the AI Assistant can look
@@ -1158,6 +1248,80 @@ function choicesToLabels(choices) {
     status: toMap(choices && choices.status, STATUS_LABELS),
     priority: toMap(choices && choices.priority, PRIORITY_LABELS),
   };
+}
+
+// ===== Status names =====
+
+// The fsStatusNames setting → { 7: "Awaiting Vendor" } with whole-number keys
+// and trimmed names, or null when it isn't a valid setting. Empty names are
+// dropped (saving one clears a typed name).
+function cleanStatusNames(raw) {
+  if (raw == null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) return null;
+  const keys = Object.keys(raw);
+  if (keys.length > 200) return null;
+  const out = {};
+  for (const k of keys) {
+    if (!/^\d{1,6}$/.test(k) || Number(k) < 1) return null;
+    const v = raw[k];
+    if (typeof v !== "string" || v.length > 100) return null;
+    const name = v.replace(/\s+/g, " ").trim();
+    if (name) out[Number(k)] = name;
+  }
+  return out;
+}
+
+// Labels from choicesToLabels() with the typed status names laid over them.
+function applyStatusNames(labels, settings) {
+  const typed = cleanStatusNames(settings && settings.fsStatusNames) || {};
+  if (!Object.keys(typed).length) return labels;
+  return Object.assign({}, labels, { status: Object.assign({}, labels.status, typed) });
+}
+
+// A status number → its name, or "Status 7" for one nobody has named, so a
+// custom status never shows as blank. "" when there is no status.
+function statusName(labels, status) {
+  const n = Number.isInteger(status) ? status : (typeof status === "string" && /^\d{1,6}$/.test(status) ? Number(status) : null);
+  if (n == null || n < 1) return "";
+  const names = labels && labels.status ? labels.status : STATUS_LABELS;
+  return names[n] ? String(names[n]) : "Status " + n;
+}
+
+// Whether a status means the ticket is finished (Resolved, Closed, or a status
+// named that way). Matches slaOpenStatusQuery and formatTicketSla.
+function isClosedStatus(value, label) {
+  return value === 4 || value === 5 || /^(?:resolved|closed)$/i.test(String(label || ""));
+}
+
+// Every known status, sorted: the list from the API (or the standard ones),
+// typed names, and numbers seen on tickets that nobody has named. apiName is
+// the name Freshservice (or the standard list) gives, "" when there is none.
+function statusList(apiLabels, fromAccount, typed, seen) {
+  const values = new Set();
+  for (const k of Object.keys(apiLabels || {})) values.add(Number(k));
+  for (const k of Object.keys(typed || {})) values.add(Number(k));
+  for (const n of seen || []) values.add(Number(n));
+  return [...values].filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b).map((value) => {
+    const apiName = (fromAccount && fromAccount[value]) || (apiLabels && apiLabels[value]) || "";
+    let source = "unnamed";
+    if (typed && typed[value]) source = "typed";
+    else if (fromAccount && fromAccount[value]) source = "account";
+    else if (apiName) source = "standard";
+    const label = (typed && typed[value]) || apiName || "Status " + value;
+    return { value, label, apiName: String(apiName), closed: isClosedStatus(value, label), source };
+  });
+}
+
+// The ticket filter for statuses Freshservice may not have named: everything
+// above 5 that isn't in the known list, e.g. "(status:6 OR status:>9)" when
+// 7 and 8 are known. :> includes its own number, so the range starts one
+// above the highest known status.
+function customStatusRangeQuery(known) {
+  const nums = (known || []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const top = Math.max(5, ...nums) + 1;
+  const gaps = [];
+  for (let n = 6; n < top && gaps.length < 30; n++) if (!nums.includes(n)) gaps.push("status:" + n);
+  return "(" + gaps.concat("status:>" + top).join(" OR ") + ")";
 }
 
 // The domain a saved API key belongs to, or "" when there is no key or no domain
@@ -1365,7 +1529,7 @@ function formatTicketPreview(ticket, last, people, labels) {
   return {
     id: isId(t.id) ? t.id : null,
     subject: clean(t.subject, 300),
-    status: names.status[t.status] || "",
+    status: statusName(names, t.status),
     priority: names.priority[t.priority] || "",
     requester: requester ? requester.name : "",
     requesterEmail: requester ? requester.email : "",
@@ -1391,7 +1555,7 @@ function formatTicketText(ticket, conversations, labels) {
   const header = [];
   header.push(`Ticket #${ticket.id || ""}${ticket.subject ? ": " + ticket.subject : ""}`);
   const meta = [];
-  if (names.status[ticket.status]) meta.push("Status: " + names.status[ticket.status]);
+  if (statusName(names, ticket.status)) meta.push("Status: " + statusName(names, ticket.status));
   if (names.priority[ticket.priority]) meta.push("Priority: " + names.priority[ticket.priority]);
   const r = ticket.requester;
   if (r && (r.name || r.first_name || r.email)) {
@@ -1500,7 +1664,7 @@ function formatTicketSla(t, labels) {
   if (!t || typeof t !== "object" || !isId(t.id)) return null;
   const names = labels || choicesToLabels({});
   const status = Number.isInteger(t.status) ? t.status : null;
-  const statusLabel = status != null && names.status[status] ? String(names.status[status]) : "";
+  const statusLabel = statusName(names, status);
   const time = (v) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : "");
   const stats = t.stats && typeof t.stats === "object" ? t.stats : null;
   let state = "running";

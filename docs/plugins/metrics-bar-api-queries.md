@@ -17,7 +17,7 @@ Freshservice has no API for dashboard widgets, so the query has to describe the 
 | | |
 |---|---|
 | **Fields** | `agent_id`, `group_id`, `requester_id`, `status`, `priority`, `impact`, `urgency`, `tag`, `due_by`, `fr_due_by`, `created_at`, `updated_at` and custom fields |
-| **Statuses** | 2 Open, 3 Pending, 4 Resolved, 5 Closed. Custom statuses have higher numbers. |
+| **Statuses** | 2 Open, 3 Pending, 4 Resolved, 5 Closed. Custom statuses have higher numbers. Hover over the **API query** box to see your account's statuses (needs Freshservice 0.8.8.7 or newer), or see them in [Freshservice → Ticket statuses](freshservice.md#ticket-statuses). |
 | **Operators** | `AND`, `OR`, brackets, and `:<` / `:>` for "up to" / "from". They include the number itself: `status:<3` is Open and Pending, `status:>6` is 6 and up |
 | **Quotes** | Text and dates go in single quotes: `tag:'vip'`, `updated_at:>'2026-11-01'` |
 | **Dates** | `{today}`, `{weekStart}` and `{monthStart}` are filled in for you |

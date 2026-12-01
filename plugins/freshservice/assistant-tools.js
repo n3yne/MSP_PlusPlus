@@ -46,7 +46,7 @@ const TOOL_LIST = [
     name: "filter_tickets",
     description:
       "List tickets matching a Freshservice filter query (newest first, up to 30, plus the total count). " +
-      "Fields: status (2 Open, 3 Pending, 4 Resolved, 5 Closed, or a custom status number), priority (1 Low, 2 Medium, 3 High, 4 Urgent), " +
+      "Fields: status ({STATUS_HINT}), priority (1 Low, 2 Medium, 3 High, 4 Urgent), " +
       "requester_id, agent_id, group_id, department_id, type ('Incident' or 'Service Request'), tag, " +
       "created_at, updated_at, due_by (dates as 'YYYY-MM-DD' with :> or :<). " +
       "Combine with AND / OR and parentheses. Strings and dates use single quotes. :> and :< include the number itself. " +
@@ -177,11 +177,31 @@ function openHint(openQuery) {
     : GENERIC_OPEN_HINT;
 }
 
+// "{STATUS_HINT}" in a description: the account's status numbers and names,
+// custom ones included, or the standard four with a note about custom ones.
+const GENERIC_STATUS_HINT = "2 Open, 3 Pending, 4 Resolved, 5 Closed, or a custom status number";
+const MAX_STATUS_HINT = 40;
+
+function statusHint(statuses) {
+  if (!statuses || typeof statuses !== "object") return GENERIC_STATUS_HINT;
+  const parts = Object.keys(statuses)
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0 && typeof statuses[n] === "string" && statuses[n].trim())
+    .sort((a, b) => a - b)
+    .slice(0, MAX_STATUS_HINT)
+    .map((n) => n + " " + statuses[n].replace(/[\s"\\]+/g, " ").trim().substring(0, 60));
+  return parts.length ? parts.join(", ") : GENERIC_STATUS_HINT;
+}
+
 // The lookups, with the filter tool's "open" wording for this account
-// (openQuery from slaOpenStatusQuery, or "" for the generic wording).
-function toolsFor(openQuery) {
+// (openQuery from slaOpenStatusQuery, or "" for the generic wording) and its
+// status names (statuses: { 2: "Open", 7: "Awaiting Vendor" }, or null).
+function toolsFor(openQuery, statuses) {
   const hint = openHint(openQuery);
-  return TOOL_LIST.map((t) => Object.assign({}, t, { description: t.description.replace("{OPEN_HINT}", hint) }));
+  const names = statusHint(statuses);
+  return TOOL_LIST.map((t) => Object.assign({}, t, {
+    description: t.description.replace("{OPEN_HINT}", hint).replace("{STATUS_HINT}", names),
+  }));
 }
 
 const TOOLS = toolsFor("");
@@ -257,7 +277,7 @@ function formatTicketRow(t, labels) {
   return compact({
     id: t.id,
     subject: str(t.subject),
-    status: labels.status[t.status] || t.status,
+    status: labels.status[t.status] || (Number.isInteger(t.status) ? "Status " + t.status : t.status),
     priority: labels.priority[t.priority] || t.priority,
     type: str(t.type),
     requester_id: idOrNull(t.requester_id),
@@ -584,6 +604,7 @@ async function lookup(ctx, tool, args) {
 module.exports = {
   TOOLS,
   toolsFor,
+  statusHint,
   lookup,
   runLookup,
   checkFilterQuery,

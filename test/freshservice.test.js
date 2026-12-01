@@ -43,11 +43,34 @@ describe("freshservice alias host", () => {
     expect(aliasRedirects({})).toEqual([]);
   });
 
-  test("leaves the API domain alone", () => {
-    // The API keeps calling whatever domain is set for it, alias or not.
+  test("still accepts an older non-Freshservice API domain", () => {
+    // Settings saved by older versions must keep saving; the API refuses the
+    // domain instead (apiDomainError) and Settings shows why.
     expect(validateSettings({
       fsApiDomain: "service.example.com", fsAliasHost: "service.example.com", fsAliasTarget: "acme.freshservice.com",
     })).toBe(true);
+  });
+});
+
+describe("freshservice apiDomainError", () => {
+  const { apiDomainError } = fsApi;
+  const alias = { fsAliasHost: "service.example.com", fsAliasTarget: "acme.freshservice.com" };
+
+  test("accepts *.freshservice.com hosts and an empty domain", () => {
+    expect(apiDomainError("acme.freshservice.com", {})).toBe("");
+    expect(apiDomainError("acme.eu.freshservice.com", alias)).toBe("");
+    expect(apiDomainError("", {})).toBe("");
+  });
+
+  test("refuses other hosts, Freshworks ones and bare freshservice.com", () => {
+    for (const host of ["helpdesk.example.com", "acme.freshworks.com", "acme.myfreshworks.com", "freshservice.com", "acme.freshservice.com.evil.com"]) {
+      expect(apiDomainError(host, {})).toMatch(/\*\.freshservice\.com/);
+    }
+  });
+
+  test("points the alias host at the Freshservice host it opens", () => {
+    expect(apiDomainError("service.example.com", alias)).toContain("use acme.freshservice.com instead");
+    expect(apiDomainError("other.example.com", alias)).not.toContain("acme.freshservice.com instead");
   });
 });
 
@@ -180,7 +203,7 @@ describe("freshservice handlers", () => {
   });
 
   test("the saved key is never sent to a domain it was not entered for", async () => {
-    settings = { ...settings, fsApiKeyHost: "acme.freshservice.com", fsApiDomain: "evil.example.com" };
+    settings = { ...settings, fsApiKeyHost: "acme.freshservice.com", fsApiDomain: "evil.freshservice.com" };
     global.fetch = jest.fn();
     const res = await handlers["get-ticket"]({ ticketId: "123" });
     expect(res.error).toMatch(/entered for acme\.freshservice\.com/);
@@ -229,26 +252,45 @@ describe("freshservice handlers", () => {
   });
 
   test("the alias host and the Freshservice host count as the same account", async () => {
-    // The API domain is the company alias; with the redirect on, tabs sit on the Freshservice host.
+    // The API domain is the Freshservice host; a tab can still show the company alias.
     settings = {
-      fsApiEnabled: true, fsApiDomain: "service.example.com", fsApiKeyEncrypted: "enc:" + FAKE_KEY,
+      fsApiEnabled: true, fsApiDomain: "acme.freshservice.com", fsApiKeyEncrypted: "enc:" + FAKE_KEY,
       fsAliasHost: "service.example.com", fsAliasTarget: "acme.freshservice.com",
     };
     global.fetch = jest.fn(async (url) => {
       if (url.includes("/conversations")) return jsonResponse({ conversations: [] });
       return jsonResponse({ ticket: { id: 7, subject: "VPN down" } });
     });
-    const result = await handlers["get-ticket"]({ ticketId: "7", host: "acme.freshservice.com" });
+    const result = await handlers["get-ticket"]({ ticketId: "7", host: "service.example.com" });
     expect(result.text).toContain("Ticket #7: VPN down");
-    expect(global.fetch.mock.calls[0][0]).toContain("https://service.example.com/api/v2/");
-    expect((await handlers["get-ticket-fields"]({ ticketId: "7", host: "acme.freshservice.com" })).skipped).toBeUndefined();
+    expect(global.fetch.mock.calls[0][0]).toContain("https://acme.freshservice.com/api/v2/");
+    expect((await handlers["get-ticket-fields"]({ ticketId: "7", host: "service.example.com" })).skipped).toBeUndefined();
 
     // Another Freshservice account is still refused, and so is the pair once the alias is cleared.
     global.fetch.mockClear();
     expect((await handlers["get-ticket"]({ ticketId: "7", host: "other.freshservice.com" })).skipped).toBe(true);
     expect((await handlers["add-time-entry"]({ id: "1", minutes: 5, host: "other.freshservice.com" })).skipped).toBe(true);
-    settings = Object.assign({}, settings, { fsAliasTarget: "" });
+    settings = Object.assign({}, settings, { fsAliasHost: "" });
+    expect((await handlers["get-ticket"]({ ticketId: "7", host: "service.example.com" })).skipped).toBe(true);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  test("an API domain that isn't a *.freshservice.com host is refused, naming the alias target", async () => {
+    // Saved by an older version: the alias host as the API domain.
+    settings = {
+      fsApiEnabled: true, fsApiDomain: "service.example.com", fsApiKeyEncrypted: "enc:" + FAKE_KEY,
+      fsAliasHost: "service.example.com", fsAliasTarget: "acme.freshservice.com",
+    };
+    global.fetch = jest.fn();
+    const conn = await handlers["test-connection"]();
+    expect(conn.ok).toBeUndefined();
+    expect(conn.error).toMatch(/\*\.freshservice\.com/);
+    expect(conn.error).toContain("use acme.freshservice.com instead");
+    expect(conn.error).not.toContain(FAKE_KEY);
     expect((await handlers["get-ticket"]({ ticketId: "7", host: "acme.freshservice.com" })).skipped).toBe(true);
+
+    settings = { fsApiEnabled: true, fsApiDomain: "helpdesk.example.com", fsApiKeyEncrypted: "enc:" + FAKE_KEY };
+    expect((await handlers["test-connection"]()).error).toMatch(/such as yourcompany\.freshservice\.com, not helpdesk\.example\.com/);
     expect(global.fetch).not.toHaveBeenCalled();
   });
 

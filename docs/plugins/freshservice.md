@@ -13,14 +13,14 @@ The Freshservice site plugin is what makes MSP++ understand Freshservice pages. 
 - **Reply box** – Lets [Canned Responses](canned-responses.md) insert replies at the cursor.
 - **Ticket details** – Gives [AI Features](ai-features.md) the subject, status, requester, description and every reply and note, through the API when it's set up and from the page otherwise.
 - **Hover preview** – Rest the mouse on a ticket in the [Recent](recent-tickets.md) or [Search](ticket-search.md) tab to see its status, requester, agent and latest reply (needs the API).
-- **Hosts** – Covers `*.freshservice.com`, `*.freshworks.com` and `*.myfreshworks.com`, plus your API domain, your [alias host](#alias-host) and the Home URL's host. Those get a Chrome user agent and sign-in popups in real windows.
+- **Hosts** – Covers `*.freshservice.com`, `*.freshworks.com` and `*.myfreshworks.com`, plus your [alias host](#alias-host) and the Home URL's host. Those get a Chrome user agent and sign-in popups in real windows.
 
 ## The Freshservice API
 
 Many features read and change tickets through the Freshservice REST API (v2). To set it up, open **Settings → Plugins → Freshservice**:
 
 1. Tick **Read ticket details through the API**.
-2. Enter your **Freshservice Domain**, such as `yourcompany.freshservice.com`.
+2. Enter your **Freshservice Domain**, such as `yourcompany.freshservice.com`. It must be a `*.freshservice.com` host: a company address such as `service.yourcompany.com` is refused with an error (and if it's your [alias host](#alias-host), the error names the Freshservice host to use instead).
 3. Paste your **API Key**. Find it in Freshservice under your profile → **Profile Settings** → **API Key**.
 4. Click **Test connection**.
 
@@ -39,6 +39,8 @@ Everything done through the API is done as the agent the key belongs to. That ag
 
 **Fallback:** if the API is turned off, not set up, rate-limited or returns an error, or the record is a change, problem or release, features that can read the page do so instead.
 
+**Older settings:** a domain saved by Freshservice versions before 0.8.12.0 that isn't a `*.freshservice.com` host shows an error under the box, and the API isn't used (features read the page instead) until you change it.
+
 **Key safety:** the key is encrypted with the operating system's credential storage, never sent to the main window, and only sent to the configured domain over https. It's tied to the domain it was entered for: change the domain and you'll need to enter the key again. **Remove key** deletes it.
 
 ## Alias host
@@ -46,9 +48,9 @@ Everything done through the API is done as the agent the key belongs to. That ag
 If your company reaches Freshservice through its own address (such as `service.yourcompany.com` for `yourcompany.freshservice.com`), enter both under **Settings → Plugins → Freshservice → Alias Host**:
 
 - **Alias host** – your company's address.
-- **Freshservice host** – the real `*.freshservice.com` host.
+- **Freshservice host** – the real `*.freshservice.com` host. Use this one as the API's **Freshservice Domain** too.
 
-Pages opened on the alias load from the Freshservice host instead, with the path, query and `#` unchanged. Form posts to the alias (such as a sign-in response) and API calls to the domain above are left as they are.
+Pages opened on the alias load from the Freshservice host instead, with the path, query and `#` unchanged. Form posts to the alias (such as a sign-in response) are left as they are. API calls always go to the `*.freshservice.com` domain above.
 
 ## Ticket statuses
 
@@ -77,7 +79,7 @@ Typed names are saved in `settings.json` (`fsStatusNames`), and the ticked statu
 | Setting | What it does | Default |
 |---|---|---|
 | Read ticket details through the API | Use the API at all. Off: read pages only. | On |
-| Freshservice Domain | Your instance, for the API. | empty |
+| Freshservice Domain | Your instance's `*.freshservice.com` host, for the API. Other hosts are refused. | empty |
 | API Key | Your Freshservice API key (stored encrypted). | empty |
 | Alias host / Freshservice host | See [Alias host](#alias-host). | empty |
 | Ticket Statuses | Names for statuses, typed over Freshservice's. See [Ticket statuses](#ticket-statuses). | none typed |

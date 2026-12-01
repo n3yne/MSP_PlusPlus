@@ -148,7 +148,8 @@
     const title = el("span", "plugin-setup-name", p.name);
     if (p.version) title.appendChild(el("span", "plugin-setup-version", " v" + p.version));
     const Stages = root.PluginStages;
-    if (Stages && !Stages.isStable(p.stage)) {
+    // Every plugin gets a stage badge; no stage in the manifest is stable.
+    if (Stages) {
       const st = Stages.info(p.stage);
       const badge = el("span", "plugin-badge plugin-badge-stage plugin-badge-stage-" + st.id, st.label);
       badge.title = st.description;

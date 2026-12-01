@@ -246,6 +246,9 @@ describe("tabsToRestore", () => {
     expect(validateSettings(Object.assign({}, base, { pluginUpdateStageOverrides: { "time-tracker": "alpha" } }))).toBe(true);
     expect(validateSettings(Object.assign({}, base, { pluginUpdateStageOverrides: { "time-tracker": "x" } }))).toBe(false);
     expect(validateSettings(Object.assign({}, base, { pluginUpdateStageOverrides: ["beta"] }))).toBe(false);
+    expect(DEFAULT_SETTINGS.pluginShowDeprecated).toBe(false);
+    expect(validateSettings(Object.assign({}, base, { pluginShowDeprecated: true }))).toBe(true);
+    expect(validateSettings(Object.assign({}, base, { pluginShowDeprecated: "yes" }))).toBe(false);
   });
 
   test("unreadTabBadges defaults on and must be a boolean when present", () => {

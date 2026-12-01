@@ -70,6 +70,10 @@ const HOSTNAME_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\
 // Freshservice's own hosts. Keep in step with manifest.json "site.hosts".
 const FRESHWORKS_HOSTNAME_PATTERN = /(?:^|\.)(?:freshservice|freshworks|myfreshworks)\.com$/i;
 
+// The API domain has to be an account's own Freshservice host (acme.freshservice.com).
+// Mirrored in settings.js.
+const API_HOSTNAME_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+freshservice\.com$/i;
+
 module.exports = {
 
   defaultSettings: {
@@ -108,7 +112,7 @@ module.exports = {
   init: function (api) {
 
     // Alias host redirect. The app (0.8.2+) redirects page loads; API calls go
-    // through fetch() below and keep using fsApiDomain, whatever it is.
+    // through fetch() below and go to fsApiDomain (a *.freshservice.com host).
     if (typeof api.setHostRedirects === "function") {
       let lastRedirects = null;
       const applyAliasRedirect = function (settings) {
@@ -177,6 +181,10 @@ module.exports = {
       if (s.fsApiEnabled === false) return { skipped: true, error: "The Freshservice API is turned off." };
       const domain = normalizeDomain(s.fsApiDomain || "");
       if (!domain) return { skipped: true, error: "Enter your Freshservice domain in Settings → Freshservice." };
+      // Saved before the domain had to be a *.freshservice.com host: refuse it
+      // rather than send the key there.
+      const badDomain = apiDomainError(domain, s);
+      if (badDomain) return { skipped: true, error: badDomain + " Change it in Settings → Freshservice." };
       const key = getApiKey(s);
       if (!key) return { skipped: true, error: "Enter your Freshservice API key in Settings → Freshservice." };
       const boundTo = keyHost(s);
@@ -1055,6 +1063,7 @@ module.exports = {
 
   // Exported for tests.
   normalizeDomain,
+  apiDomainError,
   aliasRedirects,
   sameInstance,
   accountHosts,
@@ -1189,6 +1198,18 @@ function normalizeDomain(raw) {
   if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
   const host = url.hostname.toLowerCase();
   return HOSTNAME_PATTERN.test(host) ? host : null;
+}
+
+// "" when domain (a normalized host) can be the API domain, else why not. An alias
+// host gets pointed at the Freshservice host it opens.
+function apiDomainError(domain, settings) {
+  const d = String(domain || "").toLowerCase();
+  if (!d || API_HOSTNAME_PATTERN.test(d)) return "";
+  const pair = aliasRedirects(settings)[0];
+  if (pair && pair.from === d) {
+    return "The Freshservice Domain must be your *.freshservice.com host. " + d + " is your alias host: use " + pair.to + " instead.";
+  }
+  return "The Freshservice Domain must be your *.freshservice.com host, such as yourcompany.freshservice.com, not " + d + ".";
 }
 
 function isFreshworksHost(host) {

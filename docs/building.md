@@ -37,6 +37,23 @@ npm run lint
 npm test
 ```
 
+### Smoke test
+
+`scripts/smoke-test.js` starts the real app with every plugin in `plugins/`, in a new empty data folder, and checks that:
+
+- the main window opens and every plugin loads, turned on and without a load error,
+- the first-run plugin picker stays closed,
+- Settings opens and has a section for every plugin with no **Error** badge,
+- the app quits when its windows close, and
+- the log file (`logs\msp-plus-plus.log`) has the start-up line and no `ERROR` entries. Warnings are printed but don't fail it.
+
+```bash
+node scripts/smoke-test.js                                    # from source
+node scripts/smoke-test.js --exe "dist/win-unpacked/MSP++.exe" # a packed build
+```
+
+A packed build has no plugins of its own, so the script copies each `plugins/<id>` into the test data folder's `installed-plugins` (they show as **Imported**). It sets the Home URL to `about:blank` so no real site loads. Screenshots of the main window and Settings and a copy of the log go to `smoke-test-output/` (`--out` changes it). Anything after `--` is passed to the app, such as `-- --no-sandbox` when running as root on Linux (with `xvfb-run` on a machine without a display).
+
 ## Build a distributable
 
 ```bash
@@ -67,7 +84,7 @@ Two small C++ Node-API modules, used by plugins through the plugin API:
 
 ## Continuous integration
 
-- **Tests** (`.github/workflows/test.yml`) – Every pull request and push to `main` runs lint, the Jest tests and a package check on Windows. It also builds the native Windows modules and checks they load and answer, and that both are in the packaged app. The package check builds the unpacked app and confirms every file in `build.files` made it in; a test also fails if code loads a file that isn't listed there.
+- **Tests** (`.github/workflows/test.yml`) – Every pull request and push to `main` runs lint, the Jest tests, a package check and the [smoke test](#smoke-test) on Windows. It also builds the native Windows modules and checks they load and answer, and that both are in the packaged app. The package check builds the unpacked app and confirms every file in `build.files` made it in; a test also fails if code loads a file that isn't listed there. The smoke test then runs that packed `MSP++.exe`; its screenshots and log are uploaded as the `smoke-test-output` artifact of the run, pass or fail.
 - **Build** (`.github/workflows/build.yml`) – Pushing a `v*` tag lints, tests and builds both platforms and attaches them to a GitHub release. The release also gets `latest.yml` and the installer's `.blockmap`: installed copies read `latest.yml` to find updates, so a release without it won't reach them. An existing release description is kept, with build info added on top. The tag must match `package.json` (`v0.8.11`, or `v0.8.11-beta` for a beta). Beta tags stay pre-releases. It also builds the Microsoft Store package (the `windows-store` artifact) and, with the Partner Center secrets set, sends it to the Store: full releases to everyone, betas to the Beta package flight ([Microsoft Store build](microsoft-store.md#automatic-store-updates)).
 - **Promote beta** (`.github/workflows/promote.yml`) – Run by hand with a beta tag. Makes the full release from the beta's files (no rebuild) and sends its Store package to everyone. See [Promoting a beta](microsoft-store.md#promoting-a-beta-to-everyone).
 - **Check Store credentials** (`.github/workflows/store-check.yml`) – Run by hand. Checks the Partner Center secrets sign in and lists package flights. Changes nothing.

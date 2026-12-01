@@ -278,7 +278,8 @@
       renderMatches();
       return;
     }
-    const res = await call("matching", { url: url });
+    // With the tab, logins for a sign-in frame inside the page are listed too.
+    const res = await call("matching", { url: url, webContentsId: webContentsIdOf(t) });
     pageUrl = url;
     pageMatches = res.ok ? res.matches || [] : [];
     renderMatches();
@@ -303,6 +304,7 @@
         h("div", { className: "pv-row-main" }, [
           h("div", { className: "pv-row-name" }, [m.name]),
           m.username ? h("div", { className: "pv-muted pv-row-sub" }, [m.username]) : null,
+          m.frame ? h("div", { className: "pv-muted pv-row-sub", title: "The sign-in box is in a frame from " + m.frame + " inside this page" }, ["in a frame · " + m.frame]) : null,
         ]),
         button("Fill", function () { fill(m.id); }, "pv-primary-small",
           "Fill this login into the page" + (i === 0 ? " (Ctrl+Shift+F)" : "")),
@@ -325,16 +327,35 @@
     loadMatches();
   }
 
+  // A sign-in frame often loads after the page itself, so look again when a
+  // frame in the active tab finishes loading (a moment later, once frames settle).
+  let watchedView = null;
+  let frameTimer = null;
+  function onFrameLoaded(e) {
+    if (e && e.isMainFrame) return;
+    clearTimeout(frameTimer);
+    frameTimer = setTimeout(loadMatches, 400);
+  }
+  function watchFrames() {
+    const t = activeTab();
+    const view = t && t.webview && typeof t.webview.addEventListener === "function" ? t.webview : null;
+    if (view === watchedView) return;
+    if (watchedView) watchedView.removeEventListener("did-frame-finish-load", onFrameLoaded);
+    watchedView = view;
+    if (view) view.addEventListener("did-frame-finish-load", onFrameLoaded);
+  }
+
   if (api.events && typeof api.events.on === "function") {
-    api.events.on("tab:activated", function () { sendActiveTab(); loadMatches(); });
+    api.events.on("tab:activated", function () { sendActiveTab(); watchFrames(); loadMatches(); });
     api.events.on("tab:updated", function (t) {
       if (!t || !t.active) return;
       sendActiveTab();
       if (t.url !== pageUrl) loadMatches();
     });
-    api.events.on("tab:closed", function () { setTimeout(function () { sendActiveTab(); loadMatches(); }, 0); });
+    api.events.on("tab:closed", function () { setTimeout(function () { sendActiveTab(); watchFrames(); loadMatches(); }, 0); });
   }
   sendActiveTab();
+  watchFrames();
 
   // Runs an action that returns a status; shows its error, if any.
   async function act(action, data, onDone) {

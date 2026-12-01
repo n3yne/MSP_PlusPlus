@@ -23,6 +23,7 @@ Auto-fill only happens when you ask for it, never just because a page loaded.
 - **From the Vault tab** – With a sign-in page open in the current tab, the top of the Vault tab shows **This page** with the logins saved for that site. Press **Fill** next to one. If there's none, **+ Add** starts a new entry for the site.
 - **From the keyboard** – `Ctrl+Shift+F` fills the current tab with the login for its site. If the site has more than one, it uses the one you filled last; press `Ctrl+Shift+F` again within 10 seconds for the next one. When it can't fill (the vault is locked, or there's no login for the site), a Windows notification says why.
 - **Two-step sign-ins** – On pages that ask for your email first and the password on the next page (like Microsoft's), press **Fill** or `Ctrl+Shift+F` once on each page.
+- **Sign-in boxes in a frame** – Some pages put the sign-in form in a frame, often an embedded sign-in box from another site. A login fills a frame when the **frame's own site** matches the entry's website, even if the page around it is a different site. The **This page** list shows those logins with *in a frame · site*. If both the page and a frame match, it fills whichever has the sign-in boxes.
 - It fills the boxes but doesn't press **Sign in**; you do that (after a fill, `Enter` usually works).
 
 **Which sites a login fills:**
@@ -34,7 +35,7 @@ Auto-fill only happens when you ask for it, never just because a page loaded.
 
 Tick **Also auto-fill on its subdomains** in the entry only when you trust every site under that name. It's ignored for names anyone can have a subdomain of, such as `co.uk`, `github.io`, `azurewebsites.net` or `freshservice.com`: those entries only fill their exact site. It's off by default, so a login for one client's `x.freshservice.com` is never offered on another client's tenant.
 
-**Safety checks:** it only fills `https://` pages, only when the page in the tab right now matches the entry's website (it checks again at the moment it fills, in case the page changed), and only in the page itself, not in frames inside it. The password goes from the vault straight into the page and never passes through the side panel. Once filled, the page can read what's in the box, just as it can when you type it, so only fill sites you trust.
+**Safety checks:** it only fills `https://` pages, only when the page in the tab right now, or a frame in it, matches the entry's website (it checks again at the moment it fills, in case the page changed). In a frame, the login only goes into that frame, never into the page around it or into other frames, and the frame must be `https://` too. When more than one place matches, it first asks each one which boxes it has, without sending the login, and fills only the best one. The password goes from the vault straight into the page and never passes through the side panel. Once filled, the page can read what's in the box, just as it can when you type it, so only fill sites you trust.
 
 ### When it asks for the password again
 
@@ -101,8 +102,10 @@ Argon2id comes from [hash-wasm](https://github.com/Daninet/hash-wasm) (MIT, incl
 - **Malware on the PC** can read the vault while it's unlocked. No password manager can stop that; short re-prompt times and locking on sleep keep the window small.
 - **Other plugins** run with full access inside MSP++, so a harmful plugin could reach the vault. Only install plugins from the MSP++ plugin directory.
 - Decrypted text can stay in memory for a while after locking, until it's overwritten. JavaScript can't wipe it on demand.
-- Auto-fill doesn't reach sign-in boxes inside frames, and some unusual sign-in pages may not be recognised. Copy the username and password with 👤 and 🔑 instead.
-- Auto-fill needs Password Vault 0.8.8.1 or later, which needs MSP++ 0.8.7 or later.
+- Some unusual sign-in pages may not be recognised. Copy the username and password with 👤 and 🔑 instead.
+- Auto-fill needs Password Vault 0.8.8.1 or later, which needs MSP++ 0.8.7 or later. Filling inside frames needs Password Vault 0.8.12.0 or later.
+- A sign-in frame that loads well after the page may take a moment to appear in **This page**; `Ctrl+Shift+F` always looks at the frames there are when you press it.
+- On a page that embeds another site's sign-in frame, the page can't read the frame's boxes, but it can cover or disguise the frame. Only fill when you can see what you're signing in to.
 - There's no import from other password managers yet.
 - There's no plain-text export.
 

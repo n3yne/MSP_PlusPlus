@@ -22,6 +22,8 @@
       '  <label class="settings-field-label" for="fsapi-plugin-domain">Freshservice Domain</label>' +
       '  <input type="text" id="fsapi-plugin-domain" class="settings-text-input"' +
       '    placeholder="yourcompany.freshservice.com" maxlength="300" spellcheck="false" autocomplete="off" />' +
+      '  <p id="fsapi-plugin-domain-error" class="settings-description" role="alert"' +
+      '    style="display:none; color: var(--warning, #e94560); margin: 4px 0 0;"></p>' +
       "</div>" +
 
       '<div class="settings-field settings-field-column">' +
@@ -41,7 +43,8 @@
       '<p class="settings-description settings-description-field">' +
       "Find your key in Freshservice under your profile → Profile Settings → API Key. " +
       "Summarize and Suggest read tickets through the API when this is set up, and read the page as before " +
-      "when it isn't, or for changes, problems and releases. The key is stored encrypted and only sent to the domain above." +
+      "when it isn't, or for changes, problems and releases. The domain must be your *.freshservice.com host " +
+      "(not an alias such as service.yourcompany.com). The key is stored encrypted and only sent to the domain above." +
       "</p>";
 
     panel.appendChild(section);
@@ -248,6 +251,7 @@
     const elStatus  = panel.querySelector("#fsapi-plugin-status");
     const elAlias   = panel.querySelector("#fsapi-plugin-alias");
     const elAliasTo = panel.querySelector("#fsapi-plugin-alias-target");
+    const elDomainError = panel.querySelector("#fsapi-plugin-domain-error");
 
     // Mirrors the Freshservice host pattern in main.js.
     const FRESHWORKS_HOST = /(?:^|\.)(?:freshservice|freshworks|myfreshworks)\.com$/i;
@@ -264,6 +268,28 @@
       return /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host) ? host : null;
     }
 
+    // Mirrors API_HOSTNAME_PATTERN and apiDomainError in main.js: "" when host
+    // can be the API domain, else why not (pointing an alias at its target).
+    const API_HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+freshservice\.com$/i;
+    function apiDomainError(host, s) {
+      if (!host || API_HOST.test(host)) return "";
+      const alias = normalizeDomain(s.fsAliasHost);
+      const target = normalizeDomain(s.fsAliasTarget);
+      if (alias && target && alias === host && FRESHWORKS_HOST.test(target)) {
+        return "Use your *.freshservice.com host here. " + host + " is your alias host: enter " + target + " instead.";
+      }
+      return "Use your *.freshservice.com host here, such as yourcompany.freshservice.com, not " + host + ".";
+    }
+
+    // The saved domain, if it isn't allowed any more (saved by an older version
+    // or imported), gets a standing error under the box. The API isn't used with it.
+    function showSavedDomainError(s) {
+      const saved = normalizeDomain(s.fsApiDomain || "");
+      const error = saved ? apiDomainError(saved, s) : "";
+      elDomainError.textContent = error ? error + " The API isn't used until this is changed." : "";
+      elDomainError.style.display = error ? "" : "none";
+    }
+
     function applyForm(s) {
       elEnabled.checked = s.fsApiEnabled !== false;
       if (document.activeElement !== elDomain) elDomain.value = s.fsApiDomain || "";
@@ -278,6 +304,7 @@
         ? "Enter the API key again for this domain"
         : (s.fsApiKeySet ? "••••••••  (saved)" : "Paste your API key here");
       elRemove.style.display = s.fsApiKeySet ? "" : "none";
+      showSavedDomainError(s);
       if (keyForOtherDomain) {
         elStatus.textContent = "The saved API key was entered for " + s.fsApiKeyHost +
           ". Enter it again to use it with " + s.fsApiDomain + ".";
@@ -306,16 +333,24 @@
     elDomain.addEventListener("change", function () {
       const raw = elDomain.value.trim();
       const domain = raw ? normalizeDomain(raw) : "";
-      if (domain === null) {
-        elDomain.setCustomValidity("Enter your Freshservice host name, e.g. yourcompany.freshservice.com");
+      const error = domain === null
+        ? "Enter your Freshservice host name, e.g. yourcompany.freshservice.com"
+        : apiDomainError(domain, settingsAPI.getSettings());
+      if (error) {
+        elDomain.setCustomValidity(error);
         elDomain.reportValidity();
+        elDomainError.textContent = error;
+        elDomainError.style.display = "";
         return;
       }
       elDomain.setCustomValidity("");
       elDomain.value = domain;
       settingsAPI.saveSettings({ fsApiDomain: domain });
     });
-    elDomain.addEventListener("input", function () { elDomain.setCustomValidity(""); });
+    elDomain.addEventListener("input", function () {
+      elDomain.setCustomValidity("");
+      showSavedDomainError(settingsAPI.getSettings());
+    });
 
     // Saves an alias field after checking it; check(host) returns an error or "".
     function bindHostField(el, key, check) {

@@ -49,11 +49,11 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [x] **show custom ticket statuses everywhere.** Done in Freshservice 0.8.8.7: one shared status list (`ticket-statuses`), unnamed statuses show as "Status 7" instead of blank, and a **Ticket Statuses** box in Settings → Freshservice names them ([Ticket statuses](docs/plugins/freshservice.md#ticket-statuses)).
 - [x] **choose which statuses pause the SLA countdown.** Done in Freshservice 0.8.8.8: a **Stops SLA** box for each status in Settings → Freshservice → Ticket Statuses; until one is changed, SLA Countdown still guesses by name ([Which statuses stop the SLA clock](docs/plugins/freshservice.md#which-statuses-stop-the-sla-clock)).
 - [x] **include saved notes in Export Settings (optional).** Done in app 0.8.13 with Note Backup 0.8.12.0: an **Include saved notes** box next to Export Settings, merged in on import without replacing anything ([Move settings to another PC](docs/settings.md#move-settings-to-another-pc)).
-- [ ] **Password Vault auto-fill inside frames.** Some sign-in pages put the boxes in a frame, where auto-fill can't reach them today.
+- [x] **Password Vault auto-fill inside frames.** Done in Password Vault 0.8.12.0: a frame whose own site matches the entry is filled, never the page around it ([Auto-fill](docs/plugins/password-vault.md#auto-fill)).
 - [ ] **Password Vault import from CSV** (Bitwarden, KeePass, Chrome and Edge exports). Moving passwords in one at a time is the biggest hurdle to using the vault.
 - [ ] **Bookmarks Bar folders and import from Chrome or Edge.** Techs keep dozens of customer portal links, and a flat bar of up to 500 gets crowded.
 - [x] **a log file and a "Copy diagnostics" button.** Done in app 0.8.13: a rolling, redacted log in `DATA\logs\` and **Copy Diagnostics** / **Open Log Folder** in Settings → General → Troubleshooting and the Help menu ([Troubleshooting](docs/troubleshooting.md#reporting-a-problem)).
-- [ ] **an end-to-end smoke test** that launches the built app (Playwright's Electron support) on the Windows CI runner. Unit tests can't catch a window that fails to open or a plugin that fails to load.
+- [x] **an end-to-end smoke test** on the Windows CI runner. Done: `scripts/smoke-test.js` starts the packed app with every plugin in `plugins/`, opens Settings, checks each plugin loaded and fails on any error in the log file ([Smoke test](docs/building.md#smoke-test)). It found and fixed a "MaxListenersExceededWarning" in Settings (a dozen plugins each adding a settings-changed listener). It drives the app through Chromium's debugging port instead of Playwright, so no new packages.
 
 ## Feature ideas
 

@@ -8,6 +8,12 @@
 // the side panel. The script runs in an isolated world, so the page's own
 // scripts can't change how it finds the fields, and it checks the page's
 // origin again just before it fills, in case the tab moved on meanwhile.
+//
+// Sign-in boxes inside a frame (an embedded sign-in widget, or a portal that
+// puts its login form in an iframe) are filled too, but only when the frame's
+// own address matches the entry: a matching frame on another site's page
+// gets the login, the page around it never does. The tab itself must still
+// be HTTPS, and so must the frame.
 
 const MATCH_MODES = ["host", "domain"]; // host: this site only; domain: this site and its subdomains
 
@@ -79,9 +85,12 @@ function originOf(pageUrl) {
 }
 
 // The script that fills the page. Runs in the page's main frame (isolated
-// world). Returns { filled: "both" | "username" | "password" | "none", reason? }.
+// world) or in a matching frame. Returns
+// { filled: "both" | "username" | "password" | "none", reason? }.
+// With probe set it only says what it would fill and changes nothing; main.js
+// probes with placeholder values, so no login goes to a frame it doesn't pick.
 /* eslint-disable no-undef */
-function pageFill(expectedOrigin, username, password) {
+function pageFill(expectedOrigin, username, password, probe) {
   if (location.origin !== expectedOrigin) return { filled: "none", reason: "moved" };
   const TEXTISH = ["text", "email", "tel", "url", ""];
   const USERISH = /user|email|e-mail|login|logon|account|identifier|upn|signin/i;
@@ -145,6 +154,9 @@ function pageFill(expectedOrigin, username, password) {
 
   const didUser = !!(userField && username);
   const didPassword = !!(pwField && password);
+  if (probe) {
+    return { filled: didUser && didPassword ? "both" : didUser ? "username" : didPassword ? "password" : "none" };
+  }
   if (didUser) setValue(userField, username);
   if (didPassword) setValue(pwField, password);
   if (didPassword) pwField.focus();
@@ -156,11 +168,51 @@ function pageFill(expectedOrigin, username, password) {
 /* eslint-enable no-undef */
 
 // The JavaScript string sent to the page. Values go in as JSON literals.
-function buildFillScript(expectedOrigin, username, password) {
+function buildFillScript(expectedOrigin, username, password, probe) {
   return "(" + pageFill.toString() + ")(" +
     JSON.stringify(String(expectedOrigin)) + "," +
     JSON.stringify(String(username || "")) + "," +
-    JSON.stringify(String(password || "")) + ")";
+    JSON.stringify(String(password || "")) + "," +
+    (probe ? "true" : "false") + ")";
+}
+
+// The places in a tab that could be filled: its main frame and every frame
+// inside it (nested ones too), each as { frame, url, origin, main }. Only
+// HTTPS frames that are still attached and whose real origin is the one their
+// address says (a sandboxed frame has an opaque "null" origin and is left out).
+// The main frame comes first. A tab without frame details (older Electron)
+// gives just its main frame.
+function fillTargets(wc) {
+  const out = [];
+  const top = wc.mainFrame || null;
+  const frames = top && Array.isArray(top.framesInSubtree) ? top.framesInSubtree : [];
+  if (!frames.length) {
+    const url = wc.getURL();
+    const origin = originOf(url);
+    if (origin && origin.startsWith("https:")) out.push({ frame: null, url, origin, main: true });
+    return out;
+  }
+  frames.forEach((f) => {
+    try {
+      if (!f || f.detached || (typeof f.isDestroyed === "function" && f.isDestroyed())) return;
+      const main = f === top;
+      const url = main ? wc.getURL() : f.url;
+      const origin = originOf(url);
+      if (!origin || !origin.startsWith("https:")) return;
+      if (typeof f.origin === "string" && f.origin && f.origin !== origin) return;
+      out.push({ frame: f, url, origin, main });
+    } catch {
+      // The frame went away while we looked.
+    }
+  });
+  out.sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0));
+  return out;
+}
+
+// How good a fill is, for choosing between frames.
+const FILL_RANK = { both: 3, password: 2, username: 1, none: 0 };
+function fillRank(res) {
+  return res && FILL_RANK[res.filled] ? FILL_RANK[res.filled] : 0;
 }
 
 // Picks which matching entry the shortcut fills. Pressing it again on the same
@@ -184,5 +236,7 @@ module.exports = {
   originOf,
   pageFill,
   buildFillScript,
+  fillTargets,
+  fillRank,
   orderMatches,
 };

@@ -32,7 +32,7 @@ Settings only, in `settings.json`. Results are kept in memory for two minutes.
 
 - Freshservice only. The key's agent needs permission to view tickets and requesters.
 - **Subject search is limited.** Freshservice's API can't search subjects, so MSP++ fetches up to the 300 most recently updated tickets in the window above and matches subjects itself. An older ticket, or one outside the 300, won't be found by subject. Ticket numbers and requesters are looked up directly, however old the ticket.
-- Custom statuses may show blank in results.
+- Custom statuses Freshservice's API doesn't name show as **Status 7**; name them in [Freshservice → Ticket statuses](freshservice.md#ticket-statuses).
 
 ## See also
 

@@ -46,7 +46,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 
 ## Fixes and gaps
 
-- [ ] **show custom ticket statuses everywhere.** Ticket Search, hover previews and AI ticket text show custom statuses as blank; Quick Actions already loads the status list, so the Freshservice plugin could share it.
+- [x] **show custom ticket statuses everywhere.** Done in Freshservice 0.8.8.7: one shared status list (`ticket-statuses`), unnamed statuses show as "Status 7" instead of blank, and a **Ticket Statuses** box in Settings → Freshservice names them ([Ticket statuses](docs/plugins/freshservice.md#ticket-statuses)).
 - [ ] **choose which statuses pause the SLA countdown.** SLA Countdown guesses "on hold" from the status name, which is wrong when a policy keeps counting in Pending.
 - [ ] **include saved notes in Export Settings (optional).** Note Backup's notes don't move with settings today, so a new PC starts with none unless the folder is copied by hand.
 - [ ] **Password Vault auto-fill inside frames.** Some sign-in pages put the boxes in a frame, where auto-fill can't reach them today.

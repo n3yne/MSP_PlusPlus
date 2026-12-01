@@ -12,7 +12,7 @@ A live countdown to each ticket's **first response** and **resolution** due time
 - **⏱ SLA tab** – Shows the ticket in the active tab, then **your open tickets** (assigned to the API key's agent), soonest deadline first. Click one to switch to its tab or open it.
 - **Colours** – Grey while there's time, amber under an hour, red under 15 minutes, dark red once past due. Both thresholds are settings.
 - **Alerts** – A notification under the bell when a ticket turns red or goes past due. At start-up, or when more than three go red at once, you get one summary instead.
-- **On hold** – Tickets in Pending, or a custom status named On Hold, Awaiting… or Waiting…, show **Hold** instead of a countdown, because those normally stop the SLA clock. Resolved and closed tickets show nothing.
+- **On hold** – Tickets in Pending, or a custom status named On Hold, Awaiting… or Waiting…, show **Hold** instead of a countdown, because those normally stop the SLA clock. Names typed in [Freshservice → Ticket statuses](freshservice.md#ticket-statuses) count too. Resolved and closed tickets show nothing.
 
 Due times are read again every 5 minutes (a setting) and when you switch to a ticket's tab. The countdown itself ticks every 30 seconds.
 

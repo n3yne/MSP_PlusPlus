@@ -484,6 +484,7 @@ describe("freshservice account hosts, site hosts and field names", () => {
   test("formatTicketText names a custom status when given the instance's labels", () => {
     const labels = fsApi.choicesToLabels({ status: [{ value: 7, label: "Waiting on Vendor" }] });
     expect(formatTicketText({ id: 1, subject: "Printer", status: 7 }, [], labels)).toMatch(/Status: Waiting on Vendor/);
-    expect(formatTicketText({ id: 1, subject: "Printer", status: 7 }, [])).not.toMatch(/Status:/);
+    expect(formatTicketText({ id: 1, subject: "Printer", status: 7 }, [])).toMatch(/Status: Status 7/);
+    expect(formatTicketText({ id: 1, subject: "Printer" }, [])).not.toMatch(/Status:/);
   });
 });

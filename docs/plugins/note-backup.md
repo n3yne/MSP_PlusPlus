@@ -46,6 +46,17 @@ If a note can't be saved (over 10 MB, or the folder can't be written), you're to
 
 Notes, templates and signatures are cleaned down to plain formatting before they're shown, so scripts, frames and similar content are dropped.
 
+### Moving notes to another PC
+
+*Note Backup 0.8.12.0 and app 0.8.13 or later.* Tick **Include saved notes** under **Settings → General → Move Settings to Another PC** before **Export Settings…**, and the file carries every draft and snapshot. Importing it on the other PC (with **Also import saved notes** ticked in the prompt) adds them there:
+
+- Nothing on the receiving PC is replaced or deleted. If a ticket already has a different draft there, the imported draft is added to its history as a snapshot.
+- Importing the same file again adds nothing new.
+- Imported notes count as new for **Backup Retention**, so a shorter retention on the new PC doesn't clean them up straight away.
+- Turn Note Backup on before importing: with it off, the notes in the file are skipped and the message after the import says so.
+
+The file holds the notes as plain text, so treat it like the notes themselves.
+
 ### Notes from ConnectWise Manage++
 
 If the older ConnectWise Manage++ app was used on the same computer, its notes are copied in at start-up, filed as `CW-<number>`, and a notification says how many came across.
@@ -87,7 +98,7 @@ Details in [Files and folders → Note Backup](../data-files.md#note-backup-data
 - Pushing writes plain text, so the signature's formatting (bold, links, images) is flattened in the site's editor. That happened before header and footer stripping too.
 - If you change the header or footer in the site's editor so a pattern no longer matches it, that text shows up in the Notes tab again.
 - Notes saved before stripping was turned on aren't changed.
-- Notes are stored on this PC only. [Export Settings](../settings.md#move-settings-to-another-pc) doesn't include them; copy the `note-backups` folder to move them.
+- Notes are stored on this PC only. To move them, tick **Include saved notes** when you [export settings](../settings.md#move-settings-to-another-pc) (see [Moving notes to another PC](#moving-notes-to-another-pc)), or copy the `note-backups` folder.
 
 ## See also
 

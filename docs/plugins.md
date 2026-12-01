@@ -278,6 +278,24 @@ See `plugins/ai-features/copilot-web.js` for an example.
 
 *App 0.8.9 and later.* `writePrivate(text)` copies text that Windows keeps out of clipboard history (Win+V) and cloud clipboard sync, as password managers do, and asks clipboard monitors to ignore it. Elsewhere (not Windows, or Windows refused) it copies normally. Returns `true` when the copy was private. `isSupported()` says whether private copies work here. Use it for passwords and other secrets; clearing the clipboard afterwards is still up to you. Check that `api.clipboard` exists before using it, for older apps. Password Vault uses it.
 
+#### `api.registerTransferData(opts)`
+
+*App 0.8.13 and later.* Offers your plugin's own data as an optional part of **Settings → General → Export Settings**: a checkbox named after `label` appears there, and the data is only in the file when it's ticked. Note Backup uses it for its saved notes (`plugins/note-backup/transfer.js`).
+
+```js
+if (typeof api.registerTransferData === "function") {
+  api.registerTransferData({
+    label: "Saved notes",                       // "Include saved notes", "Also import saved notes"
+    exportData: async () => ({ version: 1, items: await readAll() }),
+    importData: async (data) => { /* check it, add it */ return "Saved notes: added 3 drafts."; },
+  });
+}
+```
+
+- `exportData()` returns anything JSON can hold. If it throws, the rest of the file is still written and the person is told your data was left out.
+- `importData(data)` gets that value back on the other PC, after the settings are imported, if the person leaves **Also import …** ticked. Check everything in it: the file may have been edited or come from someone else. Add to what's there rather than replacing it, and return a short sentence saying what you did; it's shown after the import. Throw an `Error` with a short reason to report a failure.
+- One registration per plugin; a later call replaces it. Only plugins that are on register, so a file's data for a plugin that is off here is skipped and the person is told to turn it on and import again.
+
 #### `api.registerSettingsTransformer(fn)`
 
 Registers `fn(settings)`, which runs on the full settings object every time settings are saved, after validation and before writing. Change the object in place or return a new one. Use it to encrypt a newly entered key and delete the plain value, or to tidy a value (see `plugins/freshservice/main.js`). A transformer that throws is logged and skipped.
@@ -750,6 +768,7 @@ api.decryptCredential(encrypted: string): string | null
 api.windowsHello?: { isSupported(): Promise<boolean>, sign(challenge: Buffer, opts?: { create?: boolean }): Promise<Buffer>, remove(): Promise<void> }   // app 0.8.5+, Windows
 api.windowsSso?: { isAvailable(): Promise<boolean>, setForPartition(partition: string, on: boolean): boolean }   // app 0.8.6+, Windows
 api.clipboard?: { writePrivate(text: string): boolean, isSupported(): boolean }   // app 0.8.9+
+api.registerTransferData(opts: { label: string, exportData: () => any, importData: (data: any) => string | Promise<string> }): void   // app 0.8.13+
 api.registerSettingsTransformer(fn: (settings: AppSettings) => AppSettings | void): void
 ```
 

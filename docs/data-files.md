@@ -52,6 +52,15 @@ At startup, Note Backup copies notes from ConnectWise Manage++ if it was used on
 
 (and the same names under `~/Library/Application Support/` on macOS). These folders are never changed.
 
+## Chrome and Edge bookmarks (read only)
+
+[Bookmarks Bar](plugins/bookmarks-bar.md#import-from-chrome-or-edge) reads these when the Settings window opens (to list the profiles in Settings → Bookmarks Bar) and when you click **Import**:
+
+- `%LOCALAPPDATA%\Google\Chrome\User Data\Local State` and `<profile>\Bookmarks`
+- `%LOCALAPPDATA%\Microsoft\Edge\User Data\Local State` and `<profile>\Bookmarks`
+
+(`~/Library/Application Support/Google/Chrome/` and `~/Library/Application Support/Microsoft Edge/` on macOS). `Local State` is read only for the profile names. These files are never changed, and nothing else in those folders (passwords, history, cookies) is opened. A bookmarks file you pick with **Import from a file…** is read once and not kept.
+
 ## Plugin data: `DATA\plugins\<plugin-id>\`
 
 Plugins get their own folder through `api.getDataPath()`. It is created the first time a plugin asks for it.

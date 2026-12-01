@@ -1,12 +1,12 @@
 {
   "id": "bookmarks-bar",
   "name": "Bookmarks Bar",
-  "version": "0.8.8",
+  "version": "0.8.12.0",
   "distribution": "directory",
-  "description": "A bar of bookmarked sites under the address bar. Drag to reorder, middle-click for a new tab, right-click for more.",
+  "description": "A bar of bookmarked sites and folders under the address bar, with import from Chrome or Edge. Drag to reorder, middle-click for a new tab, right-click for more.",
   "category": "Tabs & Toolbars",
   "main": "main.js",
   "renderer": "renderer.js",
   "settings": "settings.js",
-  "minAppVersion": "0.7.3"
+  "minAppVersion": "0.8.7"
 }

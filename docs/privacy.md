@@ -2,7 +2,7 @@
 
 [Docs home](README.md) › Privacy policy
 
-*Last updated: November 30, 2026. Applies to MSP++ 0.8.9 and later, including the Microsoft Store version.*
+*Last updated: December 1, 2026. Applies to MSP++ 0.8.9 and later, including the Microsoft Store version.*
 
 MSP++ is a free, open-source desktop app published by Esscey (GitHub: [n3yne](https://github.com/n3yne)). This page explains what information MSP++ handles and where it goes.
 
@@ -20,6 +20,10 @@ MSP++ keeps its data in your user profile on your PC (see [Files and folders](da
 - **Password Vault** entries, if you use that plugin. The vault is encrypted with your master password and, on Windows, can be unlocked with Windows Hello. Your Windows Hello biometrics never reach MSP++.
 
 You can delete this data at any time by deleting the data folder or uninstalling MSP++. Uninstalling the Microsoft Store version also deletes the files it created.
+
+## Information read from other apps on your PC
+
+If you use **Import** in the [Bookmarks Bar](plugins/bookmarks-bar.md#import-from-chrome-or-edge) plugin, MSP++ reads the bookmarks list and profile names that Google Chrome and Microsoft Edge keep on your PC (their `Bookmarks` and `Local State` files), so it can list your profiles and copy the bookmarks you choose. It does this only when the Settings window opens and when you click **Import**. It never changes those files and never opens anything else in those folders, such as saved passwords, history or cookies. The bookmarks you import are stored in your MSP++ settings like any other bookmark and aren't sent anywhere. A bookmarks file you pick with **Import from a file…** is read once and not kept.
 
 ## Information sent to other services
 

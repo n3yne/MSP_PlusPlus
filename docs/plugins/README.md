@@ -53,7 +53,7 @@ A site plugin teaches MSP++ about a ticketing site: how to find the ticket numbe
 
 | Plugin | Stage | What it does | Needs |
 |---|---|---|---|
-| [Bookmarks Bar](bookmarks-bar.md) | Stable | A row of bookmarks under the address bar | – |
+| [Bookmarks Bar](bookmarks-bar.md) | Stable | A row of bookmarks and folders under the address bar, with import from Chrome or Edge | – |
 | [Metrics Bar](metrics-bar.md) | Stable | Live numbers from dashboards (or Freshservice counts) above the tab bar | – |
 | [Tree Style Tabs](tree-tabs.md) | Beta | 🌲 Tree tab: your tabs as a tree with groups | – |
 

@@ -39,7 +39,7 @@ Everything done through the API is done as the agent the key belongs to. That ag
 
 **Fallback:** if the API is turned off, not set up, rate-limited or returns an error, or the record is a change, problem or release, features that can read the page do so instead.
 
-**Older settings:** a domain saved by Freshservice 0.8.8.7 or older that isn't a `*.freshservice.com` host shows an error under the box, and the API isn't used (features read the page instead) until you change it.
+**Older settings:** a domain saved by Freshservice 0.8.8.8 or older that isn't a `*.freshservice.com` host shows an error under the box, and the API isn't used (features read the page instead) until you change it.
 
 **Key safety:** the key is encrypted with the operating system's credential storage, never sent to the main window, and only sent to the configured domain over https. It's tied to the domain it was entered for: change the domain and you'll need to enter the key again. **Remove key** deletes it.
 

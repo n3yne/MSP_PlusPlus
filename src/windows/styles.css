@@ -2319,6 +2319,19 @@ body[data-theme="light"] .plugin-badge-stage-rc        { color: #1f6fa8; }
   color: #e74c3c;
 }
 
+/* Settings > General > Move Settings: plugin data to include in an export */
+.settings-transfer-data {
+  margin-bottom: 10px;
+}
+
+.settings-transfer-data-item {
+  display: block;
+  font-size: 13px;
+  color: var(--text);
+  margin: 4px 0;
+  cursor: pointer;
+}
+
 /* Plugin name in the Plugins list: opens that plugin's tab */
 .plugin-item-link {
   background: none;

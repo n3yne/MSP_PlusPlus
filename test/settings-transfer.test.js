@@ -195,3 +195,43 @@ describe("sensitiveChanges", () => {
     expect(sensitiveChanges(null, null, watched)).toEqual([]);
   });
 });
+
+describe("plugin data in the export", () => {
+  const { describeDataImport } = require("../src/main/settings-transfer");
+
+  test("is only in the file when given, and survives a round trip", () => {
+    const plain = buildSettingsExport(RAW, [], CREDENTIALS, "0.8.13");
+    expect(plain.pluginData).toBeUndefined();
+    const withNotes = buildSettingsExport(RAW, [], CREDENTIALS, "0.8.13", undefined, {
+      "note-backup": { label: "Saved notes", data: { version: 1, drafts: { "123": { content: "hi" } } } },
+      "bad id!": { label: "x", data: 1 },
+      empty: { label: "Nothing" },
+    });
+    expect(Object.keys(withNotes.pluginData)).toEqual(["note-backup"]);
+    const parsed = parseSettingsExport(JSON.stringify(withNotes), CREDENTIALS);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.data.pluginData).toEqual({
+      "note-backup": { label: "Saved notes", data: { version: 1, drafts: { "123": { content: "hi" } } } },
+    });
+  });
+
+  test("a file without plugin data parses to an empty map, and odd entries are dropped", () => {
+    const file = buildSettingsExport(RAW, [], CREDENTIALS, "0.8.13");
+    expect(parseSettingsExport(JSON.stringify(file), CREDENTIALS).data.pluginData).toEqual({});
+    file.pluginData = JSON.parse('{"__proto__": {"label": "x", "data": 1}, "ok": {"data": [1]}, "nolabel": "str"}');
+    expect(parseSettingsExport(JSON.stringify(file), CREDENTIALS).data.pluginData).toEqual({ ok: { label: "ok", data: [1] } });
+  });
+
+  test("describes what each plugin did", () => {
+    const lines = describeDataImport([
+      { id: "note-backup", label: "Saved notes", ok: true, message: "Saved notes: added 2 drafts for 2 tickets." },
+      { id: "timers", label: "Timers", ok: false, message: "bad file" },
+      { id: "gone", label: null, ok: false, message: "" },
+    ], { gone: { label: "Reminders", data: {} } });
+    expect(lines).toEqual([
+      "Saved notes: added 2 drafts for 2 tickets.",
+      "Couldn't import timers: bad file",
+      "Didn't import reminders: turn on the plugin it belongs to (gone), restart MSP++ and import the file again.",
+    ]);
+  });
+});

@@ -87,13 +87,14 @@ async function findLegacyNoteDirs(appDataDir, targetDir) {
 }
 
 // Writes content to dir/fileName without replacing an existing file. Returns
-// false when the same content is already there.
-async function writeNewFile(dir, fileName, content) {
+// false when the same content is already there. A name that's taken gets
+// `suffix` added ("-cwpp", "-cwpp2", ...).
+async function writeNewFile(dir, fileName, content, suffix = "-cwpp") {
   await fsp.mkdir(dir, { recursive: true });
   const ext = path.extname(fileName);
   const base = fileName.slice(0, -ext.length);
   for (let i = 0; i < 100; i++) {
-    const name = i === 0 ? fileName : `${base}-cwpp${i > 1 ? i : ""}${ext}`;
+    const name = i === 0 ? fileName : `${base}${suffix}${i > 1 ? i : ""}${ext}`;
     const target = path.join(dir, name);
     try {
       await fsp.writeFile(target, content, { encoding: "utf-8", flag: "wx" });
@@ -206,4 +207,6 @@ async function importLegacyNotes(appDataDir, store) {
   return results;
 }
 
-module.exports = { importLegacyNotes, findLegacyNoteDirs, mapConnectWiseKey, LEGACY_SOURCES, LEDGER_FILE };
+module.exports = {
+  importLegacyNotes, findLegacyNoteDirs, mapConnectWiseKey, writeNewFile, timestampFileName, LEGACY_SOURCES, LEDGER_FILE,
+};

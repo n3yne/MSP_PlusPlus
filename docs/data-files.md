@@ -120,7 +120,7 @@ Electron (Chromium) keeps the browsing data for the tabs here. This is where you
 
 - **Downloads** and **Save Image As** go wherever you pick in the Save dialog. The download list in the app is kept in memory only and is cleared on restart.
 - **Import Plugin** reads the folder you pick.
-- **Export Settings** (Settings → General) writes a `.json` file where you pick, with the contents of `settings.json` and `plugins-config.json` minus API keys and anything tied to them. **Import Settings** reads the file you pick and replaces the settings it contains in `settings.json` (keeping the API keys saved on this PC, and any setting the file doesn't have, such as those of a plugin the exporting PC didn't have) and the plugin on/off choices in `plugins-config.json`.
+- **Export Settings** (Settings → General) writes a `.json` file where you pick, with the contents of `settings.json` and `plugins-config.json` minus API keys and anything tied to them. **Import Settings** reads the file you pick and replaces the settings it contains in `settings.json` (keeping the API keys saved on this PC, and any setting the file doesn't have, such as those of a plugin the exporting PC didn't have) and the plugin on/off choices in `plugins-config.json`. With **Include saved notes** ticked, the file also has the contents of `note-backups\autosave.json` and every snapshot file, under `pluginData`; importing them adds new files and drafts to `note-backups\` and never replaces existing ones (see [Note Backup](plugins/note-backup.md#moving-notes-to-another-pc)).
 - **Save an encrypted copy…** ([Password Vault](plugins/password-vault.md)) writes a copy of `vault.json`, still encrypted, where you pick (`msp-pp-vault-<date>.json` in Documents by default).
 
 ## Logs: `DATA\logs\`

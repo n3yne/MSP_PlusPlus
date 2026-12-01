@@ -39,7 +39,7 @@ The Store copy runs with Windows' AppData redirection (Windows 10 1903 and later
 
 - **Files that already exist** in `%APPDATA%\MSP++\` (or the old `Freshservice++` folder) are read and changed in place. So a Store copy installed on a PC that had the installer build picks up the same settings, plugins and note backups.
 - **New files and folders** are written to a private per-app folder, `%LOCALAPPDATA%\Packages\Esscey.MSP_xj933ga3cdbrj\LocalCache\Roaming\MSP++\`, but MSP++ still sees them at the normal path. Explorer, other programs and the installer build don't see them at `%APPDATA%\MSP++\`.
-- **Uninstalling the Store app deletes the private folder.** That includes any note backups, plugin data and settings files created by the Store copy. Before uninstalling, use **Settings → General → Export Settings**, and copy anything you need from the private folder.
+- **Uninstalling the Store app deletes the private folder.** That includes any note backups, plugin data and settings files created by the Store copy. Before uninstalling, use **Settings → General → Export Settings** (tick **Include saved notes** to take your notes along), and copy anything you need from the private folder.
 - Running the Store copy and the installer build on the same PC isn't recommended: they share the files that existed before, but each keeps its own new ones.
 
 ### Windows Hello (Password Vault)

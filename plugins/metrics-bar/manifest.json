@@ -8,5 +8,5 @@
   "main": "main.js",
   "renderer": "renderer.js",
   "settings": "settings.js",
-  "minAppVersion": "0.8.0"
+  "minAppVersion": "0.8.7"
 }

@@ -62,9 +62,17 @@ Freshservice's API doesn't always name custom statuses. A status nobody has name
 - Type a name in a status's box to use it everywhere. Leave the box empty to use Freshservice's own name. You can rename a standard status too.
 - **Look for other statuses** looks through tickets (up to 90, through the ticket filter) for status numbers above 5 that aren't listed yet. Statuses on tickets MSP++ has read since it started are listed even without a scan.
 
-Typed names are saved in `settings.json` (`fsStatusNames`) and move with **Export Settings**.
+### Which statuses stop the SLA clock
 
-**For other plugins:** `pluginInvoke("plugin:freshservice:ticket-statuses", { scan })` returns `{ statuses: [{ value, label, apiName, closed, source }], fromAccount, error?, warnings }`, where `source` is `account`, `standard`, `typed` or `unnamed`.
+Each status also has a **Stops SLA** box. Tick it for the statuses your SLA policies don't count (Pending, Awaiting Vendor, and so on), so [SLA Countdown](sla-countdown.md) shows **Hold** for those tickets instead of counting down. Freshservice's API doesn't say which statuses stop the clock, so until you tick or untick a box MSP++ guesses by name: Pending, and statuses named On Hold, Awaiting… or Waiting…. Names you type count for the guess.
+
+- The first box you change saves the whole list as it is shown, so the guess for the other statuses stays as it was. From then on only ticked statuses stop the clock, including any custom status added later.
+- **Guess which stop the SLA again** (shown once you've changed a box) clears your choice and goes back to the guess by name.
+- Resolved and Closed can't be ticked: a finished ticket has no clock running.
+
+Typed names are saved in `settings.json` (`fsStatusNames`), and the ticked statuses as status numbers (`fsSlaPausedStatuses`, not set while MSP++ is guessing). Both move with **Export Settings**.
+
+**For other plugins:** `pluginInvoke("plugin:freshservice:ticket-statuses", { scan })` returns `{ statuses: [{ value, label, apiName, closed, source, slaPaused, slaPausedGuess }], fromAccount, slaPausedChosen, error?, warnings }`, where `source` is `account`, `standard`, `typed` or `unnamed`, `slaPaused` says whether the status stops the SLA clock (the ticked list when `slaPausedChosen`, else the guess) and `slaPausedGuess` is the guess by name.
 
 ## Settings
 
@@ -75,6 +83,7 @@ Typed names are saved in `settings.json` (`fsStatusNames`) and move with **Expor
 | API Key | Your Freshservice API key (stored encrypted). | empty |
 | Alias host / Freshservice host | See [Alias host](#alias-host). | empty |
 | Ticket Statuses | Names for statuses, typed over Freshservice's. See [Ticket statuses](#ticket-statuses). | none typed |
+| Stops SLA | Which statuses stop the SLA clock for SLA Countdown. See [Which statuses stop the SLA clock](#which-statuses-stop-the-sla-clock). | guessed by name (Pending, On Hold, Awaiting…, Waiting…) |
 
 ## Data
 

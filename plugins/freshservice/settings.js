@@ -87,10 +87,16 @@
       "(custom statuses Freshservice's API didn't name), or to show a status under another name. " +
       "Leave a box empty to use Freshservice's name. Needs the API key above." +
       "</p>" +
+      '<p class="settings-description settings-description-field">' +
+      "Tick <strong>Stops SLA</strong> for the statuses your SLA policies don't count, so the SLA Countdown plugin shows " +
+      "<strong>Hold</strong> instead of counting down. Until you tick or untick one, Pending and statuses named " +
+      "On Hold, Awaiting… or Waiting… stop it." +
+      "</p>" +
       '<div id="fsapi-status-list" class="settings-field settings-field-column"></div>' +
       '<div class="settings-field">' +
       '  <div class="settings-field-row">' +
       '    <button type="button" id="fsapi-status-scan" class="btn btn-small btn-secondary">Look for other statuses</button>' +
+      '    <button type="button" id="fsapi-sla-auto" class="btn btn-small btn-secondary">Guess which stop the SLA again</button>' +
       '    <span id="fsapi-status-note" class="settings-description"></span>' +
       "  </div>" +
       "</div>";
@@ -99,6 +105,7 @@
     const elStatusList = statusSection.querySelector("#fsapi-status-list");
     const elStatusScan = statusSection.querySelector("#fsapi-status-scan");
     const elStatusNote = statusSection.querySelector("#fsapi-status-note");
+    const elSlaAuto = statusSection.querySelector("#fsapi-sla-auto");
     let statusRows = [];
 
     function typedNames() {
@@ -106,8 +113,23 @@
       return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
     }
 
+    // The ticked "Stops SLA" statuses, or null while nothing has been ticked
+    // (main.js then guesses by name, as slaPausedGuess does).
+    function chosenPaused() {
+      const raw = settingsAPI.getSettings().fsSlaPausedStatuses;
+      return Array.isArray(raw) ? raw : null;
+    }
+
+    function stopsSla(st) {
+      if (st.closed) return false;
+      const chosen = chosenPaused();
+      return chosen ? chosen.indexOf(st.value) !== -1 : !!st.slaPausedGuess;
+    }
+
     function renderStatuses(list) {
       statusRows = list;
+      // Keep the keyboard on a Stops SLA box that was just changed.
+      const focused = elStatusList.contains(document.activeElement) ? document.activeElement.dataset.slaStatus : "";
       elStatusList.textContent = "";
       const typed = typedNames();
       list.forEach(function (st) {
@@ -138,6 +160,35 @@
         if (!st.apiName) note.textContent = "not named by Freshservice";
         else if (st.closed) note.textContent = "finished";
 
+        // Stops SLA: the first change saves the whole list as shown, so the
+        // guess for every other status is kept as it was.
+        const slaLabel = document.createElement("label");
+        slaLabel.className = "settings-description fsapi-status-sla";
+        slaLabel.style.display = "flex";
+        slaLabel.style.alignItems = "center";
+        slaLabel.style.gap = "4px";
+        slaLabel.style.whiteSpace = "nowrap";
+        const sla = document.createElement("input");
+        sla.type = "checkbox";
+        sla.dataset.slaStatus = String(st.value);
+        sla.checked = stopsSla(st);
+        sla.disabled = !!st.closed;
+        sla.setAttribute("aria-label", "Status " + st.value + " stops the SLA clock");
+        slaLabel.title = st.closed ? "A finished ticket has no SLA clock running" : "Tickets in this status don't count toward the SLA";
+        slaLabel.appendChild(sla);
+        slaLabel.appendChild(document.createTextNode("Stops SLA"));
+        sla.addEventListener("change", function () {
+          const paused = statusRows.filter(function (other) {
+            return other.value === st.value ? sla.checked : stopsSla(other);
+          }).map(function (other) { return other.value; });
+          // Keep ticked statuses that aren't in this list right now.
+          (chosenPaused() || []).forEach(function (n) {
+            if (n !== st.value && paused.indexOf(n) === -1 && !statusRows.some(function (o) { return o.value === n; })) paused.push(n);
+          });
+          paused.sort(function (a, b) { return a - b; });
+          settingsAPI.saveSettings({ fsSlaPausedStatuses: paused });
+        });
+
         input.addEventListener("change", function () {
           const names = Object.assign({}, typedNames());
           const value = input.value.replace(/\s+/g, " ").trim();
@@ -147,12 +198,24 @@
           settingsAPI.saveSettings({ fsStatusNames: names });
         });
 
+        note.style.minWidth = "11em";
+
         row.appendChild(num);
         row.appendChild(input);
+        row.appendChild(slaLabel);
         row.appendChild(note);
         elStatusList.appendChild(row);
       });
+      elSlaAuto.style.display = chosenPaused() ? "" : "none";
+      if (focused) {
+        const again = elStatusList.querySelector('input[data-sla-status="' + focused + '"]');
+        if (again) again.focus();
+      }
     }
+
+    elSlaAuto.addEventListener("click", function () {
+      settingsAPI.saveSettings({ fsSlaPausedStatuses: null });
+    });
 
     async function loadStatuses(scan) {
       elStatusNote.textContent = scan ? "Looking through tickets…" : "";
@@ -257,7 +320,10 @@
     settingsAPI.onSettingsChanged(function (s) {
       const now = accountKey(s || settingsAPI.getSettings());
       if (now !== lastAccount) { lastAccount = now; loadStatuses(false); return; }
-      if (!elStatusList.contains(document.activeElement)) renderStatuses(statusRows);
+      // Re-draw unless a name is being typed (a ticked box is already right).
+      const typing = elStatusList.contains(document.activeElement) && document.activeElement.type === "text";
+      if (!typing) renderStatuses(statusRows);
+      else elSlaAuto.style.display = chosenPaused() ? "" : "none";
     });
 
     elEnabled.addEventListener("change", function () {

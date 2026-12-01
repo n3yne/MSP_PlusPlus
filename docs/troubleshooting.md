@@ -22,6 +22,7 @@ Problems with one plugin are also covered on that plugin's page, under **Limits 
 ## API features
 
 - **Freshservice API or Azure OpenAI stopped working after changing the domain or endpoint** – Saved keys only work with the address they were entered for. Paste the key again.
+- **Microsoft 365 Copilot (API) sign-in asks for admin approval, fails with error 53000, or Copilot returns 403** – Admin approval means your admin hasn't granted consent yet (send them **Copy admin consent link**); 53000 means a Conditional Access policy wants a managed device; 403 means a missing Copilot licence or missing admin consent. See [AI provider setup → Microsoft 365 Copilot](plugins/ai-providers.md#microsoft-365-copilot).
 - **A Freshservice feature says it isn't set up** – Ticket Search, Quick Actions, SLA Countdown, Ticket Notifications, Solutions Chat and Time Tracker logging need [the Freshservice API](plugins/freshservice.md#the-freshservice-api). Click **Test connection** there.
 
 ## Metrics Bar

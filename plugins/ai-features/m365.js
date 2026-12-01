@@ -3,10 +3,13 @@
 // Microsoft 365 Copilot provider: Entra ID sign-in (authorization code + PKCE,
 // public client) and the Microsoft 365 Copilot Chat API on Microsoft Graph.
 //
-// Requirements (see README → AI Assistant Setup):
+// Requirements (see docs/plugins/ai-providers.md):
 //   - Each user needs a Microsoft 365 Copilot add-on license.
-//   - An Entra app registration (public client) with the "Mobile and desktop
-//     applications" redirect URI below, and admin consent for COPILOT_SCOPES.
+//   - Admin consent for COPILOT_SCOPES in the user's tenant. By default MSP++
+//     signs in with its own multi-tenant app registration (DEFAULT_CLIENT_ID)
+//     through the "organizations" authority, so an admin only has to grant
+//     consent (adminConsentUrl). A company can use its own registration instead
+//     (public client, "Mobile and desktop applications" redirect URI below).
 //
 // The refresh token is encrypted with the OS keychain (safeStorage) and kept in
 // the plugin's data folder, never in settings.json. If encryption is
@@ -40,6 +43,12 @@ const COPILOT_SCOPES = [
   "offline_access",
 ].join(" ");
 
+// MSP++'s own multi-tenant public client registration (no secret). Used when
+// the Application (Client) ID setting is empty.
+const DEFAULT_CLIENT_ID = "bf89a00c-2805-4bf7-89ab-6d4a1e0d5866";
+// Any work or school account; the user's own tenant is picked at sign-in.
+const DEFAULT_TENANT = "organizations";
+
 const TENANT_PATTERN = /^[a-zA-Z0-9.-]{1,100}$/;
 const CLIENT_ID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
@@ -56,6 +65,23 @@ function accountFromIdToken(idToken) {
   } catch {
     return "";
   }
+}
+
+// Fills in the defaults for empty settings. Values are trimmed; validation of
+// anything the user typed happens later in validateConfig.
+function resolveConfig(tenant, clientId) {
+  const t = typeof tenant === "string" ? tenant.trim() : "";
+  const c = typeof clientId === "string" ? clientId.trim() : "";
+  return { tenant: t || DEFAULT_TENANT, clientId: c || DEFAULT_CLIENT_ID };
+}
+
+// The link a tenant admin opens to grant consent for the whole organisation.
+// With no tenant set, "organizations" consents in the admin's own tenant.
+function adminConsentUrl(tenant, clientId) {
+  const cfg = resolveConfig(tenant, clientId);
+  if (!TENANT_PATTERN.test(cfg.tenant) || !CLIENT_ID_PATTERN.test(cfg.clientId)) return null;
+  return `https://login.microsoftonline.com/${encodeURIComponent(cfg.tenant)}/adminconsent?` +
+    new URLSearchParams({ client_id: cfg.clientId }).toString();
 }
 
 // Copilot answers carry entity tags (<Person>Jane</Person>) and citation markers
@@ -107,10 +133,10 @@ function createM365Client(api) {
 
   function validateConfig(tenant, clientId) {
     if (!tenant || !TENANT_PATTERN.test(tenant)) {
-      throw new Error("Enter your Directory (tenant) ID or domain in Settings → AI Features.");
+      throw new Error("The Directory (tenant) ID in Settings → AI Features isn't valid. Enter a tenant GUID or domain, or leave it empty.");
     }
     if (!clientId || !CLIENT_ID_PATTERN.test(clientId)) {
-      throw new Error("Enter the Application (client) ID of your Entra app registration in Settings → AI Features.");
+      throw new Error("The Application (client) ID in Settings → AI Features isn't valid. Enter a GUID, or leave it empty to use MSP++'s own.");
     }
   }
 
@@ -203,7 +229,8 @@ function createM365Client(api) {
     });
   }
 
-  async function signIn(tenant, clientId) {
+  async function signIn(rawTenant, rawClientId) {
+    const { tenant, clientId } = resolveConfig(rawTenant, rawClientId);
     validateConfig(tenant, clientId);
     const verifier = base64url(crypto.randomBytes(32));
     const challenge = base64url(crypto.createHash("sha256").update(verifier).digest());
@@ -235,14 +262,16 @@ function createM365Client(api) {
 
   // Returns the signed-in account for the given configuration, or null. A sign-in
   // made with a different tenant or client ID doesn't count.
-  function status(tenant, clientId) {
+  function status(rawTenant, rawClientId) {
+    const { tenant, clientId } = resolveConfig(rawTenant, rawClientId);
     const stored = loadStored();
     if (!stored || !stored.refreshToken) return null;
     if (stored.tenant !== tenant || stored.clientId !== clientId) return null;
     return { account: stored.account || "" };
   }
 
-  async function getAccessToken(tenant, clientId, forceRefresh) {
+  async function getAccessToken(rawTenant, rawClientId, forceRefresh) {
+    const { tenant, clientId } = resolveConfig(rawTenant, rawClientId);
     validateConfig(tenant, clientId);
     const stored = loadStored();
     if (!stored || stored.tenant !== tenant || stored.clientId !== clientId || !stored.refreshToken) {
@@ -318,4 +347,7 @@ function createM365Client(api) {
   return { signIn, signOut, status, chat };
 }
 
-module.exports = { createM365Client, cleanCopilotText, TENANT_PATTERN, CLIENT_ID_PATTERN };
+module.exports = {
+  createM365Client, cleanCopilotText, resolveConfig, adminConsentUrl,
+  DEFAULT_CLIENT_ID, DEFAULT_TENANT, TENANT_PATTERN, CLIENT_ID_PATTERN,
+};

@@ -56,17 +56,23 @@
       '<div class="settings-field settings-field-column" data-ai-providers="m365copilot">' +
       '  <label class="settings-field-label" for="ai-plugin-m365-tenant">Directory (Tenant) ID</label>' +
       '  <input type="text" id="ai-plugin-m365-tenant" class="settings-text-input"' +
-      '    placeholder="contoso.onmicrosoft.com or tenant GUID" maxlength="100" spellcheck="false" autocomplete="off" />' +
+      '    placeholder="Optional: any work account if empty" maxlength="100" spellcheck="false" autocomplete="off" />' +
       "</div>" +
       '<div class="settings-field settings-field-column" data-ai-providers="m365copilot">' +
       '  <label class="settings-field-label" for="ai-plugin-m365-client">Application (Client) ID</label>' +
       '  <input type="text" id="ai-plugin-m365-client" class="settings-text-input"' +
-      '    placeholder="00000000-0000-0000-0000-000000000000" maxlength="36" spellcheck="false" autocomplete="off" />' +
+      '    placeholder="Optional: MSP++\'s own app if empty" maxlength="36" spellcheck="false" autocomplete="off" />' +
       "</div>" +
       '<div class="settings-field" data-ai-providers="m365copilot">' +
       '  <div class="settings-field-row">' +
       '    <button type="button" id="ai-plugin-m365-signin" class="btn btn-small btn-primary">Sign in</button>' +
       '    <span id="ai-plugin-m365-status" class="settings-description">Not signed in</span>' +
+      "  </div>" +
+      "</div>" +
+      '<div class="settings-field" data-ai-providers="m365copilot">' +
+      '  <div class="settings-field-row">' +
+      '    <button type="button" id="ai-plugin-m365-consent" class="btn btn-small">Copy admin consent link</button>' +
+      '    <span id="ai-plugin-m365-consent-status" class="settings-description">For your Microsoft 365 admin, once per organisation</span>' +
       "  </div>" +
       "</div>" +
 
@@ -130,8 +136,9 @@
       anthropic: "Create an API key at console.anthropic.com.",
       azure: "Use the endpoint and a key from your Azure OpenAI or Azure AI Foundry resource (Keys and Endpoint), " +
         "and the name of a chat model deployment.",
-      m365copilot: "Requires a Microsoft 365 Copilot license and an Entra app registration with admin consent for the " +
-        "Copilot Chat API permissions. Web search is turned off; Copilot may still draw on your Microsoft 365 data.",
+      m365copilot: "Requires a Microsoft 365 Copilot license, and an admin must grant consent once for your organisation " +
+        "(send them the admin consent link). Leave both IDs empty to use MSP++'s own app registration, or enter your company's own. " +
+        "Web search is turned off; Copilot may still draw on your Microsoft 365 data.",
       copilotweb: "Uses the Copilot website signed in inside MSP++: no app registration or API key, and free Copilot Chat " +
         "comes with a Microsoft work account. Each AI request opens a new chat in a Copilot window with the request typed in; " +
         "press Send, then click Use this reply. Requests go to Microsoft like anything you type into Copilot and show in your Copilot history.",
@@ -146,6 +153,8 @@
     const elClient     = panel.querySelector("#ai-plugin-m365-client");
     const elSignIn     = panel.querySelector("#ai-plugin-m365-signin");
     const elM365Status = panel.querySelector("#ai-plugin-m365-status");
+    const elConsent    = panel.querySelector("#ai-plugin-m365-consent");
+    const elConsentStatus = panel.querySelector("#ai-plugin-m365-consent-status");
     const elHelp       = panel.querySelector("#ai-plugin-help");
     const elWebSite    = panel.querySelector("#ai-plugin-web-site");
     const elWebUrl     = panel.querySelector("#ai-plugin-web-url");
@@ -193,6 +202,23 @@
         ? "Signed in" + (result.account ? " as " + result.account : "")
         : "Not signed in";
     }
+
+    elConsent.addEventListener("click", async function () {
+      let result;
+      try {
+        result = await window.backupAPI.pluginInvoke("plugin:ai-features:m365-admin-consent-link", {
+          tenant: elTenant.value.trim(),
+          clientId: elClient.value.trim(),
+        });
+      } catch (err) {
+        result = { error: err.message || String(err) };
+      }
+      if (!result || result.error) {
+        elConsentStatus.textContent = (result && result.error) || "Couldn't make the link.";
+      } else {
+        elConsentStatus.textContent = result.copied ? "Copied. Send it to your Microsoft 365 admin." : result.url;
+      }
+    });
 
     elSignIn.addEventListener("click", async function () {
       elSignIn.disabled = true;

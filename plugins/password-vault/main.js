@@ -12,7 +12,8 @@
 //   - Lock now, Ctrl+Shift+L, closing the app: locked
 //
 // Auto-fill (vault-fill.js) only happens when asked: a Fill button in the tab
-// or Ctrl+Shift+F. The password goes from here straight into the page.
+// or Ctrl+Shift+F. The password goes from here straight into the page, or
+// into a frame in it whose own site matches the entry.
 
 const path = require("path");
 const { VaultSession, VaultError } = require("./vault-session");
@@ -158,8 +159,26 @@ module.exports = {
       return wc;
     }
 
-    function matchesFor(pageUrl) {
-      return session.listEntries().filter((e) => Fill.siteMatches(e.url, pageUrl, e.match));
+    // Entries for any of these addresses (the tab's page and the frames in it).
+    function matchesFor(urls) {
+      return session.listEntries().filter((e) => urls.some((u) => Fill.siteMatches(e.url, u, e.match)));
+    }
+    function urlsIn(wc) {
+      const urls = Fill.fillTargets(wc).map((t) => t.url);
+      return urls.length ? urls : [wc.getURL()];
+    }
+
+    // Runs the fill script in one target: the main frame in our isolated
+    // world; a frame in its page world, since Electron can only run script in
+    // a frame's page world. That's the frame's own site, the one the login is
+    // for, so it learns nothing it isn't about to be given.
+    async function runIn(wc, target, code) {
+      try {
+        if (target.main) return await wc.executeJavaScriptInIsolatedWorld(FILL_WORLD, [{ code }], true);
+        return await target.frame.executeJavaScript(code, true);
+      } catch {
+        return null; // the frame navigated or went away
+      }
     }
 
     async function fillInto(wc, id) {
@@ -167,20 +186,53 @@ module.exports = {
       const pageUrl = wc.getURL();
       const page = Fill.parseSite(pageUrl);
       if (page && page.protocol !== "https:") throw new VaultError("fill-not-https");
-      if (!Fill.siteMatches(entry.url, pageUrl, entry.match)) throw new VaultError("fill-wrong-site");
-      const code = Fill.buildFillScript(Fill.originOf(pageUrl), entry.username, entry.password);
-      const res = await wc.executeJavaScriptInIsolatedWorld(FILL_WORLD, [{ code }], true);
+      // Only frames whose own address matches the entry: never the page around them.
+      const targets = Fill.fillTargets(wc).filter((t) => Fill.siteMatches(entry.url, t.url, entry.match));
+      if (!targets.length) throw new VaultError("fill-wrong-site");
+      let target = targets[0];
+      if (targets.length > 1) {
+        // Ask each one what it would fill, with placeholders instead of the
+        // login, and use the best (the main frame wins a tie).
+        let best = -1;
+        for (const t of targets) {
+          const res = await runIn(wc, t, Fill.buildFillScript(t.origin, entry.username ? "u" : "", entry.password ? "p" : "", true));
+          const rank = Fill.fillRank(res);
+          if (rank > best) { best = rank; target = t; }
+        }
+      }
+      const code = Fill.buildFillScript(target.origin, entry.username, entry.password);
+      const res = await runIn(wc, target, code);
       if (!res || res.reason === "moved") throw new VaultError("fill-wrong-site");
       if (res.filled === "none") throw new VaultError("fill-no-fields");
       lastUsed.set(entry.id, Date.now());
-      return { filled: res.filled, name: entry.name };
+      return { filled: res.filled, name: entry.name, frame: target.main ? undefined : Fill.parseSite(target.url).host };
     }
 
-    // Logins saved for a page (the tab's address), for the tab's "This page" list.
+    // Logins saved for a page, for the tab's "This page" list. Given the tab,
+    // frames in it count too; those entries say which frame's site they fit.
     handle("matching", async (d) => {
       const pageUrl = typeof d.url === "string" ? d.url : "";
-      const list = Fill.orderMatches(matchesFor(pageUrl), lastUsed);
-      return { matches: list.map((e) => ({ id: e.id, name: e.name, username: e.username })) };
+      let urls = [pageUrl];
+      if (d.webContentsId !== undefined && d.webContentsId !== null) {
+        try {
+          const wc = tabContents(Number(d.webContentsId));
+          if (wc.getURL() === pageUrl) urls = urlsIn(wc);
+        } catch {
+          // Not a tab (yet): just the address.
+        }
+      }
+      const list = Fill.orderMatches(matchesFor(urls), lastUsed);
+      return {
+        matches: list.map((e) => {
+          const m = { id: e.id, name: e.name, username: e.username };
+          if (!Fill.siteMatches(e.url, pageUrl, e.match)) {
+            const inFrame = urls.find((u) => Fill.siteMatches(e.url, u, e.match));
+            const site = inFrame && Fill.parseSite(inFrame);
+            if (site) m.frame = site.host;
+          }
+          return m;
+        }),
+      };
     });
     handle("fill", async (d) => {
       const tabId = d.webContentsId === undefined ? activeTabId : Number(d.webContentsId);
@@ -213,7 +265,7 @@ module.exports = {
         const pageUrl = wc.getURL();
         const page = Fill.parseSite(pageUrl);
         if (page && page.protocol !== "https:") throw new VaultError("fill-not-https");
-        const matches = matchesFor(pageUrl);
+        const matches = matchesFor(urlsIn(wc));
         if (!matches.length) {
           tell("No saved login for " + (page ? page.host : "this page") + ". Add one in the 🔑 Vault tab with this site as its website.");
           return;

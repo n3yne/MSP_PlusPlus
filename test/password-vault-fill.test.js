@@ -106,8 +106,8 @@ function fakePage(origin, specs) {
   return page;
 }
 
-function runFill(page, origin, user, pass) {
-  const script = F.buildFillScript(origin, user, pass);
+function runFill(page, origin, user, pass, probe) {
+  const script = F.buildFillScript(origin, user, pass, probe);
   const names = Object.keys(page.globals);
   return new Function(...names, "return " + script)(...names.map((n) => page.globals[n]));
 }
@@ -182,6 +182,73 @@ describe("password-vault fill script", () => {
     runFill(page, O, evil, evil);
     expect(page.inputs[0].value).toBe(evil);
     expect(page.inputs[1].value).toBe(evil);
+  });
+});
+
+describe("password-vault fill script probe (frames)", () => {
+  const O = "https://login.example.com";
+
+  test("a probe says what it would fill and changes nothing", () => {
+    const page = fakePage(O, [{ type: "email", name: "loginfmt" }, { type: "password" }]);
+    expect(runFill(page, O, "u", "p", true)).toEqual({ filled: "both" });
+    expect(runFill(page, O, "", "p", true)).toEqual({ filled: "password" });
+    expect(page.inputs.map((i) => i.value)).toEqual(["", ""]);
+    expect(page.inputs.every((i) => i.events.length === 0)).toBe(true);
+    expect(page.focused).toBe(null);
+    expect(runFill(fakePage(O, [{ type: "search", name: "q" }, { type: "text" }, { type: "text" }]), O, "u", "p", true))
+      .toEqual({ filled: "none" });
+    expect(runFill(fakePage("https://evil.example.net", [{ type: "password" }]), O, "u", "p", true))
+      .toEqual({ filled: "none", reason: "moved" });
+  });
+
+  test("fill ranks: both, then password, then username", () => {
+    expect(F.fillRank({ filled: "both" })).toBeGreaterThan(F.fillRank({ filled: "password" }));
+    expect(F.fillRank({ filled: "password" })).toBeGreaterThan(F.fillRank({ filled: "username" }));
+    expect(F.fillRank({ filled: "username" })).toBeGreaterThan(F.fillRank({ filled: "none" }));
+    expect(F.fillRank(null)).toBe(0);
+  });
+});
+
+describe("password-vault fill targets", () => {
+  function frame(url, extra) {
+    return Object.assign({ url, origin: F.originOf(url) }, extra || {});
+  }
+  function tab(url, children) {
+    const top = frame(url);
+    top.framesInSubtree = [top].concat(children);
+    return { getURL: () => url, mainFrame: top };
+  }
+
+  test("the main frame first, then https frames whose real origin matches their address", () => {
+    const login = frame("https://login.example.com/widget");
+    const nested = frame("https://sso.example.org/inner");
+    const wc = tab("https://portal.example.net/home", [
+      login,
+      frame("http://plain.example.com/"),
+      frame("about:blank", { origin: "https://portal.example.net" }),
+      frame("https://sandboxed.example.com/", { origin: "null" }),
+      frame("https://gone.example.com/", { detached: true }),
+      frame("https://destroyed.example.com/", { isDestroyed: () => true }),
+      nested,
+    ]);
+    // framesInSubtree order isn't promised: put the main frame last to check it still comes first.
+    wc.mainFrame.framesInSubtree.push(wc.mainFrame.framesInSubtree.shift());
+    const t = F.fillTargets(wc);
+    expect(t.map((x) => x.url)).toEqual(["https://portal.example.net/home", "https://login.example.com/widget", "https://sso.example.org/inner"]);
+    expect(t[0].main).toBe(true);
+    expect(t[1]).toEqual({ frame: login, url: login.url, origin: "https://login.example.com", main: false });
+  });
+
+  test("an http tab still lists its https frames (main.js refuses the tab itself)", () => {
+    const t = F.fillTargets(tab("http://portal.example.net/", [frame("https://login.example.com/")]));
+    expect(t.map((x) => x.url)).toEqual(["https://login.example.com/"]);
+  });
+
+  test("a tab without frame details is just its page", () => {
+    expect(F.fillTargets({ getURL: () => "https://a.example.com/x" })).toEqual([
+      { frame: null, url: "https://a.example.com/x", origin: "https://a.example.com", main: true },
+    ]);
+    expect(F.fillTargets({ getURL: () => "http://a.example.com/x" })).toEqual([]);
   });
 });
 
@@ -333,6 +400,132 @@ describe("password-vault main.js fill", () => {
     expect((await handlers.fill({ id, webContentsId: 1 })).error).toBe("fill-wrong-site");
     fakeTab(2, "https://service.rakedigital.com/", { filled: "none", reason: "no-fields" });
     expect((await handlers.fill({ id, webContentsId: 2 })).error).toBe("fill-no-fields");
+  });
+
+  // A tab with frames. Each frame answers the fill script with answer(code).
+  function framedTab(id, url, frames) {
+    const tab = fakeTab(id, url, frames.main || { filled: "none", reason: "no-fields" });
+    const top = { url, origin: F.originOf(url) };
+    const children = (frames.children || []).map((c) => {
+      const f = { url: c.url, origin: F.originOf(c.url), calls: [] };
+      f.executeJavaScript = async (code, gesture) => {
+        f.calls.push({ code, gesture });
+        return typeof c.answer === "function" ? c.answer(code) : c.answer;
+      };
+      return f;
+    });
+    top.framesInSubtree = [top].concat(children);
+    tab.mainFrame = top;
+    tab.frames = children;
+    return tab;
+  }
+  const PROBE = /,true\)$/;
+
+  test("fills a matching sign-in frame inside another site's page, and never the page", async () => {
+    await unlock();
+    const tab = framedTab(8, "https://portal.example.net/", {
+      main: { filled: "both" },
+      children: [
+        { url: "https://ads.example.org/", answer: { filled: "both" } },
+        { url: "https://service.rakedigital.com/embed/login", answer: { filled: "both" } },
+      ],
+    });
+    const res = await handlers.fill({ id: await idOf("Rake"), webContentsId: 8 });
+    expect(res).toEqual({ ok: true, filled: "both", name: "Rake", frame: "service.rakedigital.com" });
+    expect(tab.calls).toHaveLength(0);            // the page around it: nothing
+    expect(tab.frames[0].calls).toHaveLength(0);  // another site's frame: nothing
+    expect(tab.frames[1].calls).toHaveLength(1);  // only one match, so no probe
+    expect(tab.frames[1].calls[0].code).toContain(JSON.stringify("https://service.rakedigital.com"));
+    expect(tab.frames[1].calls[0].code).toContain("\"pw-1\"");
+    expect(tab.frames[1].calls[0].gesture).toBe(true);
+  });
+
+  test("with several matching places, probes without the login and fills the best one", async () => {
+    await unlock();
+    const tab = framedTab(9, "https://service.rakedigital.com/home", {
+      main: (() => {
+        let n = 0;
+        return () => (n++ === 0 ? { filled: "username" } : { filled: "username" });
+      })(),
+      children: [
+        { url: "https://service.rakedigital.com/sso", answer: (code) => (PROBE.test(code) ? { filled: "both" } : { filled: "both" }) },
+      ],
+    });
+    const res = await handlers.fill({ id: await idOf("Rake"), webContentsId: 9 });
+    expect(res.filled).toBe("both");
+    expect(res.frame).toBe("service.rakedigital.com");
+    // The main frame was only probed, with placeholders.
+    expect(tab.calls).toHaveLength(1);
+    expect(tab.calls[0].code).toMatch(PROBE);
+    expect(tab.calls[0].code).not.toContain("pw-1");
+    expect(tab.calls[0].code).not.toContain("sean");
+    // The frame: probed, then filled.
+    expect(tab.frames[0].calls.map((c) => PROBE.test(c.code))).toEqual([true, false]);
+    expect(tab.frames[0].calls[0].code).not.toContain("pw-1");
+    expect(tab.frames[0].calls[1].code).toContain("\"pw-1\"");
+  });
+
+  test("a tie goes to the page itself; nothing fillable anywhere is reported", async () => {
+    await unlock();
+    const id = await idOf("Rake");
+    const tab = framedTab(10, "https://service.rakedigital.com/", {
+      main: { filled: "both" },
+      children: [{ url: "https://service.rakedigital.com/x", answer: { filled: "both" } }],
+    });
+    expect((await handlers.fill({ id, webContentsId: 10 })).frame).toBeUndefined();
+    expect(tab.frames[0].calls).toHaveLength(1); // probe only
+    framedTab(11, "https://service.rakedigital.com/", {
+      main: { filled: "none", reason: "no-fields" },
+      children: [{ url: "https://service.rakedigital.com/x", answer: { filled: "none", reason: "no-fields" } }],
+    });
+    expect((await handlers.fill({ id, webContentsId: 11 })).error).toBe("fill-no-fields");
+  });
+
+  test("a frame that throws (navigated away) counts as moved", async () => {
+    await unlock();
+    framedTab(12, "https://portal.example.net/", {
+      children: [{ url: "https://service.rakedigital.com/login", answer: () => { throw new Error("frame gone"); } }],
+    });
+    expect((await handlers.fill({ id: await idOf("Rake"), webContentsId: 12 })).error).toBe("fill-wrong-site");
+  });
+
+  test("an http tab is refused even if a frame in it matches", async () => {
+    await unlock();
+    const tab = framedTab(13, "http://portal.example.net/", {
+      children: [{ url: "https://service.rakedigital.com/login", answer: { filled: "both" } }],
+    });
+    expect((await handlers.fill({ id: await idOf("Rake"), webContentsId: 13 })).error).toBe("fill-not-https");
+    expect(tab.frames[0].calls).toHaveLength(0);
+  });
+
+  test("matching lists logins for frames in the tab, saying which frame", async () => {
+    await unlock();
+    framedTab(14, "https://portal.example.net/", {
+      children: [{ url: "https://service.rakedigital.com/login", answer: { filled: "both" } }],
+    });
+    const res = await handlers.matching({ url: "https://portal.example.net/", webContentsId: 14 });
+    expect(res.matches.map((m) => [m.name, m.frame])).toEqual([
+      ["Rake", "service.rakedigital.com"],
+      ["Rake (admin)", "service.rakedigital.com"],
+    ]);
+    // A stale address (the tab has moved on) only lists that address.
+    expect((await handlers.matching({ url: "https://other.example.com/", webContentsId: 14 })).matches.map((m) => m.name))
+      .toEqual(["Other"]);
+    // Without the tab, just the address.
+    expect((await handlers.matching({ url: "https://portal.example.net/" })).matches).toEqual([]);
+  });
+
+  test("Ctrl+Shift+F finds a login for a frame in the page", async () => {
+    await unlock();
+    const tab = framedTab(15, "https://portal.example.net/", {
+      children: [{ url: "https://other.example.com/login", answer: { filled: "both" } }],
+    });
+    messages["active-tab"]({ webContentsId: 15 });
+    menu.find((m) => m.accelerator === "CmdOrCtrl+Shift+F").click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(tab.frames[0].calls).toHaveLength(1);
+    expect(tab.frames[0].calls[0].code).toContain("\"pw-3\"");
+    expect(tab.calls).toHaveLength(0);
   });
 
   test("Ctrl+Shift+F fills the active tab, and again moves to the next login", async () => {

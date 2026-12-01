@@ -54,6 +54,32 @@ describe("freshservice status name helpers", () => {
     expect(standard.every((s) => s.source === "standard")).toBe(true);
   });
 
+  test("cleanPausedStatuses and validateSettings check fsSlaPausedStatuses", () => {
+    expect(fsApi.cleanPausedStatuses(undefined)).toBeUndefined();
+    expect(fsApi.cleanPausedStatuses(null)).toBeUndefined();
+    expect(fsApi.cleanPausedStatuses([7, 3, 7])).toEqual([3, 7]);
+    expect(fsApi.cleanPausedStatuses([])).toEqual([]);
+    expect(fsApi.cleanPausedStatuses([0])).toBeNull();
+    expect(fsApi.cleanPausedStatuses(["3"])).toBeNull();
+    expect(fsApi.cleanPausedStatuses({ 3: true })).toBeNull();
+    expect(fsApi.validateSettings({ fsSlaPausedStatuses: [3, 7] })).toBe(true);
+    expect(fsApi.validateSettings({ fsSlaPausedStatuses: null })).toBe(true);
+    expect(fsApi.validateSettings({ fsSlaPausedStatuses: [1.5] })).toBe(false);
+  });
+
+  test("statusList says which statuses stop the SLA clock, guessed or ticked", () => {
+    const api = { 2: "Open", 3: "Pending", 4: "Resolved", 5: "Closed", 7: "Awaiting Vendor", 8: "In Progress" };
+    const guessed = fsApi.statusList(api, api, {}, []);
+    expect(guessed.filter((s) => s.slaPaused).map((s) => s.value)).toEqual([3, 7]);
+    expect(guessed.every((s) => s.slaPaused === s.slaPausedGuess)).toBe(true);
+    const ticked = fsApi.statusList(api, api, {}, [], [5, 8]);
+    expect(ticked.filter((s) => s.slaPaused).map((s) => s.value)).toEqual([8]);
+    expect(ticked.filter((s) => s.slaPausedGuess).map((s) => s.value)).toEqual([3, 7]);
+    // A typed name counts for the guess.
+    const typed = fsApi.statusList(api, api, { 8: "Waiting on customer" }, []);
+    expect(typed.find((s) => s.value === 8).slaPaused).toBe(true);
+  });
+
   test("customStatusRangeQuery covers every number above 5 the list doesn't name", () => {
     expect(fsApi.customStatusRangeQuery([2, 3, 4, 5])).toBe("(status:>6)");
     expect(fsApi.customStatusRangeQuery([2, 3, 4, 5, 7, 8])).toBe("(status:6 OR status:>9)");
@@ -137,6 +163,25 @@ describe("freshservice ticket-statuses handler", () => {
     settings.fsStatusNames = {};
     const list = await handlers["ticket-statuses"]({});
     expect(list.statuses.find((s) => s.value === 7)).toMatchObject({ source: "unnamed", label: "Status 7" });
+  });
+
+  test("ticked statuses reach the status list and SLA Countdown", async () => {
+    settings.fsSlaPausedStatuses = [2];
+    global.fetch = jest.fn(async (url) => {
+      if (url.includes("/ticket_form_fields")) return jsonResponse(FORM);
+      if (url.includes("/tickets/42")) return jsonResponse({ ticket: { id: 42, subject: "Printer", status: 2 } });
+      if (url.includes("/tickets/43")) return jsonResponse({ ticket: { id: 43, subject: "Mouse", status: 3 } });
+      return jsonResponse({}, 404);
+    });
+    const list = await handlers["ticket-statuses"]({});
+    expect(list.slaPausedChosen).toBe(true);
+    expect(list.statuses.filter((s) => s.slaPaused).map((s) => s.value)).toEqual([2]);
+    expect((await handlers["ticket-sla"]({ ticketId: "42" })).ticket.state).toBe("paused");
+    expect((await handlers["ticket-sla"]({ ticketId: "43" })).ticket.state).toBe("running");
+
+    settings.fsSlaPausedStatuses = null;
+    expect((await handlers["ticket-statuses"]({})).slaPausedChosen).toBe(false);
+    expect((await handlers["ticket-sla"]({ ticketId: "43" })).ticket.state).toBe("paused");
   });
 
   test("without an API key it still lists the standard statuses", async () => {

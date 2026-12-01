@@ -12,7 +12,7 @@ A live countdown to each ticket's **first response** and **resolution** due time
 - **⏱ SLA tab** – Shows the ticket in the active tab, then **your open tickets** (assigned to the API key's agent), soonest deadline first. Click one to switch to its tab or open it.
 - **Colours** – Grey while there's time, amber under an hour, red under 15 minutes, dark red once past due. Both thresholds are settings.
 - **Alerts** – A notification under the bell when a ticket turns red or goes past due. At start-up, or when more than three go red at once, you get one summary instead.
-- **On hold** – Tickets in Pending, or a custom status named On Hold, Awaiting… or Waiting…, show **Hold** instead of a countdown, because those normally stop the SLA clock. Names typed in [Freshservice → Ticket statuses](freshservice.md#ticket-statuses) count too. Resolved and closed tickets show nothing.
+- **On hold** – Tickets in a status that stops the SLA clock show **Hold** instead of a countdown. Choose those statuses with the **Stops SLA** boxes in [Freshservice → Ticket Statuses](freshservice.md#which-statuses-stop-the-sla-clock) (Freshservice plugin 0.8.8.8 or later). Until you do, Pending and custom statuses named On Hold, Awaiting… or Waiting… count as on hold, names typed there included. Resolved and closed tickets show nothing.
 
 Due times are read again every 5 minutes (a setting) and when you switch to a ticket's tab. The countdown itself ticks every 30 seconds.
 
@@ -36,7 +36,7 @@ Settings only, in `settings.json`. Due times are kept in memory.
 
 - Freshservice only, and tickets only (not changes, problems or releases).
 - "Your open tickets" shows up to 150 tickets (five pages from the API), and says so when you have more.
-- **Hold** is a guess from the status name: if your SLA policy keeps counting in a status like Pending, the countdown won't show it.
+- Freshservice's API doesn't say which statuses stop the clock, so **Hold** is a guess from the status name until you tick the statuses yourself in [Freshservice → Ticket Statuses](freshservice.md#which-statuses-stop-the-sla-clock). The ticked list has to match your SLA policies by hand; it isn't read from them.
 - Due times come from Freshservice, so they follow your SLA policies and business hours there.
 
 ## See also

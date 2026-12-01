@@ -41,8 +41,9 @@
       "    on the tab of every open ticket, and in the <strong>⏱ SLA</strong> tab in the side panel, which also lists your open " +
       "    tickets with the soonest deadline first. The countdown turns amber and then red as a deadline gets close. " +
       "    On Freshservice the due times come from the API, so set up the domain and API key under <strong>Freshservice</strong> first " +
-      "    (Freshservice plugin 0.8.5 or later). Tickets in Pending, or a status named On Hold, Awaiting… or Waiting…, show <strong>Hold</strong> " +
-      "    because those normally stop the SLA clock." +
+      "    (Freshservice plugin 0.8.5 or later). Tickets in a status that stops the SLA clock show <strong>Hold</strong>. " +
+      "    Choose those statuses with the <strong>Stops SLA</strong> boxes under <strong>Freshservice → Ticket Statuses</strong> " +
+      "    (Freshservice plugin 0.8.8.8 or later); until you do, Pending and statuses named On Hold, Awaiting… or Waiting… count." +
       "  </p>" +
       toggle("plugin-sla-badges", "Show the countdown on ticket tabs") +
       toggle("plugin-sla-notify", "Notify me when a ticket turns red or goes past due") +

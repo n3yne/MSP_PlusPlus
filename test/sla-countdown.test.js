@@ -131,6 +131,16 @@ describe("freshservice formatTicketSla", () => {
     expect(fsApi.formatTicketSla({ id: 1, status: 8 }, labels).state).toBe("running");
   });
 
+  test("the statuses ticked in Settings replace the guess by name", () => {
+    expect(fsApi.formatTicketSla({ id: 1, status: 3 }, labels, [8]).state).toBe("running");
+    expect(fsApi.formatTicketSla({ id: 1, status: 7 }, labels, [8]).state).toBe("running");
+    expect(fsApi.formatTicketSla({ id: 1, status: 8 }, labels, [8]).state).toBe("paused");
+    // Nothing ticked: nothing stops the clock. A finished status is still done.
+    expect(fsApi.formatTicketSla({ id: 1, status: 3 }, labels, []).state).toBe("running");
+    expect(fsApi.formatTicketSla({ id: 1, status: 4 }, labels, [4]).state).toBe("done");
+    expect(fsApi.formatTicketSla({ id: 1, status: 3 }, labels, undefined).state).toBe("paused");
+  });
+
   test("drops bad dates and bad tickets", () => {
     expect(fsApi.formatTicketSla({ id: 1, status: 2, due_by: "soon" }, labels).dueBy).toBe("");
     expect(fsApi.formatTicketSla({ subject: "no id" }, labels)).toBeNull();

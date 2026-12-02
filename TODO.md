@@ -6,7 +6,7 @@ Outside of pressing bug fixes, items are picked up one at a time. Each idea has 
 
 Ground rules for new work: the core app stays site-agnostic, features go in plugins, and every new or changed plugin gets its page in [docs/plugins/](docs/plugins/README.md).
 
-## Testing on Windows (0.8.8)
+## Testing on Windows
 
 Most of the app has only been run through automated tests and the Linux dev build. These need a real Windows PC and a real account.
 
@@ -16,6 +16,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] Windows device sign-on (the Copilot error 53000 fix). Sign-in has worked once; check it still works after a restart and on a second PC.
 - [ ] Installer: "just me" and "all users" installs, then an automatic update from one version to the next.
 - [ ] Passkey sign-in and the account chooser.
+- [ ] **Sign-in profiles** (app 0.8.13): two accounts on the same site in different profiles, the Temporary profile (`Ctrl+Shift+N`), Reopen in Profile, pop-outs staying in their profile, device sign-on turned off in one profile, and deleting a profile.
 - [ ] Freshservice **Alias Host** (a custom portal address that points at `yourcompany.freshservice.com`): pages, sign-in, API features.
 - [ ] ConnectWise Manage **Custom URL**: Chrome user agent, sign-in pop-ups, note sync.
 - [ ] **Tray and Startup** (app 0.8.13): close to tray, tray menu, start with Windows and start hidden, in the installer, portable and Store builds (the Store startup task most of all).
@@ -36,7 +37,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
   - [ ] Bookmarks Bar
   - [ ] Tree Style Tabs
   - [ ] Metrics Bar (API queries have been tried; dashboard reading and weekly targets haven't)
-  - [ ] AI Features and Solutions Chat (through the Copilot website until the Azure app registration is ready)
+  - [ ] AI Features and AI Assistant (through the Copilot website until the Azure app registration is ready)
   - [ ] Password Vault
 
 ## Next up
@@ -73,5 +74,5 @@ Most of the app has only been run through automated tests and the Linux dev buil
 
 ## Waiting on others
 
-- [ ] **Azure app registration** (waiting on the Azure admin). Unlocks the official Azure OpenAI and Microsoft 365 Copilot API for AI Features and Solutions Chat, instead of the Copilot website. See [AI providers](docs/plugins/ai-providers.md).
+- [ ] **Azure app registration** (waiting on the Azure admin). Unlocks the official Azure OpenAI and Microsoft 365 Copilot API for AI Features and AI Assistant, instead of the Copilot website. See [AI providers](docs/plugins/ai-providers.md).
 - [ ] **Code signing**, when a more finished release is ready. The free [SignPath Foundation](https://signpath.org/) program for open-source projects is the likely route; it wants a project with some verifiable reputation first. Until then Windows SmartScreen warns on first install.

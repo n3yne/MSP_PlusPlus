@@ -7,6 +7,9 @@
 //   - recordScript   — finds the open ticket number (URL first, then the page)
 //   - scrapeScript   — collects the ticket's notes for AI Summarize
 //   - notes          — read / push / watch the CW notes field for live sync
+//   - with API keys (main.js): ticketSearch, ticketActions, ticketPreview,
+//     readRecord, reply context and real time entries; without them the page
+//     is read and the time entry's hours are filled in instead
 //
 // CW has two notes fields, ported from ConnectWise Manage++:
 //   - 'draft'    — the Draft.js time-entry editor (.public-DraftEditor-content)
@@ -34,6 +37,10 @@
   const PUSH_DELAY_TA_HIDDEN = 2000;     // ms — stopwatch hidden (avoids rapid popup open/hide)
 
   const WATCHER_PREFIX = "[CW-SYNC] ";
+  const PLUGIN_ID = "connectwise-manage";
+
+  // window.pluginAPI in the app; null when loaded under Node for tests.
+  let api = null;
 
   // ==================== Pure helpers ====================
 
@@ -419,7 +426,7 @@
     return { requester: valueNear(/^contact:?$/i), subject: valueNear(/^summary( description)?:?$/i) };
   })()`;
 
-  async function readReplyContext(ctx) {
+  async function readReplyContextFromPage(ctx) {
     if (!ctx || !ctx.webview) return {};
     try {
       const out = await ctx.webview.executeJavaScript(REPLY_CONTEXT_SCRIPT);
@@ -645,6 +652,177 @@
     return parts.join('\\n\\n---\\n\\n').substring(0, 15000);
   })()`;
 
+  // ==================== REST API (main.js) ====================
+  //
+  // Everything below asks main.js, which holds the API keys. When the API isn't
+  // set up the answers say so ({ skipped: true }) and the page-based features
+  // above carry on as before.
+
+  function hostOf(url) {
+    try { return new URL(url).hostname.toLowerCase(); } catch { return ""; }
+  }
+
+  // The company id a CW URL names (companyName=…, in the query or hash), or "".
+  function companyFromUrl(url) {
+    let parsed;
+    try { parsed = new URL(url); } catch { return ""; }
+    const lists = [new URLSearchParams(parsed.search), new URLSearchParams(parsed.hash.replace(/^#/, ""))];
+    for (const params of lists) {
+      for (const [k, v] of params) if (k.toLowerCase() === "companyname" && v) return v;
+    }
+    return "";
+  }
+
+  // What main.js needs to check a tab is the instance the API is set up for.
+  function instanceOf(url) {
+    return { host: hostOf(url), company: companyFromUrl(url) };
+  }
+
+  // The page host for an API site ("api-na.myconnectwise.net" → "na.…").
+  function pageHost(site) {
+    return String(site || "").replace(/^api-([a-z0-9-]+\.myconnectwise\.net)$/, "$1");
+  }
+
+  // Ticket links for API results: on an open ConnectWise tab of the same site
+  // (active tab first), else ConnectWise's standard link on the API site.
+  // res is { site, company }; tabUrls are the open tabs, active first.
+  function apiTicketLinker(res, tabUrls) {
+    const host = pageHost(res.site);
+    const company = String(res.company || "").toLowerCase();
+    const onSite = (tabUrls || []).find(function (u) {
+      if (!matchesUrl(u) || pageHost(hostOf(u)) !== host) return false;
+      const c = companyFromUrl(u).toLowerCase();
+      return !c || c === company;
+    });
+    return function (id) {
+      if (onSite) return ticketLinkOn(onSite, String(id));
+      return "https://" + host + "/v4_6_release/services/system_io/Service/fv_sr100_request.rails?service_recid=" + id +
+        (res.company ? "&companyName=" + encodeURIComponent(res.company) : "");
+    };
+  }
+
+  function openTabUrls() {
+    try {
+      const list = api.browser.getTabs();
+      list.sort(function (a, b) { return (b.active ? 1 : 0) - (a.active ? 1 : 0); });
+      return list.map(function (t) { return t.url; });
+    } catch { return []; }
+  }
+
+  function recordTicketId(record) {
+    if (!record || (record.kind && record.kind !== "ticket")) return null;
+    const id = String(record.id || ticketNumberFromKey(record.ticket) || "");
+    return /^\d{1,12}$/.test(id) ? id : null;
+  }
+
+  // Mirrors BUILT_IN_CLIENT_ID in main.js.
+  const BUILT_IN_CLIENT_ID = "";
+
+  // True when the API settings look complete (main.js has the final say). Lets
+  // Ticket Search pick another site instead of offering an unset-up one.
+  function apiReady(s) {
+    const v = s || {};
+    return v.cwApiEnabled !== false && !!v.cwApiPrivateKeySet && !!v.cwApiCompany && !!v.cwApiPublicKey &&
+      !!(v.cwApiSite || v.cwCustomHost) && !!(v.cwApiClientId || BUILT_IN_CLIENT_ID);
+  }
+
+  function callApi(handler, data) {
+    if (!api || typeof api.invoke !== "function") return Promise.resolve({ skipped: true, error: "No API in this app." });
+    return api.invoke(PLUGIN_ID, handler, data).catch(function (err) {
+      return { error: (err && err.message) || String(err) };
+    });
+  }
+
+  // AI features: the ticket and its notes through the API, else null so the
+  // page is scraped instead.
+  async function readRecord(ctx) {
+    const id = recordTicketId(ctx && ctx.record);
+    if (!id) return null;
+    const res = await callApi("get-ticket", Object.assign({ ticketId: id }, instanceOf(ctx.url)));
+    if (res && typeof res.text === "string" && res.text.trim()) return { text: res.text, source: "api" };
+    if (res && res.error && !res.skipped) console.warn("[ConnectWise Manage] API:", res.error);
+    return null;
+  }
+
+  // Canned Responses placeholders: Contact and Summary through the API, else
+  // from the page.
+  async function readReplyContext(ctx) {
+    const id = recordTicketId(ctx && ctx.record);
+    if (id && api) {
+      const res = await callApi("reply-context", Object.assign({ ticketId: id }, instanceOf(ctx.url)));
+      if (res && !res.error && (res.requester || res.subject)) return res;
+    }
+    return readReplyContextFromPage(ctx);
+  }
+
+  // Time Tracker: a real time entry through the API; when the API isn't set
+  // up, the hours are filled into the time entry open on the page instead.
+  async function logTimeEntry(ctx) {
+    const id = recordTicketId(ctx && ctx.record);
+    if (id && api) {
+      const res = await callApi("add-time-entry", Object.assign({
+        ticketId: id, minutes: ctx.minutes, note: ctx.note, billable: ctx.billable,
+      }, instanceOf(ctx.url || "")));
+      if (res && res.ok) {
+        return { ok: true, message: "Added a " + res.timeSpent + " time entry to " + ((ctx.record && ctx.record.label) || "ticket #" + id) + " in ConnectWise." };
+      }
+      if (res && !res.skipped) return { error: res.error || "ConnectWise didn't save the time entry." };
+    }
+    return fillTimeEntry(ctx);
+  }
+
+  async function searchTickets(term) {
+    const res = await callApi("search-tickets", { term: term });
+    if (!res || res.error) return { error: (res && res.error) || "ConnectWise didn't answer the search.", skipped: !!(res && res.skipped) };
+    const linkFor = apiTicketLinker(res, openTabUrls());
+    const tickets = (res.tickets || []).map(function (t) {
+      return {
+        id: String(t.id),
+        label: "#" + t.id,
+        subject: t.subject || "",
+        requester: [t.requester, t.company].filter(Boolean).join(" · "),
+        requesterEmail: t.requesterEmail || "",
+        status: t.statusLabel || "",
+        priority: t.priorityLabel || "",
+        updatedAt: t.updatedAt || "",
+        matches: t.matches || [],
+        url: linkFor(t.id),
+      };
+    });
+    return { tickets: tickets, warnings: [] };
+  }
+
+  async function actionGet(ctx) {
+    const id = recordTicketId(ctx && ctx.record);
+    if (!id) return { error: "Quick actions work on ConnectWise service tickets only.", unsupported: true };
+    return callApi("get-ticket-state", Object.assign({ ticketId: id }, instanceOf(ctx.url)));
+  }
+
+  async function actionUpdate(ctx, changes) {
+    const id = recordTicketId(ctx && ctx.record);
+    if (!id) return { error: "Quick actions work on ConnectWise service tickets only." };
+    return callApi("update-ticket", Object.assign({ ticketId: id, changes: changes }, instanceOf(ctx.url)));
+  }
+
+  // Hover previews. ref is { id?, key?, kind?, url? }: Ticket Search passes the
+  // number, Recent Tickets the note key ("CW-123").
+  function previewId(ref) {
+    const r = ref || {};
+    if (r.kind && r.kind !== "ticket") return "";
+    const raw = String(r.id || r.key || "").replace(/^CW-/i, "").replace(/^#/, "");
+    return /^\d{1,12}$/.test(raw) ? String(Number(raw)) : "";
+  }
+
+  async function previewTicket(ref) {
+    const id = previewId(ref);
+    if (!id) return { skipped: true, error: "Only tickets can be previewed." };
+    const res = await callApi("preview-ticket", Object.assign({ ticketId: id }, instanceOf((ref && ref.url) || "")));
+    if (!res || res.error || !res.preview) {
+      return { error: (res && res.error) || "ConnectWise didn't send the ticket.", skipped: !!(res && res.skipped) };
+    }
+    return { preview: Object.assign({}, res.preview, { label: "#" + id }) };
+  }
+
   const adapter = Object.freeze({
     id: "connectwise-manage",
     name: "ConnectWise Manage",
@@ -655,9 +833,11 @@
     ticketUrl: ticketUrl,
     recordScript: RECORD_SCRIPT,
     scrapeScript: SCRAPE_SCRIPT,
+    readRecord: readRecord,
     timeEntry: Object.freeze({
-      label: "Fill CW time entry",
-      log: fillTimeEntry,
+      label: "Log in ConnectWise",
+      billable: true,
+      log: logTimeEntry,
     }),
     notes: Object.freeze({
       readScript: NOTES_READ_SCRIPT,
@@ -674,18 +854,36 @@
       buildInsertScript: buildReplyInsertScript,
       readContext: readReplyContext,
     }),
+    ticketSearch: Object.freeze({
+      placeholder: "Ticket #, summary, contact or company",
+      search: searchTickets,
+      ready: function () {
+        try { return apiReady(api && api.getSettings()); } catch { return true; }
+      },
+    }),
+    ticketActions: Object.freeze({
+      options: function (opts) { return callApi("get-ticket-options", { force: !!(opts && opts.force) }); },
+      get: actionGet,
+      update: actionUpdate,
+    }),
+    ticketPreview: Object.freeze({
+      supports: function (ref) { return !!previewId(ref); },
+      preview: previewTicket,
+    }),
   });
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       adapter, matchesUrl, normalizeCustomHost, setCustomHost, formatTitle, ticketKey, ticketNumberFromKey, ticketFromUrl, recordLink, ticketUrl,
       fieldTypeLabel, pushDelay, onWatcherMessage, buildPushScript, buildReplyInsertScript, buildTimeEntryFillScript, fillTimeEntry,
+      companyFromUrl, pageHost, apiReady, apiTicketLinker, recordTicketId, previewId, readReplyContext, logTimeEntry,
+      setApiForTests: function (a) { api = a; },
       NOTES_READ_SCRIPT, REPLY_CONTEXT_SCRIPT, WATCHER_SCRIPT, RECORD_SCRIPT, SCRAPE_SCRIPT, WATCHER_PREFIX,
     };
     return;
   }
 
-  const api = window.pluginAPI;
+  api = window.pluginAPI;
   if (!api || !api.sites || typeof api.sites.register !== "function") {
     console.warn("[ConnectWise Manage] This app version has no site adapter API; plugin inactive.");
     return;

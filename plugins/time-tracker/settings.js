@@ -19,8 +19,8 @@
       '  <p class="settings-description settings-description-field">' +
       "    Open the <strong>⏱ Time</strong> tab in the side panel to time the ticket open in the current tab. When you're done, " +
       "    <strong>Log time</strong> adds a time entry to the ticket: on Freshservice through the API (set up the domain and API key " +
-      "    under <strong>Freshservice</strong>; the entry is added for the agent the key belongs to), on ConnectWise Manage by filling " +
-      "    the hours of the time entry open on the page. Anywhere else, copy the time and paste it in." +
+      "    under <strong>Freshservice</strong>; the entry is added for the agent the key belongs to), on ConnectWise Manage through its API " +
+      "    when the API keys are set up under <strong>ConnectWise Manage</strong>, else by filling the hours of the time entry open on the page. Anywhere else, copy the time and paste it in." +
       "  </p>" +
       '  <div class="settings-field">' +
       '    <label class="settings-field-label" for="plugin-tmr-round">Round logged time up to</label>' +

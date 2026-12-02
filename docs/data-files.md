@@ -25,7 +25,7 @@ The folder is still called `note-backups` from before Note Backup became a plugi
 
 | File | Access | What it holds |
 |---|---|---|
-| `settings.json` | R W | All app and plugin settings, including bookmarks and canned responses. Freshservice and AI API keys are stored encrypted (Windows DPAPI or the macOS keychain, through Electron's `safeStorage`). |
+| `settings.json` | R W | All app and plugin settings, including bookmarks and canned responses. Freshservice, ConnectWise Manage and AI API keys are stored encrypted (Windows DPAPI or the macOS keychain, through Electron's `safeStorage`). |
 | `open-tabs.json` | R W | Tabs open at close, reopened on the next launch. |
 | `main-window-state.json` | R W | Main window size, position and maximized state. |
 | `site-permissions.json` | R W | Saved Allow / Block answers to site permission prompts. Cleared by the reset button in Settings → General. |

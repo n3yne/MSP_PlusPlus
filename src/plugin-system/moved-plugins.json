@@ -88,6 +88,9 @@
       "settings": {
         "cwCustomHost": ""
       },
+      "credentials": [
+        "cwApiPrivateKey"
+      ],
       "hosts": [
         "myconnectwise.net"
       ]

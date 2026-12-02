@@ -36,8 +36,8 @@
       '    <span class="settings-toggle-slider"></span>' +
       '    <span class="settings-toggle-label">Preview a ticket when I rest the mouse on it (status, requester, agent and the latest reply)</span>' +
       "  </label>" +
-      '  <p class="settings-description">Previews need the site\'s API (on Freshservice, the domain and API key under Freshservice). ' +
-      "    ConnectWise Manage tickets have no preview yet.</p>" +
+      '  <p class="settings-description">Previews need the site\'s API (on Freshservice, the domain and API key under Freshservice; ' +
+      "    on ConnectWise Manage, the API keys under ConnectWise Manage).</p>" +
       "</div>";
 
     const elMax = panel.querySelector("#plugin-rct-max");

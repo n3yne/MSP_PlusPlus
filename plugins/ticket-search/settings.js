@@ -9,8 +9,8 @@
       '  <h3 class="settings-section-title">Ticket Search</h3>' +
       '  <p class="settings-description settings-description-field">' +
       "    Open the <strong>🔎 Search</strong> tab in the side panel and type a ticket number, words from the subject, " +
-      "    or a requester's name or email. On Freshservice the search goes through the API, so set up the domain and API key " +
-      "    under <strong>Freshservice</strong> first." +
+      "    or a requester's name or email. The search goes through the site's API, so set up the domain and API key " +
+      "    under <strong>Freshservice</strong>, or the API keys under <strong>ConnectWise Manage</strong>, first." +
       "  </p>" +
       '  <div class="settings-field">' +
       '    <label class="settings-field-label" for="plugin-ts-open">Open a ticket I click in</label>' +

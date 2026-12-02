@@ -140,6 +140,11 @@ function createWindowsSso(options) {
     if (typeof partition !== "string" || !PARTITION_PATTERN.test(partition)) {
       throw new Error("windowsSso: partition must be a \"persist:\" session name");
     }
+    // Tab sign-in profiles' sessions belong to the app, which sets device
+    // sign-on there itself (main.js installSiteUserAgent).
+    if (/^persist:profile-/.test(partition)) {
+      throw new Error("windowsSso: " + partition + " is a tab sign-in profile's session");
+    }
     const owner = enabled.get(partition);
     if (owner && owner !== ownerId) throw new Error("windowsSso: " + partition + " belongs to another plugin");
     const ses = fromPartition(partition);

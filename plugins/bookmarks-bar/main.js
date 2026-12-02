@@ -4,8 +4,11 @@
 // editor in settings.js; both save the whole tree to bookmarksBarItems.
 //
 // bookmarksBarItems is a list of nodes:
-//   bookmark { id, title, url }
+//   bookmark { id, title, url, profile? }
 //   folder   { id, title, type: "folder", children: [nodes] }
+// profile (0.8.12.1+): the sign-in profile the bookmark opens in (app 0.8.13+):
+// a profile id from Settings > General > Sign-In Profiles, or "temp" for
+// Temporary. Left out: the tab's own profile, or Default for a new tab.
 //
 // This file checks saves, and does the importing: it finds Chrome and Edge
 // profiles on this PC and reads their Bookmarks file, or parses a bookmarks
@@ -21,6 +24,7 @@ const MAX_DEPTH = 8; // folders inside folders, counting the top level as 1
 const MAX_TITLE = 200;
 const MAX_URL = 2048;
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+const PROFILE_PATTERN = /^(?:[a-z0-9]{8}|temp)$/;
 
 function isWebUrl(url) {
   try {
@@ -57,6 +61,7 @@ function validList(list, depth, state) {
     } else {
       if (n.type !== undefined || n.children !== undefined) return false;
       if (typeof n.url !== "string" || n.url.length > MAX_URL || !isWebUrl(n.url)) return false;
+      if (n.profile !== undefined && (typeof n.profile !== "string" || !PROFILE_PATTERN.test(n.profile))) return false;
     }
   }
   return true;

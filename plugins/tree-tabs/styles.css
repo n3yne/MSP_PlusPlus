@@ -290,3 +290,11 @@
   margin: 4px 0;
   background: var(--border);
 }
+
+/* A tab's sign-in profile letter (app 0.8.13+). */
+.tt-profile-badge {
+  width: 14px;
+  height: 14px;
+  font-size: 9px;
+  margin-right: 4px;
+}

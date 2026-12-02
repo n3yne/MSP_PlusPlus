@@ -10,13 +10,37 @@ MSP++ is a tabbed browser built for ticketing sites. This page covers what the a
 - **Unread dot** – A dot marks a background tab whose page changed on its own (a new reply changing the title, for example) until you switch to it. Turn it off with **Settings → General → Unread Badge on Tabs**.
 - **Site colours** – A thin stripe along the top of each tab shows which site it's on (green for Freshservice, orange for ConnectWise Manage). Change or turn off the colours in [Settings](settings.md#tab-colours).
 - **Right-click a tab** to pin, duplicate (the copy opens next to the original), close others, reopen closed tabs, copy the URL, copy a clean ticket link, open in your default browser, or **Open in New Window**. Plugins add their own items here, such as **⏱ Start Timer for This Ticket** from [Time Tracker](plugins/time-tracker.md).
-- **New tab** – `Ctrl+T`, or double-click an empty part of the tab bar.
+- **New tab** – `Ctrl+T`, or double-click an empty part of the tab bar. The **▾** beside **+** (or right-clicking **+**) opens a new tab in a [sign-in profile](#sign-in-profiles), and `Ctrl+Shift+N` opens a Temporary one.
 - **Links in a new tab** – Middle-click or `Ctrl`+click a link on a page to open it in a new tab. MSP++ switches to the new tab; turn on **Settings → General → Middle-Click Opens Links in Background** to stay on the tab you're on instead.
 - **Reopen** – `Ctrl+Shift+T` puts the last closed tab back where it was.
 - **Refresh all** – **View → Refresh All Tabs** (`Ctrl+Alt+R`).
 - **Crashed tabs** – If a tab's page dies, the tab says so and offers to reload it instead of going blank.
 
 Tab shortcuts work while you're typing in a page too. The full list is in [Keyboard shortcuts](keyboard-shortcuts.md).
+
+## Sign-in profiles
+
+*MSP++ 0.8.13 and later.* A profile is a separate set of sign-ins (cookies, site storage and saved logins), so the same site can be open with two accounts at once: your own Microsoft 365 admin account in one tab and a customer's tenant in another, say.
+
+- **Default** – what every tab used before profiles. Tabs open here unless you pick another profile.
+- **Your profiles** – add, rename, recolour and delete them in [Settings → General → Sign-In Profiles](settings.md#sign-in-profiles). Each one stays signed in after a restart.
+- **Temporary** – built in, for one-off sign-ins. Nothing is saved to disk, and its sign-ins are forgotten when its last tab (and any pop-out window from it) closes. Temporary tabs aren't restored at the next start.
+
+How to use them:
+
+- **Open a tab in a profile** – click **▾** beside **+**, or right-click **+**, and pick one. `Ctrl+Shift+N` opens a Temporary tab, and the command palette has **New Tab in …** for each profile.
+- **Move a tab to another profile** – right-click it and choose **Reopen in Profile…** (or **Reopen Tab in …** in the command palette). A page can't change profile while it's open, so this opens it again in a new tab in the same place and closes the old one. You may need to sign in there.
+- **Which profile is a tab in?** – a tab in a profile shows a round badge with the profile's first letter in its colour before the title (a dashed ring for Temporary). Tabs on Default have none. Hover the badge for the profile's name.
+- **Links stay in their profile** – links a page opens in a new tab, sign-in popups, **Open in New Window**, duplicated tabs and tabs reopened with `Ctrl+Shift+T` all use the profile of the tab they came from. Pop-out windows show the same badge beside the address bar.
+- **Restore tabs** brings each tab back in its profile.
+- **Closing the last tab** in a profile opens a Default tab in its place.
+- **Device sign-on** – [Use Windows Device Sign-On](settings.md#general) applies in every profile unless you turn it off for one under **Sign-In Profiles**. Turn it off for a profile that signs in as someone other than your Windows work account, so Microsoft's sign-in page isn't offered your own account there.
+
+Limits:
+
+- A customer tenant's Conditional Access can still refuse sign-in, for example when it needs a device registered in *their* tenant. Profiles keep sign-ins apart; they don't change what the PC is.
+- Everything other than sign-ins is shared: bookmarks, notes, plugin settings, saved site permissions, page zoom and downloads. API features (Freshservice and ConnectWise API keys) use your keys, not a tab's sign-in, so they work the same in every profile.
+- Up to 20 profiles.
 
 ## Address bar
 
@@ -41,7 +65,7 @@ A ticket number (`12345`, `CW-12345`) or an address opens straight away, as in t
 
 ## Open in New Window
 
-Right-click a tab and choose **Open in New Window** for a plain browser window: back, forward, reload and an address bar, with no tabs, side panel, metrics or bookmarks. It shares your sign-ins and closes when the main window closes. Links it opens go to tabs in the main window, and the ⇱ button moves its page to a tab. Right-clicking a link in a page also offers **Open Link in New Window**. Links clicked in the Settings window open this way too (see [Links in Settings](settings.md#links-in-settings)).
+Right-click a tab and choose **Open in New Window** for a plain browser window: back, forward, reload and an address bar, with no tabs, side panel, metrics or bookmarks. It uses the same [sign-in profile](#sign-in-profiles) as the tab and closes when the main window closes. Links it opens go to tabs in the main window, in that profile, and the ⇱ button moves its page to a tab. Right-clicking a link in a page also offers **Open Link in New Window**. Links clicked in the Settings window open this way too (see [Links in Settings](settings.md#links-in-settings)).
 
 To keep these windows in front of everything else (handy for a ticket you're copying from), turn on **Settings → General → Keep Pop-Out Windows on Top**. It's off by default, and changing it also applies to windows already open.
 

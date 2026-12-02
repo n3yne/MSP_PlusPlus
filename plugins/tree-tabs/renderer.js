@@ -209,7 +209,9 @@
           if (n.kind === "tab") {
             const info = tabInfo(n.tabId);
             if (!info || typeof info.url !== "string" || !info.url) { walk(n.children, depth); return; }
-            entries.push({ kind: "tab", depth: d, name: n.name, collapsed: n.collapsed, url: info.url.slice(0, 4096), index: info.index });
+            const entry = { kind: "tab", depth: d, name: n.name, collapsed: n.collapsed, url: info.url.slice(0, 4096), index: info.index };
+            if (info.profile) entry.profile = info.profile;
+            entries.push(entry);
           } else {
             entries.push({ kind: "group", depth: d, name: n.name, collapsed: n.collapsed });
           }
@@ -246,9 +248,9 @@
     return typeof name === "string" ? name.replace(/\s+/g, " ").trim().slice(0, MAX_NAME) : "";
   }
 
-  // Builds a tree from a saved state and the tabs open now ([{ tabId, url }], in
-  // tab-bar order). Saved tabs are matched to open tabs with the same address,
-  // in tab-bar order; a saved tab with no match is dropped and its children move
+  // Builds a tree from a saved state and the tabs open now ([{ tabId, url,
+  // profile? }], in tab-bar order). Saved tabs are matched to open tabs with the
+  // same address and sign-in profile, in tab-bar order; a saved tab with no match is dropped and its children move
   // up a level. Open tabs that matched nothing go at the end, at the top level.
   function restore(state, liveTabs) {
     const tree = createTree();
@@ -261,7 +263,9 @@
       .filter(function (x) { return x.e && x.e.kind === "tab"; })
       .sort(function (a, b) { return (a.e.index || 0) - (b.e.index || 0); })
       .forEach(function (x) {
-        const live = liveTabs.find(function (t) { return !used.has(t.tabId) && t.url === x.e.url; });
+        const live = liveTabs.find(function (t) {
+          return !used.has(t.tabId) && t.url === x.e.url && (t.profile || "") === (x.e.profile || "");
+        });
         if (live) { used.add(live.tabId); matched.set(x.i, live.tabId); }
       });
 
@@ -332,7 +336,7 @@
     if (!info || !info.tabId) return;
     let st = tabState.get(info.tabId);
     if (!st) {
-      st = { title: "", url: "", pinned: false, favicon: "", webview: info.webview, onFavicon: null };
+      st = { title: "", url: "", pinned: false, favicon: "", profile: null, webview: info.webview, onFavicon: null };
       st.onFavicon = function (e) {
         const icon = e && Array.isArray(e.favicons) ? e.favicons.find(isSafeIcon) : null;
         st.favicon = icon || "";
@@ -349,6 +353,8 @@
       st.url = info.url;
     }
     if (typeof info.pinned === "boolean") st.pinned = info.pinned;
+    // The tab's sign-in profile (app 0.8.13+): null on Default.
+    if (info.profile !== undefined) st.profile = info.profile || null;
     if (info.active) activeTabId = info.tabId;
   }
 
@@ -368,7 +374,10 @@
   }
 
   function liveTabs() {
-    return api.browser.getTabs().map(function (t) { track(t); return { tabId: t.tabId, url: t.url }; });
+    return api.browser.getTabs().map(function (t) {
+      track(t);
+      return { tabId: t.tabId, url: t.url, profile: t.profile && !t.profile.temporary ? t.profile.id : "" };
+    });
   }
 
   // Tab ids of every tab node under id (and id itself if it is a tab).
@@ -386,7 +395,10 @@
       const i = order.findIndex(function (t) { return t.tabId === tabId; });
       if (i === -1) return null;
       const url = order[i].url;
-      return /^https?:/i.test(url) ? { url: url, index: i } : null;
+      if (!/^https?:/i.test(url)) return null;
+      const p = order[i].profile;
+      // Temporary tabs aren't restored, so their profile isn't kept.
+      return p && !p.temporary ? { url: url, index: i, profile: p.id } : { url: url, index: i };
     });
   }
   function scheduleSave() {
@@ -507,6 +519,15 @@
     }
     row.appendChild(icon);
 
+    // The tab's sign-in profile letter, as on the tab bar (app 0.8.13+).
+    if (st && st.profile && st.profile.color) {
+      const badge = document.createElement("span");
+      badge.className = "profile-badge tt-profile-badge" + (st.profile.temporary ? " profile-badge-temp" : "");
+      badge.textContent = (Array.from(String(st.profile.name || "").trim())[0] || "?").toUpperCase();
+      badge.style.backgroundColor = st.profile.color;
+      row.appendChild(badge);
+    }
+
     const label = document.createElement("span");
     label.className = "tt-label";
     if (node.kind === "group") {
@@ -515,7 +536,8 @@
     } else {
       const title = tabTitle(node.tabId);
       label.textContent = node.name || title;
-      row.title = (node.name ? node.name + " — " : "") + title + (st && st.url ? "\n" + st.url : "");
+      row.title = (node.name ? node.name + " — " : "") + title + (st && st.url ? "\n" + st.url : "") +
+        (st && st.profile ? "\n" + st.profile.name + " profile" : "");
     }
     row.appendChild(label);
 

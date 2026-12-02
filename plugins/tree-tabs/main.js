@@ -15,7 +15,9 @@ const MAX_NAME = 200;
 const MAX_URL = 4096;
 
 // A saved tree is a flat list in depth-first order:
-//   { kind: "group" | "tab", depth, name, collapsed, url?, index? }
+//   { kind: "group" | "tab", depth, name, collapsed, url?, index?, profile? }
+// profile (0.8.12.0+): the tab's sign-in profile id (app 0.8.13+), so two tabs
+// on the same address in different profiles are told apart when restoring.
 // depth starts at 0 and a node's depth is at most one more than the one before it.
 function isEntry(e, prevDepth) {
   if (typeof e !== "object" || e === null || Array.isArray(e)) return false;
@@ -26,6 +28,7 @@ function isEntry(e, prevDepth) {
   if (e.kind === "tab") {
     if (typeof e.url !== "string" || e.url.length > MAX_URL) return false;
     if (!Number.isInteger(e.index) || e.index < 0) return false;
+    if (e.profile !== undefined && (typeof e.profile !== "string" || !/^[a-z0-9]{8}$/.test(e.profile))) return false;
   }
   return true;
 }
@@ -48,7 +51,11 @@ function cleanState(state) {
     version: STATE_VERSION,
     entries: state.entries.map((e) => {
       const out = { kind: e.kind, depth: e.depth, name: e.name || "", collapsed: e.collapsed === true };
-      if (e.kind === "tab") { out.url = e.url; out.index = e.index; }
+      if (e.kind === "tab") {
+        out.url = e.url;
+        out.index = e.index;
+        if (e.profile) out.profile = e.profile;
+      }
       return out;
     }),
   };

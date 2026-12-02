@@ -15,6 +15,7 @@
         <button type="button" id="btn-back" class="nav-btn" title="Go back (Alt+Left)" disabled>&#8249;</button>
         <button type="button" id="btn-forward" class="nav-btn" title="Go forward (Alt+Right)" disabled>&#8250;</button>
         <button type="button" id="btn-refresh" class="nav-btn" title="Refresh (F5)">&#8635;</button>
+        <span id="child-profile-badge" class="profile-badge child-profile-badge" hidden></span>
         <input type="text" id="address-input" placeholder="Type a URL and press Enter" title="Address (Ctrl+L)" aria-label="Address" autocomplete="off" spellcheck="false" />
         <button type="button" id="btn-zoom-reset" class="zoom-badge" title="Reset zoom (Ctrl+0)" hidden>100%</button>
         <button type="button" id="btn-open-tab" class="nav-btn child-window-btn" title="Move this page to a tab in the main window">&#8689;</button>
@@ -24,6 +25,7 @@
 
     <script src="../shared/address-bar.js"></script>
     <script src="../shared/page-zoom.js"></script>
+    <script src="../shared/profiles.js"></script>
     <script src="child-window.js"></script>
   </body>
 </html>

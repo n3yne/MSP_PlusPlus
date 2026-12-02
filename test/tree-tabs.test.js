@@ -192,3 +192,21 @@ describe("tree-tabs main process", () => {
     expect(treeMain.validateSettings({ treeTabsNestOpened: "yes" })).toBe(false);
   });
 });
+
+describe("tree-tabs sign-in profiles", () => {
+  const { restore: restoreTree, createTree: makeTree } = require("../plugins/tree-tabs/renderer.js");
+  test("restore tells apart tabs on the same address in different profiles", () => {
+    const t = makeTree();
+    t.addTab("a");
+    t.addTab("b", { parentId: t.nodeForTab("a").id });
+    const info = { a: { url: "https://x.example/", index: 0, profile: "aaaa1111" }, b: { url: "https://x.example/", index: 1 } };
+    const state = t.serialize((id) => info[id]);
+    expect(state.entries[0].profile).toBe("aaaa1111");
+    expect(state.entries[1].profile).toBeUndefined();
+    // Open now: the Default tab first, then the profile one.
+    const live = [{ tabId: "d", url: "https://x.example/", profile: "" }, { tabId: "p", url: "https://x.example/", profile: "aaaa1111" }];
+    const tree = restoreTree(state, live);
+    expect(tree.get(tree.nodeForTab("d").id).children).toEqual([]);
+    expect(tree.get(tree.nodeForTab("p").id).children).toEqual([tree.nodeForTab("d").id]);
+  });
+});

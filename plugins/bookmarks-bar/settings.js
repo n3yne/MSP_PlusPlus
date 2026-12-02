@@ -12,6 +12,25 @@
   const MAX_DEPTH = 8;
   const MAX_TITLE = 200;
   const MAX_FILE = 20 * 1024 * 1024;
+  // A bookmark's sign-in profile (app 0.8.13+): a profile id or "temp".
+  const PROFILE_PATTERN = /^(?:[a-z0-9]{8}|temp)$/;
+
+  // The sign-in profiles a bookmark can open in, from the settings: Default,
+  // the user's profiles, Temporary. Empty before app 0.8.13 (no profiles).
+  function signInProfileChoices(s) {
+    if (!s || !Array.isArray(s.profiles)) return [];
+    return [{ id: "", label: "Default profile" }]
+      .concat(s.profiles.filter(function (p) { return p && PROFILE_PATTERN.test(p.id) && typeof p.name === "string"; })
+        .map(function (p) { return { id: p.id, label: p.name + " profile" }; }))
+      .concat([{ id: "temp", label: "Temporary profile" }]);
+  }
+
+  function signInProfileName(s, id) {
+    if (!id) return "";
+    if (id === "temp") return "Temporary";
+    const p = s && Array.isArray(s.profiles) ? s.profiles.find(function (x) { return x && x.id === id; }) : null;
+    return p ? p.name : "";
+  }
 
   function isWebUrl(url) {
     try {
@@ -43,7 +62,10 @@
       if (n.type === "folder") {
         return depth < MAX_DEPTH ? { id: n.id, title: title, type: "folder", children: sanitize(n.children, depth + 1) } : null;
       }
-      return typeof n.url === "string" && isWebUrl(n.url) ? { id: n.id, title: title, url: n.url } : null;
+      if (typeof n.url !== "string" || !isWebUrl(n.url)) return null;
+      const b = { id: n.id, title: title, url: n.url };
+      if (typeof n.profile === "string" && PROFILE_PATTERN.test(n.profile)) b.profile = n.profile;
+      return b;
     }).filter(Boolean);
   }
 
@@ -109,6 +131,8 @@
   }
 
   settingsAPI.addPanel("bookmarks-bar", "Bookmarks Bar", function (panel) {
+    // The latest settings, for the sign-in profile names (kept by populate).
+    let currentSettings = settingsAPI.getSettings();
     panel.innerHTML =
       '<div class="settings-section">' +
       '  <h3 class="settings-section-title">Bookmarks Bar</h3>' +
@@ -306,6 +330,16 @@
       where.className = "settings-text-input bm-settings-select";
       where.title = "Folder";
       fillSelect(where, folderChoices(folder ? n.id : null, folderDepth(n)), parentIdOf(n.id));
+      // Which sign-in profile the bookmark opens in (app 0.8.13+).
+      const profileChoices = folder ? [] : signInProfileChoices(currentSettings);
+      let profileSelect = null;
+      if (profileChoices.length) {
+        profileSelect = document.createElement("select");
+        profileSelect.className = "settings-text-input bm-settings-select";
+        profileSelect.title = "Sign-in profile it opens in";
+        // A profile that was deleted shows as Default.
+        fillSelect(profileSelect, profileChoices, n.profile || "");
+      }
       function commit() {
         let url = "";
         if (u) {
@@ -318,6 +352,10 @@
         if (!f) { render(); return; }
         f.node.title = t.value.trim().slice(0, MAX_TITLE);
         if (u) f.node.url = url;
+        if (profileSelect) {
+          if (profileSelect.value) f.node.profile = profileSelect.value;
+          else delete f.node.profile;
+        }
         if (where.value !== parentIdOf(n.id)) {
           next = moveNode(next, n.id, where.value, null, false) || next;
           if (where.value) expanded.add(where.value);
@@ -325,7 +363,7 @@
         save(next);
       }
       function cancel() { editingId = null; setStatus(""); render(); }
-      [t, u, where].filter(Boolean).forEach(function (input) {
+      [t, u, where, profileSelect].filter(Boolean).forEach(function (input) {
         input.addEventListener("keydown", function (e) {
           if (e.key === "Enter") { e.preventDefault(); commit(); }
           else if (e.key === "Escape") { e.preventDefault(); cancel(); }
@@ -336,6 +374,7 @@
       fields.appendChild(t);
       if (u) fields.appendChild(u);
       fields.appendChild(where);
+      if (profileSelect) fields.appendChild(profileSelect);
       const actions = document.createElement("div");
       actions.className = "bm-settings-actions";
       actions.appendChild(button("Save", "Save changes", commit, "btn-primary"));
@@ -392,7 +431,8 @@
           render();
         });
       } else {
-        sub.textContent = n.url;
+        const profileName = signInProfileName(currentSettings, n.profile);
+        sub.textContent = (profileName ? "[" + profileName + "] " : "") + n.url;
       }
       text.appendChild(name);
       text.appendChild(sub);
@@ -702,6 +742,7 @@
 
     function populate(s) {
       if (!s) return;
+      currentSettings = s;
       visibleInput.checked = s.bookmarksBarVisible !== false;
       clickBackgroundInput.checked = s.bookmarksBarClickBackground !== false;
       if (Array.isArray(s.bookmarksBarItems)) {
@@ -713,7 +754,7 @@
       }
     }
 
-    populate(settingsAPI.getSettings());
+    populate(currentSettings);
     settingsAPI.onSettingsChanged(populate);
     loadProfiles();
   });

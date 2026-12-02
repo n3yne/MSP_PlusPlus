@@ -65,6 +65,9 @@ function sanitizeEntry(e, nowIso) {
     password: str(e.password, LIMITS.password),
     url: str(e.url, LIMITS.url).trim(),
     match: e.match === "domain" ? "domain" : "host", // for auto-fill: this site only, or its subdomains too
+    // The sign-in profile this login is for (app 0.8.13+), or "" for any. Its
+    // logins come first in tabs of that profile.
+    profile: typeof e.profile === "string" && /^[a-z0-9]{8}$/.test(e.profile) ? e.profile : "",
     notes: str(e.notes, LIMITS.notes),
     folder: str(e.folder, LIMITS.folder).trim(),
     created: isoOr(e.created, nowIso),
@@ -421,6 +424,7 @@ class VaultSession {
       username: e.username,
       url: e.url,
       match: e.match,
+      profile: e.profile || "",
       folder: e.folder,
       hasPassword: e.password.length > 0,
       updated: e.updated,

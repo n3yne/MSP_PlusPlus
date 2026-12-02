@@ -3,7 +3,9 @@
 //   Left click: open in this tab (Ctrl+click: new tab, Shift+click: new window)
 //   Middle click: open in a new tab, in the background unless the
 //   bookmarksBarClickBackground setting is off (then it switches to the tab)
-//   Right click: Open site / in new tab / in new window / Edit / Delete
+//   Right click: Open site / in new tab / in new window / in a profile / Edit / Delete
+//   A bookmark can be tied to a sign-in profile (app 0.8.13+): it then opens
+//   in a tab in that profile, and shows the profile's letter.
 //   Click a folder: a menu of what's in it (folders inside open to the side).
 //   Drag a bookmark along the bar to reorder it, or onto a folder to put it in.
 // The tab menu gets "Save to Bookmarks Bar". The tree is the bookmarksBarItems
@@ -17,6 +19,10 @@
   const MAX_DEPTH = 8;
   const MAX_TITLE = 200;
   const OPEN_ALL_ASK = 15; // ask before opening more tabs than this at once
+  // A bookmark's sign-in profile: a profile id or "temp" (Temporary).
+  const PROFILE_PATTERN = /^(?:[a-z0-9]{8}|temp)$/;
+  // Sign-in profiles exist in this app (0.8.13+).
+  const profilesOn = !!(api.features && api.features.profiles && typeof api.browser.getProfiles === "function");
 
   let settings = api.getSettings();
   let items = sanitize(settings.bookmarksBarItems, 0);
@@ -41,7 +47,10 @@
       if (n.type === "folder") {
         return depth < MAX_DEPTH ? { id: n.id, title: title, type: "folder", children: sanitize(n.children, depth + 1) } : null;
       }
-      return typeof n.url === "string" && isWebUrl(n.url) ? { id: n.id, title: title, url: n.url } : null;
+      if (typeof n.url !== "string" || !isWebUrl(n.url)) return null;
+      const b = { id: n.id, title: title, url: n.url };
+      if (typeof n.profile === "string" && PROFILE_PATTERN.test(n.profile)) b.profile = n.profile;
+      return b;
     }).filter(Boolean);
   }
 
@@ -56,6 +65,30 @@
   }
 
   function clone(list) { return JSON.parse(JSON.stringify(list)); }
+
+  // ---------- sign-in profiles ----------
+
+  function profileList() {
+    if (!profilesOn) return [];
+    try { return api.browser.getProfiles() || []; } catch { return []; }
+  }
+
+  // The profile a bookmark opens in, if it has one that still exists:
+  // { id, name, color, temporary }, else null (no profile, or it was deleted).
+  function bookmarkProfile(b) {
+    if (!b || !b.profile || !profilesOn) return null;
+    return profileList().find(function (p) { return p.id === b.profile; }) || null;
+  }
+
+  // The coloured letter for a profile, using the app's own badge style.
+  function profileBadge(profile) {
+    const badge = document.createElement("span");
+    badge.className = "profile-badge bm-profile-badge" + (profile.temporary ? " profile-badge-temp" : "");
+    badge.textContent = (Array.from(String(profile.name || "").trim())[0] || "?").toUpperCase();
+    badge.style.backgroundColor = profile.color;
+    badge.title = profile.name + " profile";
+    return badge;
+  }
 
   function countAll(list) {
     return list.reduce(function (sum, n) { return sum + 1 + (isFolder(n) ? countAll(n.children) : 0); }, 0);
@@ -181,9 +214,12 @@
     return save(next).then(function () { return node; });
   }
 
-  function addBookmark(title, url, folderId) {
+  // profile: the sign-in profile id it opens in ("" or left out for none).
+  function addBookmark(title, url, folderId, profile) {
     if (!isWebUrl(url)) return Promise.resolve(null);
-    return addNode({ id: newId(), title: String(title || "").trim().slice(0, MAX_TITLE), url: url }, folderId);
+    const node = { id: newId(), title: String(title || "").trim().slice(0, MAX_TITLE), url: url };
+    if (typeof profile === "string" && PROFILE_PATTERN.test(profile)) node.profile = profile;
+    return addNode(node, folderId);
   }
 
   // ---------- the bar ----------
@@ -247,6 +283,11 @@
         el.title = displayTitle(n) + "\n" + n.url;
       }
       el.appendChild(makeIcon(n));
+      const profile = isFolder(n) ? null : bookmarkProfile(n);
+      if (profile) {
+        el.appendChild(profileBadge(profile));
+        el.title += "\nOpens in the " + profile.name + " profile";
+      }
       const label = document.createElement("span");
       label.className = "bm-label";
       label.textContent = displayTitle(n);
@@ -286,13 +327,36 @@
 
   // ---------- opening ----------
 
-  function open(b, where) {
+  // profileId (optional): open in this sign-in profile instead of the
+  // bookmark's own. A bookmark tied to a profile opened "in this tab" from a
+  // tab in another profile opens in a new tab instead, as a tab can't change
+  // profile. One without a profile opens in this tab, or on Default in a new one.
+  function open(b, where, profileId) {
     if (!b || isFolder(b) || !isWebUrl(b.url)) return;
+    const own = bookmarkProfile(b);
+    const profile = typeof profileId === "string" ? profileId : (own ? own.id : "");
     if (where === "click") where = settings.bookmarksBarClickBackground === false ? "tab" : "background";
-    if (where === "tab") api.browser.newTab(b.url, { activate: true });
-    else if (where === "background") api.browser.newTab(b.url, { activate: false });
-    else if (where === "window") api.browser.newWindow(b.url);
+    if (where === "current" && profilesOn && (profile || typeof profileId === "string")) {
+      const active = api.browser.getActiveTab();
+      const activeProfile = active && active.profile ? active.profile.id : "";
+      if (!active || activeProfile !== profile) where = "tab";
+    }
+    const opts = profilesOn && profile ? { profile: profile } : {};
+    if (where === "tab") api.browser.newTab(b.url, Object.assign({ activate: true }, opts));
+    else if (where === "background") api.browser.newTab(b.url, Object.assign({ activate: false }, opts));
+    else if (where === "window") api.browser.newWindow(b.url, opts);
     else api.browser.navigate(b.url);
+  }
+
+  // "Open in profile" submenu: every sign-in profile, the bookmark's own ticked.
+  function profileEntries(b) {
+    const own = bookmarkProfile(b);
+    return profileList().map(function (p) {
+      return {
+        label: p.name + (own ? (own.id === p.id ? " ✓" : "") : (p.id === "" ? " ✓" : "")),
+        onClick: function () { open(b, "tab", p.id); },
+      };
+    });
   }
 
   // Opens every bookmark in a folder (and the folders inside it) in new tabs:
@@ -301,7 +365,7 @@
     const list = bookmarksIn(folder);
     if (!list.length) return;
     const go = function () {
-      list.forEach(function (b, i) { api.browser.newTab(b.url, { activate: i === 0 }); });
+      list.forEach(function (b, i) { open(b, i === 0 ? "tab" : "background"); });
     };
     if (list.length <= OPEN_ALL_ASK) { go(); return; }
     api.ui.confirm('Open all ' + list.length + ' bookmarks in "' + displayTitle(folder) + '" in new tabs?').then(function (ok) {
@@ -587,10 +651,11 @@
       { label: "Open site", onClick: function () { open(n, "current"); } },
       { label: "Open site in new tab", onClick: function () { open(n, "tab"); } },
       { label: "Open site in new window", onClick: function () { open(n, "window"); } },
+    ].concat(profilesOn ? [{ label: "Open in profile", submenu: function () { return profileEntries(n); } }] : []).concat([
       "-",
       { label: "Edit bookmark…", onClick: function () { editBookmark(n); } },
       { label: "Delete bookmark", danger: true, onClick: function () { deleteNode(n); } },
-    ], { x: x, y: y });
+    ]), { x: x, y: y });
   }
 
   function showBarMenu(x, y) {
@@ -669,6 +734,7 @@
     '  <label class="bm-dialog-label bm-dialog-url-row">URL<input type="text" class="bm-dialog-input" name="url" maxlength="2048" spellcheck="false" placeholder="https://example.com" /></label>' +
     '  <p class="bm-dialog-error" hidden>Enter a web address, such as https://example.com</p>' +
     '  <label class="bm-dialog-label">Folder<select class="bm-dialog-input" name="folder"></select></label>' +
+    '  <label class="bm-dialog-label bm-dialog-profile-row" hidden>Sign-in profile<select class="bm-dialog-input" name="profile"></select></label>' +
     '  <div class="confirm-buttons">' +
     '    <button type="button" class="btn btn-primary bm-dialog-save">Save</button>' +
     '    <button type="button" class="btn btn-secondary bm-dialog-cancel">Cancel</button>' +
@@ -680,6 +746,8 @@
   const urlInput = dialog.querySelector('input[name="url"]');
   const urlRow = dialog.querySelector(".bm-dialog-url-row");
   const folderSelect = dialog.querySelector('select[name="folder"]');
+  const profileRow = dialog.querySelector(".bm-dialog-profile-row");
+  const profileSelect = dialog.querySelector('select[name="profile"]');
   const dialogError = dialog.querySelector(".bm-dialog-error");
   let dialogDone = null;
   let dialogIsFolder = false;
@@ -715,6 +783,17 @@
     urlInput.classList.remove("invalid");
     const node = opts.nodeId ? findNode(opts.nodeId) : null;
     fillFolderSelect(folderChoices(node && isFolder(node) ? node.id : null, node ? folderDepth(node) : (dialogIsFolder ? 1 : 0)), opts.folderId || "");
+    // Which sign-in profile the bookmark opens in (app 0.8.13+, not for folders).
+    const profiles = dialogIsFolder ? [] : profileList();
+    profileRow.hidden = profiles.length === 0;
+    profileSelect.textContent = "";
+    profiles.forEach(function (p) {
+      const o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.id ? p.name : "Default (or this tab's profile)";
+      profileSelect.appendChild(o);
+    });
+    profileSelect.value = profiles.some(function (p) { return p.id === opts.profile; }) ? opts.profile : "";
     dialog.classList.add("visible");
     // A focused page keeps keyboard focus unless the window takes it back.
     const active = api.browser.getActiveTab();
@@ -743,7 +822,12 @@
         return;
       }
     }
-    closeDialog({ title: titleInput.value.trim().slice(0, MAX_TITLE), url: url, folderId: folderSelect.value });
+    closeDialog({
+      title: titleInput.value.trim().slice(0, MAX_TITLE),
+      url: url,
+      folderId: folderSelect.value,
+      profile: profileRow.hidden ? undefined : profileSelect.value,
+    });
   }
   dialog.querySelector(".bm-dialog-save").addEventListener("click", submitDialog);
   dialog.querySelector(".bm-dialog-cancel").addEventListener("click", function () { closeDialog(null); });
@@ -765,6 +849,10 @@
     if (!found) return;
     found.node.title = res.title;
     if (!isFolder(n)) found.node.url = res.url;
+    if (!isFolder(n) && typeof res.profile === "string") {
+      if (res.profile) found.node.profile = res.profile;
+      else delete found.node.profile;
+    }
     if (res.folderId !== parentId(n.id)) {
       next = moveNode(next, n.id, res.folderId, null, false) || next;
     }
@@ -772,7 +860,7 @@
   }
 
   function editBookmark(b) {
-    openDialog({ heading: "Edit bookmark", title: b.title, url: b.url, folderId: parentId(b.id), nodeId: b.id }).then(function (res) {
+    openDialog({ heading: "Edit bookmark", title: b.title, url: b.url, folderId: parentId(b.id), nodeId: b.id, profile: b.profile || "" }).then(function (res) {
       if (res) applyEdit(b, res);
     });
   }
@@ -785,7 +873,7 @@
 
   function newBookmark(folderId) {
     openDialog({ heading: "Add bookmark", folderId: folderId }).then(function (res) {
-      if (res) addBookmark(res.title, res.url, res.folderId);
+      if (res) addBookmark(res.title, res.url, res.folderId, res.profile);
     });
   }
 
@@ -806,7 +894,7 @@
     let url = "";
     let title = "";
     try { url = active.webview.getURL(); title = active.webview.getTitle(); } catch { /* not ready */ }
-    return { url: url, title: title };
+    return { url: url, title: title, profile: active.profile || null };
   }
 
   // Highlights a bookmark, or the folder on the bar that holds it.
@@ -821,8 +909,10 @@
 
   function saveTab(tab) {
     if (!tab || !isWebUrl(tab.url)) return;
-    // Already bookmarked: point it out instead of adding it twice.
-    const existing = flatten(items, []).find(function (x) { return x.node.url === tab.url; });
+    // A tab in a sign-in profile is bookmarked in that profile.
+    const profile = tab.profile && tab.profile.id ? tab.profile.id : "";
+    // Already bookmarked (in the same profile): point it out instead of adding it twice.
+    const existing = flatten(items, []).find(function (x) { return x.node.url === tab.url && (x.node.profile || "") === profile; });
     if (existing) {
       flash(existing.node.id);
       if (existing.path.length) {
@@ -834,7 +924,7 @@
       visible = true;
       window.backupAPI.saveSettings({ bookmarksBarVisible: true });
     }
-    addBookmark(tab.title, tab.url, "").then(function (b) { if (b) flash(b.id); });
+    addBookmark(tab.title, tab.url, "", profile).then(function (b) { if (b) flash(b.id); });
   }
 
   if (typeof api.ui.addTabMenuItem === "function") {
@@ -859,10 +949,11 @@
           const b = x.node;
           let host = "";
           try { host = new URL(b.url).hostname; } catch { /* checked by sanitize */ }
+          const profile = bookmarkProfile(b);
           return {
             id: b.id,
             title: displayTitle(b),
-            subtitle: (x.path.length ? x.path.join(" › ") + " · " : "") + b.url,
+            subtitle: (profile ? profile.name + " profile · " : "") + (x.path.length ? x.path.join(" › ") + " · " : "") + b.url,
             keywords: (host ? [host, "bookmark"] : ["bookmark"]).concat(x.path),
             run: function () { open(b, "current"); },
             runInNewTab: function () { open(b, "tab"); },

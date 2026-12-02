@@ -280,9 +280,24 @@
       return null; // the page hasn't attached yet
     }
   }
-  // Tells main.js which page Ctrl+Shift+F should fill.
+  // The tab's sign-in profile id ("" for Default or before app 0.8.13).
+  function profileIdOf(t) {
+    return t && t.profile && !t.profile.temporary ? t.profile.id : "";
+  }
+  // The sign-in profiles an entry can be for (app 0.8.13+), without
+  // Temporary (nothing in it lasts): [] when the app has none.
+  function vaultProfiles() {
+    if (!api.features || !api.features.profiles || !api.browser || typeof api.browser.getProfiles !== "function") return [];
+    try { return api.browser.getProfiles().filter(function (p) { return p.id && !p.temporary; }); } catch { return []; }
+  }
+  function profileName(id) {
+    const p = id ? vaultProfiles().find(function (x) { return x.id === id; }) : null;
+    return p ? p.name : "";
+  }
+  // Tells main.js which page Ctrl+Shift+F should fill, and its profile.
   function sendActiveTab() {
-    if (typeof api.send === "function") api.send(PLUGIN_ID, "active-tab", { webContentsId: webContentsIdOf(activeTab()) });
+    const t = activeTab();
+    if (typeof api.send === "function") api.send(PLUGIN_ID, "active-tab", { webContentsId: webContentsIdOf(t), profile: profileIdOf(t) });
   }
 
   async function loadMatches() {
@@ -295,7 +310,7 @@
       return;
     }
     // With the tab, logins for a sign-in frame inside the page are listed too.
-    const res = await call("matching", { url: url, webContentsId: webContentsIdOf(t) });
+    const res = await call("matching", { url: url, webContentsId: webContentsIdOf(t), profile: profileIdOf(t) });
     pageUrl = url;
     pageMatches = res.ok ? res.matches || [] : [];
     renderMatches();
@@ -320,6 +335,7 @@
         h("div", { className: "pv-row-main" }, [
           h("div", { className: "pv-row-name" }, [m.name]),
           m.username ? h("div", { className: "pv-muted pv-row-sub" }, [m.username]) : null,
+          profileName(m.profile) ? h("div", { className: "pv-muted pv-row-sub", title: "Saved for this sign-in profile" }, ["for " + profileName(m.profile)]) : null,
           m.frame ? h("div", { className: "pv-muted pv-row-sub", title: "The sign-in box is in a frame from " + m.frame + " inside this page" }, ["in a frame · " + m.frame]) : null,
         ]),
         button("Fill", function () { fill(m.id); }, "pv-primary-small",
@@ -566,7 +582,8 @@
     generatorOpen = false;
     flashMsg = null;
     if (!id) {
-      editing = Object.assign({ id: null, name: "", username: "", password: "", url: "", match: "host", notes: "", folder: folder || "" }, prefill || {});
+      // A new login from a tab in a sign-in profile is for that profile.
+      editing = Object.assign({ id: null, name: "", username: "", password: "", url: "", match: "host", profile: profileIdOf(activeTab()), notes: "", folder: folder || "" }, prefill || {});
       view = "edit";
       render();
       return;
@@ -596,6 +613,11 @@
       "Ignored for names anyone can have a subdomain of, such as github.io or co.uk." }, [
       sub, " Also auto-fill on its subdomains",
     ]);
+    // Which sign-in profile the login is for (app 0.8.13+).
+    const profiles = vaultProfiles();
+    const prof = profiles.length ? h("select", { className: "pv-input", title: "Its logins are offered first in tabs of this profile" },
+      [h("option", { value: "" }, ["Any profile"])].concat(profiles.map(function (p) { return h("option", { value: p.id }, [p.name]); }))) : null;
+    if (prof) prof.value = profiles.some(function (p) { return p.id === e.profile; }) ? e.profile : "";
     const fold = h("input", { className: "pv-input", value: e.folder, maxlength: "100", list: "pv-folders", placeholder: "Optional" });
     const datalist = h("datalist", { id: "pv-folders" }, folderList(entries).map(function (f) { return h("option", { value: f }); }));
     const notes = h("textarea", { className: "pv-input pv-notes", maxlength: "10000", rows: "4" });
@@ -607,9 +629,11 @@
         name: name.value, username: user.value, password: pw.value, url: url.value,
         match: sub.checked ? "domain" : "host", folder: fold.value, notes: notes.value,
       });
+      if (prof) editing.profile = prof.value;
     }
     [name, user, pw, url, fold, notes].forEach(function (el) { el.addEventListener("input", keep); });
     sub.addEventListener("change", keep);
+    if (prof) prof.addEventListener("change", keep);
 
     const show = button("Show", function () {
       pw.type = pw.type === "password" ? "text" : "password";
@@ -653,6 +677,7 @@
       }) : null,
       field("Website", url),
       subLabel,
+      prof ? field("Sign-in profile", prof) : null,
       field("Folder", fold), datalist,
       field("Notes", notes),
       h("div", { className: "pv-actions" }, [

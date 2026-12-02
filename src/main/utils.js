@@ -7,6 +7,7 @@
 const SiteColors = require("../shared/site-colors");
 const SidePanelSplit = require("../shared/side-panel-split");
 const PluginStages = require("../shared/plugin-stages");
+const Profiles = require("../shared/profiles");
 
 const DEFAULT_SETTINGS = {
   sidePanelEnabled: true,
@@ -59,6 +60,12 @@ const DEFAULT_SETTINGS = {
   // pop-outs (and the Copilot window), as Edge does, so Conditional Access sees a
   // known device. See windows-sso.js. Replaces AI Features' aiWebDeviceSso.
   windowsDeviceSignOn: true,
+  // Sign-in profiles (Settings > General > Profiles): [{ id, name, color,
+  // deviceSignOn }]. Each tab uses Default, one of these or Temporary; see
+  // profiles.js. deviceSignOn: false keeps device sign-on out of that profile.
+  profiles: [],
+  // Device sign-on in the built-in Temporary profile.
+  temporaryProfileDeviceSignOn: true,
   // Tray and Startup (tray-startup.js). closeToTray: closing the main window
   // hides it to a tray icon instead of quitting. startWithWindows: start when you
   // sign in to Windows. startHiddenInTray: that automatic start stays in the tray.
@@ -99,6 +106,8 @@ function validateSettings(s) {
     if (s[key] !== undefined && typeof s[key] !== "boolean") return false;
   }
   if (!SiteColors.validOverrides(s.siteTabColorOverrides)) return false;
+  if (!Profiles.validProfiles(s.profiles)) return false;
+  if (s.temporaryProfileDeviceSignOn !== undefined && typeof s.temporaryProfileDeviceSignOn !== "boolean") return false;
   if (s.dismissedReleaseVersion !== undefined && (typeof s.dismissedReleaseVersion !== "string" || s.dismissedReleaseVersion.length > 20)) return false;
   return true;
 }
@@ -125,13 +134,18 @@ function migrateCoreSettings(raw) {
 
 // Which saved tabs to open at startup, from open-tabs.json's entries (old
 // builds saved bare URL strings) and the restoreTabs setting. Returns
-// { tabs: [{ url, pinned }], openHome } where openHome means also open a Home
-// URL tab and show it, because the last session's other tabs were left closed.
+// { tabs: [{ url, pinned, profile? }], openHome } where openHome means also open
+// a Home URL tab and show it, because the last session's other tabs were left
+// closed. profile is the sign-in profile id of a tab not on Default.
 function tabsToRestore(saved, restoreTabs) {
   const list = (Array.isArray(saved) ? saved : [])
     .map((item) => (typeof item === "string" ? { url: item, pinned: false } : item))
     .filter((item) => item && typeof item.url === "string" && item.url)
-    .map((item) => ({ url: item.url, pinned: item.pinned === true }));
+    .map((item) => {
+      const tab = { url: item.url, pinned: item.pinned === true };
+      if (Profiles.isProfileId(item.profile)) tab.profile = item.profile;
+      return tab;
+    });
   if (restoreTabs !== false) return { tabs: list, openHome: list.length === 0 };
   return { tabs: list.filter((t) => t.pinned), openHome: true };
 }

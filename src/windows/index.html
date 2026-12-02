@@ -15,7 +15,8 @@
         <!-- Tab Bar -->
         <div id="tab-bar">
           <div id="tab-list"></div>
-          <button type="button" id="btn-new-tab" title="New tab">+</button>
+          <button type="button" id="btn-new-tab" title="New tab (right-click to pick a sign-in profile)">+</button>
+          <button type="button" id="btn-new-tab-profile" title="New tab in a sign-in profile" aria-haspopup="menu">&#9662;</button>
           <button type="button" id="btn-downloads" class="nav-btn" title="Downloads">&#8659;</button>
           <button type="button" id="btn-notifications" class="nav-btn" title="Notifications">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -158,6 +159,10 @@
       <div class="context-menu-item" data-action="move-top" role="menuitem">&#11014; Move Tab to Top</div>
     </div>
 
+    <!-- Sign-in profile picker: the ▾ beside +, right-click on +, and a tab's
+         "Reopen in Profile…" (filled in by renderer.js) -->
+    <div id="profile-menu" class="context-menu" role="menu"></div>
+
     <div id="tab-context-menu" class="context-menu">
       <div class="context-menu-item" data-action="refresh">&#8635; Refresh Tab</div>
       <div class="context-menu-item" data-action="reopen-closed">&#8630; Reopen Closed Tab</div>
@@ -175,6 +180,7 @@
       <div class="context-menu-item" data-action="duplicate">
         📑 Duplicate Tab
       </div>
+      <div class="context-menu-item" data-action="reopen-profile">👤 Reopen in Profile…</div>
       <div class="context-menu-item" data-action="pin">📌 Pin Tab</div>
       <div class="context-menu-item" data-action="unpin">📌 Unpin Tab</div>
       <!-- Items plugins add with pluginAPI.ui.addTabMenuItem -->
@@ -205,6 +211,7 @@
     <script src="../shared/command-palette.js"></script>
     <script src="../shared/unread-tabs.js"></script>
     <script src="../shared/site-colors.js"></script>
+    <script src="../shared/profiles.js"></script>
     <script src="../shared/ticket-preview.js"></script>
     <script src="../shared/safe-html.js"></script>
     <script src="../shared/plugin-stages.js"></script>

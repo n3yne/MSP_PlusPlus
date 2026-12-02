@@ -26,7 +26,7 @@ The folder is still called `note-backups` from before Note Backup became a plugi
 | File | Access | What it holds |
 |---|---|---|
 | `settings.json` | R W | All app and plugin settings, including bookmarks and canned responses. Freshservice, ConnectWise Manage and AI API keys are stored encrypted (Windows DPAPI or the macOS keychain, through Electron's `safeStorage`). |
-| `open-tabs.json` | R W | Tabs open at close, reopened on the next launch. |
+| `open-tabs.json` | R W | Tabs open at close, reopened on the next launch, with each tab's [sign-in profile](browser.md#sign-in-profiles) (Temporary tabs aren't saved). |
 | `main-window-state.json` | R W | Main window size, position and maximized state. |
 | `site-permissions.json` | R W | Saved Allow / Block answers to site permission prompts. Cleared by the reset button in Settings → General. |
 | `plugins-config.json` | R W | Which plugins are turned on. |
@@ -102,6 +102,7 @@ Electron (Chromium) keeps the browsing data for the tabs here. This is where you
 - `Preferences`, `Crashpad\`, the single-instance lock files and other Chromium housekeeping files
 - `Partitions\fspp-m365-auth\` – a separate profile used only by the Microsoft 365 sign-in window
 - `Partitions\msp-copilot-web\` – a separate profile used only by the Copilot website window (AI Features, Copilot website provider). Cleared by **Sign out**.
+- `Partitions\profile-<id>\` – the sign-ins of each [sign-in profile](browser.md#sign-in-profiles) you add (0.8.13+), laid out like the Default ones above. Deleting a profile in Settings wipes its data at once and removes the folder at the next start. The Temporary profile is kept in memory only and never written here.
 
 ## Install and update locations (Windows)
 

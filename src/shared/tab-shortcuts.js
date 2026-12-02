@@ -5,8 +5,10 @@
   "use strict";
 
   // The action for a key press, or null:
-  //   { action: "new-tab" | "close-tab" | "reopen-closed" | "next-tab" |
-  //             "prev-tab" | "last-tab" | "find" | "command-palette" }
+  //   { action: "new-tab" | "new-temp-tab" | "close-tab" | "reopen-closed" |
+  //             "next-tab" | "prev-tab" | "last-tab" | "find" | "command-palette" }
+  // Ctrl+Shift+N opens a tab in the Temporary sign-in profile, like a private
+  // window in a browser.
   //   { action: "select-tab", index: 0-7 }   (Ctrl+1 to Ctrl+8)
   // Ctrl+9 is the last tab, as in browsers. Accepts Electron's input object
   // (before-input-event) and DOM KeyboardEvents alike.
@@ -22,6 +24,7 @@
     if (!shift && key === "PageDown") return { action: "next-tab" };
     if (!shift && key === "PageUp") return { action: "prev-tab" };
     if (lower === "t") return { action: shift ? "reopen-closed" : "new-tab" };
+    if (shift && lower === "n") return { action: "new-temp-tab" };
     if (shift) return null;
     if (lower === "w") return { action: "close-tab" };
     if (lower === "f") return { action: "find" };

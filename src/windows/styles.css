@@ -2591,3 +2591,130 @@ body[data-theme="light"] .plugin-badge-stage-stable    { color: #1e8449; }
 .plugin-deprecated-note .plugin-deprecated-status.error {
   color: var(--warning);
 }
+
+/* ===== Sign-in profiles (shared/profiles.js) ===== */
+/* The coloured letter on a tab, the profile picker, pop-out windows and Settings. */
+.profile-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.profile-badge[hidden] {
+  display: none;
+}
+
+/* Temporary: a dashed ring, so it reads as "not kept". */
+.profile-badge-temp {
+  border: 1.5px dashed #fff;
+  box-sizing: border-box;
+}
+
+/* Default in the picker: an empty ring. */
+.profile-badge-default {
+  background: transparent;
+  border: 1.5px solid var(--text-muted);
+  box-sizing: border-box;
+}
+
+.tab-item.tab-has-profile .tab-title {
+  margin-left: -2px;
+}
+
+#btn-new-tab-profile {
+  flex-shrink: 0;
+  width: 18px;
+  height: 28px;
+  margin: 0 4px 0 -4px;
+  border: 1px solid var(--border);
+  border-left: none;
+  border-radius: 0 4px 4px 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.15s;
+}
+
+#btn-new-tab-profile:hover {
+  background: var(--accent);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.profile-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-menu-current {
+  font-weight: 600;
+}
+
+.child-profile-badge {
+  width: 20px;
+  height: 20px;
+  margin: 0 4px;
+  font-size: 11px;
+}
+
+.profile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 4px;
+}
+
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.profile-name-input {
+  flex: 1 1 160px;
+  min-width: 120px;
+  max-width: 280px;
+}
+
+.profile-color-spacer {
+  width: 32px;
+  flex-shrink: 0;
+}
+
+.profile-builtin-name {
+  flex: 1 1 auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.profile-sso {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.profile-delete-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}

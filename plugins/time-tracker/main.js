@@ -55,6 +55,9 @@ function sanitizeTimer(t) {
     billable: t.billable === false ? false : true,
     loggedAt: isoOrNull(t.loggedAt),
     loggedMinutes: Number.isInteger(loggedMinutes) && loggedMinutes > 0 ? loggedMinutes : 0,
+    // The site timer (a Freshservice time entry) this timer runs, if synced.
+    remoteEntryId: /^\d{1,20}$/.test(String(t.remoteEntryId || "")) ? String(t.remoteEntryId) : "",
+    remoteRunning: t.remoteRunning === true && /^\d{1,20}$/.test(String(t.remoteEntryId || "")),
   };
 }
 
@@ -136,11 +139,13 @@ module.exports = {
     timeTrackerOneAtATime: true,
     timeTrackerAutoStart: false,
     timeTrackerBillable: true,
+    timeTrackerSiteTimers: false,
+    timeTrackerPickUpSiteTimers: true,
   },
 
   validateSettings: function (s) {
     if (s.timeTrackerRoundTo !== undefined && !ROUND_TO_CHOICES.includes(s.timeTrackerRoundTo)) return false;
-    for (const k of ["timeTrackerOneAtATime", "timeTrackerAutoStart", "timeTrackerBillable"]) {
+    for (const k of ["timeTrackerOneAtATime", "timeTrackerAutoStart", "timeTrackerBillable", "timeTrackerSiteTimers", "timeTrackerPickUpSiteTimers"]) {
       if (s[k] !== undefined && typeof s[k] !== "boolean") return false;
     }
     return true;

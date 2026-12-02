@@ -565,6 +565,30 @@ describe("freshservice time entry", () => {
     expect(res).toEqual({ ok: true, message: "Added a 01:05 time entry to change #45 in Freshservice." });
   });
 
+  test("passes the Freshservice timer's entry, so the log finishes it", async () => {
+    const { adapter: a, calls } = loadAdapter({ invoke: () => ({ ok: true, timeSpent: "00:20", finished: true }) });
+    const res = await a.timeEntry.log({
+      url: "https://acme.freshservice.com/a/tickets/42", record: { id: "42", label: "#42" },
+      minutes: 20, note: "", billable: true, entryId: "77", timerRunning: true,
+    });
+    expect(calls[0][2]).toMatchObject({ id: "42", entryId: "77", timerRunning: true });
+    expect(res.message).toBe("Finished the Freshservice timer's time entry on #42 at 00:20.");
+  });
+
+  test("the timer calls go to the timer handlers with the record and host", async () => {
+    const { adapter: a, calls } = loadAdapter({ invoke: () => ({ ok: true }) });
+    const ctx = { url: "https://acme.freshservice.com/a/changes/45", record: { kind: "change", id: "45" }, entryId: "9", billable: false };
+    expect(a.timeEntry.timer.name).toBe("Freshservice");
+    await a.timeEntry.timer.get(ctx);
+    await a.timeEntry.timer.start(ctx);
+    await a.timeEntry.timer.stop(ctx);
+    expect(calls).toEqual([
+      ["freshservice", "timer-get", { kind: "change", id: "45", host: "acme.freshservice.com", entryId: "9" }],
+      ["freshservice", "timer-start", { kind: "change", id: "45", host: "acme.freshservice.com", entryId: "9", billable: false }],
+      ["freshservice", "timer-stop", { kind: "change", id: "45", host: "acme.freshservice.com", entryId: "9" }],
+    ]);
+  });
+
   test("a record with no kind is logged as a ticket", async () => {
     const { adapter: a, calls } = loadAdapter({ invoke: () => ({ ok: true, timeSpent: "00:30" }) });
     const res = await a.timeEntry.log({ url: "not a url", record: { id: "7" }, minutes: 30 });

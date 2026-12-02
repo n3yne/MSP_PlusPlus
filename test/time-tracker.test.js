@@ -149,6 +149,18 @@ describe("time-tracker main", () => {
     expect(store.timers[1].note.length).toBe(4000);
   });
 
+  test("the site timer settings and fields are checked", () => {
+    expect(ttMain.defaultSettings.timeTrackerSiteTimers).toBe(false);
+    expect(ttMain.defaultSettings.timeTrackerPickUpSiteTimers).toBe(true);
+    expect(ttMain.validateSettings({ timeTrackerSiteTimers: true, timeTrackerPickUpSiteTimers: false })).toBe(true);
+    expect(ttMain.validateSettings({ timeTrackerSiteTimers: "on" })).toBe(false);
+    const t = (x) => ttMain.sanitizeTimer(Object.assign({ id: "a", key: "1" }, x));
+    expect(t({ remoteEntryId: "77", remoteRunning: true })).toMatchObject({ remoteEntryId: "77", remoteRunning: true });
+    expect(t({ remoteEntryId: 77, remoteRunning: "yes" })).toMatchObject({ remoteEntryId: "77", remoteRunning: false });
+    expect(t({ remoteEntryId: "7/../8", remoteRunning: true })).toMatchObject({ remoteEntryId: "", remoteRunning: false });
+    expect(t({})).toMatchObject({ remoteEntryId: "", remoteRunning: false });
+  });
+
   test("sanitizeStore caps the number of timers", () => {
     const timers = Array.from({ length: 250 }, (_, i) => ({ id: "t" + i, key: String(i), siteId: "s" }));
     expect(ttMain.sanitizeStore({ timers }).timers).toHaveLength(ttMain.MAX_TIMERS);
@@ -299,5 +311,27 @@ describe("time-tracker main: saving", () => {
     }
     expect(res.ok).toBe(false);
     fsx.rmSync(t.dir, { recursive: true, force: true });
+  });
+});
+
+describe("time-tracker site timer helpers", () => {
+  test("adoptRemoteTime only ever adds time", () => {
+    const t = { accumulatedMs: 10 * 60000, runningSince: null };
+    tt.adoptRemoteTime(t, 25 * 60000, 0);
+    expect(t.accumulatedMs).toBe(25 * 60000);
+    tt.adoptRemoteTime(t, 5 * 60000, 0);
+    expect(t.accumulatedMs).toBe(25 * 60000);
+    const running = { accumulatedMs: 0, runningSince: 1000 };
+    tt.adoptRemoteTime(running, 60000, 31000); // 30 s on it already
+    expect(tt.elapsedMs(running, 31000)).toBe(60000);
+  });
+
+  test("newlyPaused lists the timers one at a time just paused", () => {
+    const a = { runningSince: 1 };
+    const b = { runningSince: 1 };
+    const c = { runningSince: null };
+    const before = new Set([a, b]);
+    tt.startTimer([a, b, c], c, 5, true);
+    expect(tt.newlyPaused(before, [a, b, c])).toEqual([a, b]);
   });
 });

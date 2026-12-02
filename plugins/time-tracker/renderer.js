@@ -15,6 +15,13 @@
 // started (runningSince), so the clock is always computed from Date.now() and
 // never drifts; running timers are paused when the window closes.
 //
+// With "Sync timers with Freshservice timers" on, a timer on a record whose
+// site adapter has timeEntry.timer (Freshservice) also runs the agent's timer
+// on that record in the site: starting or resuming starts it, pausing stops
+// it, and Log time finishes that same time entry. Opening a record where the
+// agent's site timer is running picks it up. All of it happens only when the
+// agent acts or opens a record, never on a schedule (API rate limits).
+//
 // The pure helpers at the top are exported for tests when loaded under Node.
 /* global module */
 (function () {
@@ -169,6 +176,21 @@
     return timers;
   }
 
+  // Picking up a site timer: the timer takes the site's time when that's more
+  // than it has (the site's timer may have run while MSP++ was closed, or
+  // been started before MSP++ knew about it). Never takes time off.
+  function adoptRemoteTime(timer, remoteMs, now) {
+    const extra = Math.round(Number(remoteMs) || 0) - elapsedMs(timer, now);
+    if (extra > 0) timer.accumulatedMs = (Number(timer.accumulatedMs) || 0) + extra;
+    return timer;
+  }
+
+  // The timers that were running before and aren't now (one at a time paused
+  // them), so their site timers can be stopped too.
+  function newlyPaused(before, timers) {
+    return timers.filter(function (t) { return before.has(t) && !t.runningSince; });
+  }
+
   function newId() {
     return "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
@@ -249,7 +271,7 @@
     module.exports = {
       elapsedMs, roundMinutes, formatClock, formatHM, decimalHours, parseDuration,
       buildCopyText, timerName, sameRecord, pauseTimer, startTimer, adjustTimer, pruneTimers, resumeAfterCrash,
-      hostOf, sleepGapMs, pickTimerWebview,
+      hostOf, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused,
       dayKey, shiftDay, makeLogEntry, summarizeDay, buildSummaryText,
     };
     return;
@@ -275,6 +297,8 @@
 
   function roundTo() { return Number(settings.timeTrackerRoundTo) || 1; }
   function oneAtATime() { return settings.timeTrackerOneAtATime !== false; }
+  function syncOn() { return settings.timeTrackerSiteTimers === true; }
+  function pickUpOn() { return syncOn() && settings.timeTrackerPickUpSiteTimers !== false; }
 
   api.events.on("settings:changed", function (s) {
     settings = s;
@@ -313,6 +337,12 @@
     if (!loaded) return;
     const now = Date.now();
     timers.forEach(function (t) { pauseTimer(t, now); });
+    // Best effort: the window may be gone before the site answers. remoteRunning
+    // stays set, so the next start stops any timer this didn't reach.
+    timers.forEach(function (t) {
+      const st = t.remoteRunning ? siteTimerOf(t, true) : null;
+      if (st) { try { st.stop(remoteCtx(t)); } catch { /* closing anyway */ } }
+    });
     clearTimeout(saveTimer);
     try { api.send(PLUGIN_ID, "save-sync", { timers: timers, log: log, savedAt: now }); } catch { /* closing anyway */ }
   });
@@ -368,10 +398,15 @@
         scheduleSave();
       }
     }
+    let autoStarted = false;
     if (changed && rec && loaded && settings.timeTrackerAutoStart === true) {
       const t = findTimer(rec);
-      if (!t || !t.runningSince) start(rec);
+      if (!t || !t.runningSince) { start(rec); autoStarted = true; }
     }
+    // Starting already looks for a running site timer, so only look here when
+    // nothing was started.
+    if (changed && rec && loaded && !autoStarted && !sameRecord(rec, lastPickUpRecord)) pickUp(rec);
+    else if (changed && !rec) lastPickUpRecord = null;
     // Only when something changed: rebuilding the panel every few seconds
     // jumps its scroll and can swallow a click.
     if (changed || touched) render();
@@ -411,12 +446,192 @@
     scheduleDetect(100);
   });
   api.events.on("ticket:changed", function () { scheduleDetect(100); });
-  api.sites.onRegistered(function () { scheduleDetect(300); });
+  api.sites.onRegistered(function () {
+    scheduleDetect(300);
+    if (loaded) stopStrayRemoteTimers();
+  });
 
   // ===================== Timer actions =====================
 
   function findTimer(rec) {
     return timers.find(function (t) { return sameRecord(t, rec); }) || null;
+  }
+
+  // ===================== Site timers =====================
+  // The site adapter's timeEntry.timer ({ name, get, start, stop }), when the
+  // timer's record can have one. anyway: also when sync is off, to stop a
+  // site timer started before it was turned off.
+  function siteTimerOf(t, anyway) {
+    if (!t || !t.recordId || (!anyway && !syncOn())) return null;
+    const site = api.sites.get(t.siteId);
+    const st = site && site.timeEntry && site.timeEntry.timer;
+    return st && typeof st.start === "function" && typeof st.stop === "function" ? st : null;
+  }
+
+  function remoteCtx(t) {
+    return {
+      url: t.url,
+      record: { ticket: t.key, kind: t.kind || "ticket", id: t.recordId, label: t.label },
+      entryId: t.remoteEntryId || undefined,
+      billable: t.billable !== false,
+    };
+  }
+
+  // One site call at a time per timer, in order, so a quick Start then Pause
+  // can't reach the site the other way round.
+  const remoteQueue = new Map(); // timer id → promise
+  function queueRemote(t, fn) {
+    const prev = remoteQueue.get(t.id) || Promise.resolve();
+    const next = prev.then(fn).catch(function (err) { console.error("[Time Tracker] site timer:", err); });
+    remoteQueue.set(t.id, next);
+    next.then(function () { if (remoteQueue.get(t.id) === next) remoteQueue.delete(t.id); });
+    return next;
+  }
+
+  async function callSite(fn) {
+    try { return (await fn()) || { error: "No answer." }; } catch (err) { return { error: err && err.message ? err.message : String(err) }; }
+  }
+
+  function remoteStart(t) {
+    const st = siteTimerOf(t);
+    if (!st) return;
+    queueRemote(t, async function () {
+      // Paused again, or already running there, by the time this runs.
+      if (!t.runningSince || (t.remoteRunning && t.remoteEntryId)) return;
+      const res = await callSite(function () { return st.start(remoteCtx(t)); });
+      if (res.ok && res.entryId) {
+        t.remoteEntryId = String(res.entryId);
+        t.remoteRunning = true;
+        if (res.adopted) {
+          adoptRemoteTime(t, res.elapsedMs, Date.now());
+          flash("Using your " + st.name + " timer that was already running on " + timerName(t) + ".", "ok");
+        }
+        // Paused while the site was starting it: stop it again.
+        if (!t.runningSince) remoteStop(t);
+      } else {
+        flash("The timer is running here, but the " + st.name + " timer on " + timerName(t) + " didn't start: " + (res.error || "no answer."), "error");
+      }
+      scheduleSave();
+      render();
+    });
+  }
+
+  function remoteStop(t, then) {
+    const st = siteTimerOf(t, true);
+    if (!st) { if (then) then(); return Promise.resolve(); }
+    return queueRemote(t, async function () {
+      // Started again before this ran: leave the site's timer running.
+      if (t.remoteRunning && t.remoteEntryId && (!t.runningSince || then)) {
+        const res = await callSite(function () { return st.stop(remoteCtx(t)); });
+        if (res.ok) {
+          t.remoteRunning = false;
+          if (res.gone) t.remoteEntryId = "";
+        } else {
+          flash("The timer is paused here, but the " + st.name + " timer on " + timerName(t) + " may still be running: " + (res.error || "no answer."), "error");
+        }
+      }
+      if (then) then();
+      scheduleSave();
+      render();
+    });
+  }
+
+  // Starts t, pauses the others if one at a time, and moves the site timers
+  // to match. skipRemoteStart: t's site timer is already running (picked up).
+  function startWithSync(t, now, skipRemoteStart) {
+    const before = new Set(timers.filter(function (x) { return x.runningSince; }));
+    startTimer(timers, t, now, oneAtATime());
+    newlyPaused(before, timers).forEach(function (x) { remoteStop(x); });
+    if (!skipRemoteStart) remoteStart(t);
+  }
+
+  // Opening a record: if the agent's timer is running on it in the site,
+  // start this timer too (at the site's time if that's more). One call per
+  // record opened, not repeated for a minute.
+  const PICK_UP_CACHE_MS = 60000;
+  const pickUpChecked = new Map(); // siteId|url|recordId → when
+  let lastPickUpRecord = null;
+  let othersRunning = null; // { siteId, key, count, name } for the open record
+  async function pickUp(rec) {
+    lastPickUpRecord = rec;
+    if (!pickUpOn() || !rec.recordId) return;
+    const site = api.sites.get(rec.siteId);
+    const st = site && site.timeEntry && site.timeEntry.timer;
+    if (!st || typeof st.get !== "function") return;
+    const cacheKey = rec.siteId + "|" + hostOf(rec.url) + "|" + rec.recordId;
+    const now = Date.now();
+    for (const [k, at] of pickUpChecked) if (now - at > PICK_UP_CACHE_MS) pickUpChecked.delete(k);
+    if (pickUpChecked.has(cacheKey)) return;
+    const existing = findTimer(rec);
+    if (existing && existing.runningSince && existing.remoteRunning) return; // nothing new to learn
+    pickUpChecked.set(cacheKey, now);
+    const res = await callSite(function () {
+      return st.get({ url: rec.url, record: { ticket: rec.key, kind: rec.kind || "ticket", id: rec.recordId, label: rec.label } });
+    });
+    if (!res.ok) {
+      if (!res.skipped) console.warn("[Time Tracker] site timer lookup:", res.error);
+      return;
+    }
+    othersRunning = res.others > 0 ? { siteId: rec.siteId, key: rec.key, count: res.others, name: st.name } : null;
+    let t = findTimer(rec);
+    if (res.mine && res.mine.id) {
+      const alreadyLinked = t && t.remoteEntryId === String(res.mine.id) && t.remoteRunning && t.runningSince;
+      if (!alreadyLinked) {
+        if (!t) t = addTimer(rec, Date.now());
+        t.remoteEntryId = String(res.mine.id);
+        t.remoteRunning = true;
+        const at = Date.now();
+        adoptRemoteTime(t, res.mine.elapsedMs, at);
+        if (!t.runningSince) {
+          timers = [t].concat(timers.filter(function (x) { return x !== t; }));
+          startWithSync(t, at, true);
+        }
+        flash("Picked up your " + st.name + " timer on " + timerName(t) + ".", "ok");
+      }
+    } else if (t && t.remoteRunning && t.remoteEntryId) {
+      // Stopped in the site since: pause this one too.
+      t.remoteRunning = false;
+      if (t.runningSince) {
+        pauseTimer(t, Date.now());
+        flash("Your " + st.name + " timer on " + timerName(t) + " was stopped there, so this timer is paused too.", "ok");
+      }
+    }
+    scheduleSave();
+    render();
+  }
+
+  // After a crash, or a close the site didn't hear about in time, a site
+  // timer MSP++ started may still be running while this one is paused.
+  function stopStrayRemoteTimers() {
+    timers.forEach(function (t) {
+      if (t.remoteRunning && !t.runningSince && !remoteQueue.has(t.id) && siteTimerOf(t, true)) remoteStop(t);
+    });
+  }
+
+  function addTimer(rec, now) {
+    const t = {
+      id: newId(),
+      siteId: rec.siteId,
+      siteName: rec.siteName,
+      key: rec.key,
+      recordId: rec.recordId,
+      kind: rec.kind,
+      label: rec.label,
+      title: rec.title,
+      url: rec.url,
+      accumulatedMs: 0,
+      runningSince: null,
+      createdAt: new Date(now).toISOString(),
+      note: "",
+      billable: settings.timeTrackerBillable !== false,
+      loggedAt: null,
+      loggedMinutes: 0,
+      remoteEntryId: "",
+      remoteRunning: false,
+    };
+    timers = [t].concat(timers);
+    timers = pruneTimers(timers, MAX_TIMERS);
+    return t;
   }
 
   function start(rec) {
@@ -440,10 +655,12 @@
         billable: settings.timeTrackerBillable !== false,
         loggedAt: null,
         loggedMinutes: 0,
+        remoteEntryId: "",
+        remoteRunning: false,
       };
     }
     timers = [t].concat(timers.filter(function (x) { return x !== t; }));
-    startTimer(timers, t, now, oneAtATime());
+    startWithSync(t, now);
     timers = pruneTimers(timers, MAX_TIMERS);
     scheduleSave();
     render();
@@ -451,12 +668,13 @@
 
   function pause(t) {
     pauseTimer(t, Date.now());
+    remoteStop(t);
     scheduleSave();
     render();
   }
 
   function resume(t) {
-    startTimer(timers, t, Date.now(), oneAtATime());
+    startWithSync(t, Date.now());
     scheduleSave();
     render();
   }
@@ -475,6 +693,8 @@
       const ok = await api.ui.confirm("Delete the timer for " + timerName(t) + "? It has " + formatClock(ms) + " that hasn't been logged.");
       if (!ok) return;
     }
+    pauseTimer(t, Date.now());
+    remoteStop(t);
     timers = timers.filter(function (x) { return x !== t; });
     if (openLogId === t.id) closeLog();
     scheduleSave();
@@ -509,10 +729,19 @@
     render();
   }
 
+  // how "site": the site's time entry was saved (and finished the site timer's
+  // entry, if any). "marked": logged some other way, so a site timer is stopped
+  // and left as it is.
   function markLogged(t, minutes, how, note) {
     const now = Date.now();
     log.push(makeLogEntry(t, minutes, how, note, now));
     pauseTimer(t, now);
+    if (how === "site") {
+      t.remoteEntryId = "";
+      t.remoteRunning = false;
+    } else if (t.remoteEntryId) {
+      remoteStop(t, function () { t.remoteEntryId = ""; t.remoteRunning = false; });
+    }
     t.accumulatedMs = 0;
     t.loggedMinutes = (t.loggedMinutes || 0) + minutes;
     t.loggedAt = new Date().toISOString();
@@ -559,6 +788,9 @@
     logDraft.status = "Saving…";
     logDraft.statusKind = "";
     render();
+    // A site timer still being started or stopped: let that finish first, so
+    // the entry it made is the one finished here.
+    if (remoteQueue.has(t.id)) await remoteQueue.get(t.id);
     let res;
     try {
       res = await site.timeEntry.log({
@@ -569,6 +801,8 @@
         note: note,
         billable: site.timeEntry.billable ? billable : undefined,
         startedAt: t.createdAt,
+        entryId: t.remoteEntryId || undefined,
+        timerRunning: t.remoteRunning === true,
       });
     } catch (err) {
       res = { error: err && err.message ? err.message : String(err) };
@@ -695,6 +929,12 @@
     box.appendChild(row);
     if (t && t.loggedMinutes) {
       box.appendChild(h("div", { className: "tmr-muted" }, ["Logged so far: " + formatHM(t.loggedMinutes)]));
+    }
+    if (othersRunning && othersRunning.siteId === current.siteId && othersRunning.key === current.key) {
+      box.appendChild(h("div", { className: "tmr-muted" }, [
+        othersRunning.count === 1 ? "Another agent has a " + othersRunning.name + " timer running on this ticket."
+          : othersRunning.count + " other agents have " + othersRunning.name + " timers running on this ticket.",
+      ]));
     }
     return box;
   }
@@ -879,6 +1119,9 @@
       h("div", { className: "tmr-row-text" }, [
         name,
         t.title ? h("div", { className: "tmr-row-title", title: t.title }, [t.title]) : null,
+        t.remoteRunning ? h("div", { className: "tmr-muted tmr-remote", title: "The timer on this ticket in the site is running too" }, [
+          "⟳ " + ((siteTimerOf(t, true) || {}).name || t.siteName || "Site") + " timer running",
+        ]) : null,
         t.loggedAt ? h("div", { className: "tmr-muted" }, [
           "Logged " + formatHM(t.loggedMinutes) + " · last " + new Date(t.loggedAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" }),
         ]) : null,
@@ -1019,5 +1262,6 @@
     loaded = true;
     render();
     scheduleDetect(0);
+    stopStrayRemoteTimers();
   });
 })();

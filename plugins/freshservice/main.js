@@ -421,24 +421,138 @@ module.exports = {
     // Adds a time entry to a ticket, change, problem or release, for the agent
     // the API key belongs to. Used by the Time Tracker plugin through the site
     // adapter's timeEntry.log(). data: { kind, id, minutes, note?, billable?, host? }.
+    // With entryId (a time entry whose timer the Time Tracker started, see
+    // timer-start below), that entry is finished instead: its timer is stopped
+    // if timerRunning, then its time, note and billable are set. If it was
+    // deleted in Freshservice, a new entry is added as usual.
     api.handle("add-time-entry", async function (data) {
       const entry = buildTimeEntry(data);
       if (entry.error) return entry;
       const conn = connection();
       if (conn.error) return conn;
-      const host = data && typeof data.host === "string" ? data.host.toLowerCase() : "";
-      if (host && !sameInstance(host, conn.domain, api.getSettings())) {
-        return { skipped: true, error: `The open page (${host}) isn't the configured Freshservice domain (${conn.domain}).` };
-      }
+      const wrongHost = hostMismatch(data, conn);
+      if (wrongHost) return wrongHost;
+      const entryId = data && isEntryId(data.entryId) ? String(data.entryId) : "";
+      const what = Object.assign({}, conn, { what: "Time entry" });
       try {
         const agentId = await currentAgentId(conn);
         const body = Object.assign({ agent_id: agentId }, entry.body);
-        const json = await apiRequest(Object.assign({}, conn, { what: "Time entry" }),
+        if (entryId) {
+          const entryPath = `/${entry.collection}/${entry.id}/time_entries/${entryId}`;
+          try {
+            if (data.timerRunning === true) await apiRequest(what, entryPath, { method: "PUT", body: { timer_running: false } });
+            const json = await apiRequest(what, entryPath, { method: "PUT", body: Object.assign({}, entry.body) });
+            const saved = json && (json.time_entry || json);
+            return { ok: true, id: saved && saved.id != null ? String(saved.id) : entryId, timeSpent: body.time_spent, finished: true };
+          } catch (err) {
+            if (err.status !== 404) throw err;
+            // Deleted in Freshservice: add a new entry below.
+          }
+        }
+        const json = await apiRequest(what,
           `/${entry.collection}/${entry.id}/time_entries`, { method: "POST", body: body });
         const saved = json && (json.time_entry || json);
         return { ok: true, id: saved && saved.id != null ? String(saved.id) : "", timeSpent: body.time_spent };
       } catch (err) {
         api.log("add-time-entry failed:", err.message);
+        return { error: err.message || String(err) };
+      }
+    });
+
+    // ---- Timers (Time Tracker's "Sync timers with Freshservice timers") ----
+    // A Freshservice timer is a time entry with timer_running. These are only
+    // called when the agent acts (start, pause, log) or opens a ticket, never
+    // on a schedule, to stay well inside the API rate limit.
+
+    function hostMismatch(data, conn) {
+      const host = data && typeof data.host === "string" ? data.host.toLowerCase() : "";
+      if (host && !sameInstance(host, conn.domain, api.getSettings())) {
+        return { skipped: true, error: `The open page (${host}) isn't the configured Freshservice domain (${conn.domain}).` };
+      }
+      return null;
+    }
+
+    // Common checks; returns { conn, target } or { error }.
+    function timerRequest(data) {
+      const target = buildTimerTarget(data);
+      if (target.error) return target;
+      const conn = connection();
+      if (conn.error) return conn;
+      const wrongHost = hostMismatch(data, conn);
+      if (wrongHost) return wrongHost;
+      return { conn: Object.assign({}, conn, { what: "Time entry" }), target };
+    }
+
+    async function listTimeEntries(conn, target) {
+      const json = await apiGet(conn, `/${target.collection}/${target.id}/time_entries?per_page=100`);
+      return json && Array.isArray(json.time_entries) ? json.time_entries : [];
+    }
+
+    // The timers running on a record. data: { kind, id, host }.
+    // → { ok, mine: { id, running, minutes, startedAt, elapsedMs } | null, others }
+    // mine is the API key's agent's running entry (the newest if several),
+    // others is how many other agents have a timer running there.
+    api.handle("timer-get", async function (data) {
+      const req = timerRequest(data);
+      if (req.error) return req;
+      try {
+        const agentId = await currentAgentId(req.conn);
+        const entries = await listTimeEntries(req.conn, req.target);
+        return Object.assign({ ok: true }, summarizeTimerEntries(entries, agentId, Date.now()));
+      } catch (err) {
+        api.log("timer-get failed:", err.message);
+        return { error: err.message || String(err) };
+      }
+    });
+
+    // Starts the agent's timer on a record. data: { kind, id, host, entryId?, billable? }.
+    // With entryId, that entry's timer is started again (after a pause). Else
+    // a timer the agent already has running there is used, and only if there's
+    // none is a new entry added with its timer running.
+    // → { ok, entryId, adopted, elapsedMs }
+    api.handle("timer-start", async function (data) {
+      const req = timerRequest(data);
+      if (req.error) return req;
+      const entryId = data && isEntryId(data.entryId) ? String(data.entryId) : "";
+      const base = `/${req.target.collection}/${req.target.id}/time_entries`;
+      try {
+        if (entryId) {
+          try {
+            await apiRequest(req.conn, base + "/" + entryId, { method: "PUT", body: { timer_running: true } });
+            return { ok: true, entryId, adopted: false, elapsedMs: 0 };
+          } catch (err) {
+            if (err.status !== 404) throw err;
+            // Deleted in Freshservice: look again below.
+          }
+        }
+        const agentId = await currentAgentId(req.conn);
+        const found = summarizeTimerEntries(await listTimeEntries(req.conn, req.target), agentId, Date.now());
+        if (found.mine) return { ok: true, entryId: found.mine.id, adopted: true, elapsedMs: found.mine.elapsedMs, others: found.others };
+        const body = { agent_id: agentId, timer_running: true };
+        if (typeof data.billable === "boolean") body.billable = data.billable;
+        const json = await apiRequest(req.conn, base, { method: "POST", body });
+        const saved = json && (json.time_entry || json);
+        if (!saved || !isEntryId(saved.id)) throw new Error("Freshservice didn't return the new time entry.");
+        return { ok: true, entryId: String(saved.id), adopted: false, elapsedMs: 0, others: found.others };
+      } catch (err) {
+        api.log("timer-start failed:", err.message);
+        return { error: err.message || String(err) };
+      }
+    });
+
+    // Stops a timer the Time Tracker started. data: { kind, id, host, entryId }.
+    // → { ok } or { ok, gone } when the entry was deleted in Freshservice.
+    api.handle("timer-stop", async function (data) {
+      const req = timerRequest(data);
+      if (req.error) return req;
+      if (!data || !isEntryId(data.entryId)) return { error: "No Freshservice timer to stop." };
+      try {
+        await apiRequest(req.conn, `/${req.target.collection}/${req.target.id}/time_entries/${data.entryId}`,
+          { method: "PUT", body: { timer_running: false } });
+        return { ok: true };
+      } catch (err) {
+        if (err.status === 404) return { ok: true, gone: true };
+        api.log("timer-stop failed:", err.message);
         return { error: err.message || String(err) };
       }
     });
@@ -1086,6 +1200,9 @@ module.exports = {
   keyHost,
   buildFilterQuery,
   buildTimeEntry,
+  buildTimerTarget,
+  timeSpentMinutes,
+  summarizeTimerEntries,
   formatTimeSpent,
   formatTicketText,
   formatArticle,
@@ -1441,6 +1558,53 @@ function buildTimeEntry(data) {
   if (typeof d.note === "string" && d.note.trim()) body.note = d.note.trim().substring(0, MAX_TIME_ENTRY_NOTE_CHARS);
   if (typeof d.billable === "boolean") body.billable = d.billable;
   return { collection, id, body };
+}
+
+function isEntryId(v) {
+  return (typeof v === "number" && Number.isSafeInteger(v) && v > 0) || (typeof v === "string" && /^\d{1,20}$/.test(v));
+}
+
+// Checks the record a timer request names. Returns { collection, id } or { error }.
+function buildTimerTarget(data) {
+  const d = data && typeof data === "object" ? data : {};
+  const kind = typeof d.kind === "string" ? d.kind.toLowerCase() : "ticket";
+  const collection = Object.prototype.hasOwnProperty.call(TIME_ENTRY_COLLECTIONS, kind) ? TIME_ENTRY_COLLECTIONS[kind] : null;
+  if (!collection) return { error: "Timers only run on tickets, changes, problems and releases." };
+  const id = String(d.id == null ? "" : d.id);
+  if (!/^\d{1,12}$/.test(id)) return { error: "Open a ticket to time." };
+  return { collection, id };
+}
+
+// "01:05" → 65 (time_spent is "hh:mm"); anything else → 0.
+function timeSpentMinutes(v) {
+  const m = /^(\d{1,4}):([0-5]\d)$/.exec(String(v == null ? "" : v).trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
+}
+
+// The running timers among a record's time entries: the agent's own (the
+// newest, if somehow several) and how many other agents have one.
+// elapsedMs is the time on the entry: what it had when the timer last started
+// plus the time since (start_time).
+function summarizeTimerEntries(entries, agentId, now) {
+  let mine = null;
+  let mineAt = 0;
+  let others = 0;
+  for (const e of Array.isArray(entries) ? entries : []) {
+    if (!e || e.timer_running !== true || !isEntryId(e.id)) continue;
+    if (String(e.agent_id) !== String(agentId)) { others++; continue; }
+    const started = Date.parse(e.start_time);
+    const since = Number.isFinite(started) ? Math.max(0, Math.min(now - started, 7 * 24 * 3600000)) : 0;
+    const candidate = {
+      id: String(e.id),
+      running: true,
+      minutes: timeSpentMinutes(e.time_spent),
+      startedAt: Number.isFinite(started) ? new Date(started).toISOString() : null,
+      elapsedMs: timeSpentMinutes(e.time_spent) * 60000 + since,
+    };
+    const at = Date.parse(e.updated_at || e.created_at) || 0;
+    if (!mine || at >= mineAt) { mine = candidate; mineAt = at; }
+  }
+  return { mine, others };
 }
 
 // The field errors in a Freshservice 400 reply, e.g. "(agent_id: It should be a/an Integer)".

@@ -38,6 +38,13 @@
       toggle("plugin-tmr-one", "Run one timer at a time (starting a timer pauses the others)") +
       toggle("plugin-tmr-auto", "Start a timer when I open a ticket") +
       toggle("plugin-tmr-billable", "Mark time entries billable by default") +
+      toggle("plugin-tmr-sync", "Sync timers with Freshservice timers") +
+      '  <p class="settings-description settings-description-field">' +
+      "    Starting or resuming a timer starts your timer on the Freshservice ticket, pausing stops it, and <strong>Log in Freshservice</strong> " +
+      "    finishes that time entry with your time and note instead of adding another. Uses the Freshservice API key's agent. " +
+      "    Freshservice is only asked when you start, pause or log a timer, or open a ticket, never in the background." +
+      "  </p>" +
+      toggle("plugin-tmr-pickup", "Pick up a Freshservice timer when I open a ticket") +
       '  <p class="settings-description">' +
       "    Running timers are paused when MSP++ closes. The time is only rounded when you log it; the timer keeps the exact time." +
       "  </p>" +
@@ -47,12 +54,17 @@
     const elOne = panel.querySelector("#plugin-tmr-one");
     const elAuto = panel.querySelector("#plugin-tmr-auto");
     const elBillable = panel.querySelector("#plugin-tmr-billable");
+    const elSync = panel.querySelector("#plugin-tmr-sync");
+    const elPickUp = panel.querySelector("#plugin-tmr-pickup");
 
     function populate(s) {
       elRound.value = String(s.timeTrackerRoundTo || 1);
       elOne.checked = s.timeTrackerOneAtATime !== false;
       elAuto.checked = s.timeTrackerAutoStart === true;
       elBillable.checked = s.timeTrackerBillable !== false;
+      elSync.checked = s.timeTrackerSiteTimers === true;
+      elPickUp.checked = s.timeTrackerPickUpSiteTimers !== false;
+      elPickUp.disabled = !elSync.checked;
     }
     populate(settingsAPI.getSettings());
     settingsAPI.onSettingsChanged(populate);
@@ -63,5 +75,10 @@
     elOne.addEventListener("change", function () { settingsAPI.saveSettings({ timeTrackerOneAtATime: elOne.checked }); });
     elAuto.addEventListener("change", function () { settingsAPI.saveSettings({ timeTrackerAutoStart: elAuto.checked }); });
     elBillable.addEventListener("change", function () { settingsAPI.saveSettings({ timeTrackerBillable: elBillable.checked }); });
+    elSync.addEventListener("change", function () {
+      elPickUp.disabled = !elSync.checked;
+      settingsAPI.saveSettings({ timeTrackerSiteTimers: elSync.checked });
+    });
+    elPickUp.addEventListener("change", function () { settingsAPI.saveSettings({ timeTrackerPickUpSiteTimers: elPickUp.checked }); });
   });
 })();

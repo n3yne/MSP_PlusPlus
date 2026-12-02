@@ -112,6 +112,7 @@ Electron (Chromium) keeps the browsing data for the tabs here. This is where you
 | Start menu and desktop shortcuts | W | Added by the installer. |
 | Uninstall entry in the registry (HKCU or HKLM) | W | Added by the installer, so the app shows in Windows Settings → Apps. |
 | `%LOCALAPPDATA%\msp-pp-updater\` | R W D | Updates downloaded by the installed app, installed from here when you quit. |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value **MSP++** | R W D | Installed and portable app, with [Start with Windows](settings.md#tray-and-startup) on (0.8.13+). Removed when you turn it off. The Store app uses a startup task in its package instead. |
 | A temporary folder under `%TEMP%` | R W | The portable `.exe` unpacks itself here each time it starts. |
 | `C:\Program Files\WindowsApps\<package>\` | R | Microsoft Store app (read-only, managed by Windows). |
 | `%LOCALAPPDATA%\Packages\<package family name>\LocalCache\` | R W D | Microsoft Store app: new files it creates in the data folder land here and are deleted when the Store app is uninstalled. See [Microsoft Store build](microsoft-store.md#the-data-folder-appdata). |

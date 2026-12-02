@@ -24,10 +24,24 @@ Settings never leaves its own page. From MSP++ 0.8.11, a web link clicked anywhe
 | **Light Mode** | Light theme instead of dark. |
 | **Side Panel** | Shows the [side panel](side-panel.md). |
 | **Scroll Side Panel Tabs** | Keeps side panel tabs on one scrolling row instead of wrapping. |
+| **Keep Running in the Tray**, **Start with Windows**, **Start Hidden in the Tray** | Off by default (app 0.8.13+). See [Tray and startup](#tray-and-startup). |
 | **Download Updates Automatically** | See [Updates](updates-and-notifications.md#updates). |
 | **Site Permissions** | See [Site permissions](#site-permissions). |
 | **Move Settings to Another PC** | See [below](#move-settings-to-another-pc). |
 | **Troubleshooting** | **Copy Diagnostics** and **Open Log Folder** (0.8.13+). See [Reporting a problem](troubleshooting.md#reporting-a-problem). |
+
+### Tray and startup
+
+*App 0.8.13 and later.* Under **Settings → General → Tray and Startup**, all off by default:
+
+- **Keep Running in the Tray.** Closing the main window hides MSP++ to an icon in the Windows system tray (the notification area by the clock) instead of quitting. Tabs stay loaded and signed in, and plugins keep working, so [Follow-up Reminders](plugins/follow-ups.md) and [Ticket Notifications](plugins/ticket-notifications.md) still alert you. Click the icon, a desktop notification, or start MSP++ again to bring the window back. Right-click the icon for **Show MSP++**, **Settings** and **Quit MSP++**. **File → Quit**, the tray's **Quit MSP++**, a restart for plugins or updates, and signing out of Windows all close it for good. The first time it goes to the tray, a notification says it's still running. A downloaded app update installs when MSP++ quits, not when the window is hidden. Pop-out windows stay open when the main window hides. Turning the setting off while the window is hidden brings it back.
+- **Start with Windows.** Starts MSP++ when you sign in. It also shows in Windows' **Settings → Apps → Startup** and Task Manager's **Startup apps**, and turning it off there wins: Settings then says so and shows **Open Windows Startup Apps** to turn it back on.
+  - *Installed and portable app:* uses the usual Windows startup list (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, entry **MSP++**). The portable app adds the `.exe` you started, so moving that file breaks it until you tick the setting again.
+  - *Microsoft Store app:* Store apps can't use that list, so the package declares a startup task that stays off until you tick the setting. Turning it on or off in Windows' Startup apps also changes the setting in MSP++.
+  - Running MSP++ from source (or on Linux or a Mac) greys the setting out.
+- **Start Hidden in the Tray.** When Windows starts MSP++, keep it in the tray instead of opening the window. Needs both settings above. Opening MSP++ yourself always shows the window. The Store app isn't told that Windows started it, so it starts hidden when the Windows desktop started less than 2 minutes earlier.
+
+A hidden window's pages are slowed down by Chromium the same way a minimized one's are, so plugins that check on a timer may run up to a minute late.
 
 ### Tab colours
 

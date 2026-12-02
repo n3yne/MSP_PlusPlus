@@ -18,6 +18,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] Passkey sign-in and the account chooser.
 - [ ] Freshservice **Alias Host** (a custom portal address that points at `yourcompany.freshservice.com`): pages, sign-in, API features.
 - [ ] ConnectWise Manage **Custom URL**: Chrome user agent, sign-in pop-ups, note sync.
+- [ ] **Tray and Startup** (app 0.8.13): close to tray, tray menu, start with Windows and start hidden, in the installer, portable and Store builds (the Store startup task most of all).
 - [ ] General settings **Middle-Click Opens Links in Background** and **Keep Pop-Out Windows on Top**, plus Bookmarks Bar's own middle-click setting.
 - [ ] First-run "Choose your plugins" dialog, and installing, updating and removing plugins from the directory.
 - [ ] Each plugin, live, at least once. None of these has been tried against a real site yet:
@@ -59,7 +60,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 
 - [x] **ConnectWise Manage API support.** Done in ConnectWise Manage 0.8.12.0 (with Quick Actions, Ticket Search, Time Tracker and Recent Tickets 0.8.12.0): optional API keys bring Ticket Search, hover previews, Quick Actions, real time entries and API reading for AI Summarize to ConnectWise, calling the API only when you do something ([API](docs/plugins/connectwise-manage.md#api)). Untested against a live ConnectWise yet.
 - [ ] **ConnectWise SLA Countdown, Ticket Notifications and Metrics Bar.** Still Freshservice only. They poll on a timer, so they need a careful look at ConnectWise's rate limits first, and SLA due times have to be worked out from the ticket's SLA fields.
-- [ ] **run in the system tray and start with Windows** (core, off by default). Follow-up Reminders and Ticket Notifications only work while MSP++ is open, so closing the window means missed alerts.
+- [x] **run in the system tray and start with Windows** (core, off by default). Done in app 0.8.13: **Keep Running in the Tray**, **Start with Windows** and **Start Hidden in the Tray** in Settings → General → Tray and Startup, using the Windows startup list for the installer and portable app and a startup task for the Store app ([Tray and startup](docs/settings.md#tray-and-startup)). Untested on Windows yet.
 - [ ] **separate sign-in profiles per tab** (core). MSPs often need two accounts on the same site at once, such as their own Microsoft 365 admin and a customer's tenant, which a single shared sign-in can't do.
 - [ ] **Ticket Watchlist plugin.** Pin any ticket (not just ones assigned to you) and get alerted when it changes; useful for escalations, tickets you've handed over, and ones a customer is chasing.
 - [ ] **Customer Context plugin.** A side panel tab showing the requester's company, other open tickets from the same company, and their assets, so the history is in view without searching.

@@ -52,6 +52,8 @@ contextBridge.exposeInMainWorld("backupAPI", {
   openLogFolder: () => ipcRenderer.invoke("open-log-folder"),
   getLogInfo: () => ipcRenderer.invoke("get-log-info"),
   getWindowsSsoStatus: () => ipcRenderer.invoke("windows-sso-status"),
+  getStartupStatus: () => ipcRenderer.invoke("get-startup-status"),
+  openStartupSettings: () => ipcRenderer.invoke("open-startup-settings"),
   downloadAppUpdate: () => ipcRenderer.invoke("download-app-update"),
   installAppUpdate: () => ipcRenderer.invoke("install-app-update"),
   onAppUpdateStatus: (callback) =>

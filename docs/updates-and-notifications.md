@@ -8,7 +8,7 @@ The bell in the tab bar shows a badge when there are unread notifications. Click
 
 MSP++ checks GitHub Releases when it starts and every 6 hours.
 
-- **Installed Windows app** – Downloads new versions in the background and shows **Update Ready** with a **Restart to Update** button. If you don't restart, the update installs the next time you close MSP++.
+- **Installed Windows app** – Downloads new versions in the background and shows **Update Ready** with a **Restart to Update** button. If you don't restart, the update installs the next time you close MSP++ (with [Keep Running in the Tray](settings.md#tray-and-startup) on, the next time you quit it).
 - **Ask first** – Turn off **Settings → General → Download Updates Automatically** to be asked before anything downloads. **Check for Updates** there checks now.
 - **Portable .exe and Mac app** – Can't update themselves. They show **Update Available** with a link to the release.
 - **Microsoft Store app** – Updated by the Store. MSP++ doesn't check GitHub. See [Microsoft Store build](microsoft-store.md).

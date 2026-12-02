@@ -24,7 +24,7 @@ The badge shows next to the version number in **Settings → Plugins** (Installe
 
 - **Stable only**
 - **RC or better**
-- **Beta or better** (the default in the next app release after 0.8.10; 0.8.10 itself starts on Stable only)
+- **Beta or better** (the default from MSP++ 0.8.11; 0.8.10 starts on Stable only)
 - **Alpha or better**
 - **Everything (including pre-alpha)**
 

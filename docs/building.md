@@ -90,6 +90,10 @@ Two small C++ Node-API modules, used by plugins through the plugin API:
 - **Check Store credentials** (`.github/workflows/store-check.yml`) – Run by hand. Checks the Partner Center secrets sign in and lists package flights. Changes nothing.
 - **Plugin directory** (`.github/workflows/plugins.yml`) – When a change to `plugins/` reaches `main`, builds every plugin and uploads it to the `plugin-directory` release. A plugin whose code changed needs a new manifest version, higher than the published one (plugin-only fixes use a fourth part, such as `0.8.7.1`). See [Publishing a plugin to the directory](plugins.md#publishing-a-plugin-to-the-directory).
 
+## Claude skills
+
+`.claude/skills/` holds skills that Claude Code sessions in this repository use automatically: bug diagnosis, test-first development, an on-request architecture review, and a standards-and-spec PR review. See [`.claude/skills/README.md`](../.claude/skills/README.md) for what each does and where they come from.
+
 ## See also
 
 - [Plugin development guide](plugins.md)

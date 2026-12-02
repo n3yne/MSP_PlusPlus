@@ -54,13 +54,41 @@ describe("copilot-web sites", () => {
 describe("copilot-web page script", () => {
   test("probe finds the message box, replies and the Stop button", () => {
     const page = copilotPage();
-    expect(page.run(web.pageScript("probe"))).toEqual({ hasInput: true, inputLength: 0, replyCount: 0, lastReply: "", busy: false });
+    expect(page.run(web.pageScript("probe"))).toEqual({ hasInput: true, inputLength: 0, replyCount: 0, lastReply: "", lastMarkdown: "", busy: false });
     page.addReply("Hello! How can I help?");
     page.body.appendChild(el("button", { attrs: { "aria-label": "Stop responding" } }));
     const p = page.run(web.pageScript("probe"));
     expect(p.replyCount).toBe(1);
     expect(p.lastReply).toBe("Hello! How can I help?");
     expect(p.busy).toBe(true);
+  });
+
+  test("probe can read the reply as Markdown with its links and formatting", () => {
+    const page = copilotPage();
+    const reply = el("div", { attrs: { "data-content": "ai-message" } });
+    reply.appendChild(el("h3", { text: "Fix" }));
+    const p1 = el("p");
+    p1.appendChild("Restart the ");
+    p1.appendChild(el("strong", { text: "Print Spooler" }));
+    p1.appendChild(", see ");
+    p1.appendChild(el("a", { attrs: { href: "https://learn.microsoft.com/spooler" }, text: "this article" }));
+    p1.appendChild(" and ");
+    p1.appendChild(el("a", { attrs: { href: "javascript:alert(1)" }, text: "not this" }));
+    p1.appendChild(".");
+    reply.appendChild(p1);
+    const list = el("ol");
+    list.appendChild(el("li", { text: "Open services.msc" }));
+    list.appendChild(el("li", { children: [el("code", { text: "net stop spooler" })] }));
+    reply.appendChild(list);
+    reply.appendChild(el("button", { text: "Copy" }));
+    page.addReply("old");
+    page.body.appendChild(reply);
+    const p = page.run(web.pageScript("probe", "markdown"));
+    expect(p.lastMarkdown).toBe(
+      "### Fix\n\nRestart the **Print Spooler**, see [this article](https://learn.microsoft.com/spooler) and not this.\n\n" +
+      "1. Open services.msc\n2. `net stop spooler`");
+    // Plain probes don't build the Markdown.
+    expect(page.run(web.pageScript("probe")).lastMarkdown).toBe("");
   });
 
   test("probe ignores hidden elements", () => {
@@ -156,6 +184,50 @@ describe("copilot-web pickReply", () => {
   test("never hands back the prompt or an unchanged clipboard", () => {
     expect(web.pickReply({ selection: "the prompt", probe: base, base, clipboard: "the prompt", clipboardAtStart: "", prompt: "the prompt" })).toBe("");
     expect(web.pickReply({ selection: "", probe: base, base, clipboard: "same", clipboardAtStart: "same", prompt: "p" })).toBe("");
+  });
+});
+
+describe("copilot-web speaker label", () => {
+  test("removes the site's \"Copilot said:\" label and its variants", () => {
+    expect(web.stripSpeakerLabel("Copilot said:\nRestarted the print spooler.")).toBe("Restarted the print spooler.");
+    expect(web.stripSpeakerLabel("Copilot said: Restarted the spooler.")).toBe("Restarted the spooler.");
+    expect(web.stripSpeakerLabel("  copilot says:\n\nHi")).toBe("Hi");
+    expect(web.stripSpeakerLabel("Microsoft 365 Copilot said:\nHi")).toBe("Hi");
+    expect(web.stripSpeakerLabel("Microsoft Copilot wrote: Hi")).toBe("Hi");
+    expect(web.stripSpeakerLabel("Copilot: Hi")).toBe("Hi");
+  });
+
+  test("handles localized labels", () => {
+    expect(web.stripSpeakerLabel("Copilot a dit :\nBonjour")).toBe("Bonjour");
+    expect(web.stripSpeakerLabel("Copilot sagte:\nHallo")).toBe("Hallo");
+    expect(web.stripSpeakerLabel("Copilot dijo: Hola")).toBe("Hola");
+    expect(web.stripSpeakerLabel("Copilot ha detto: Ciao")).toBe("Ciao");
+    expect(web.stripSpeakerLabel("Copilot zei: Hoi")).toBe("Hoi");
+    expect(web.stripSpeakerLabel("Copilot сказал: Привет")).toBe("Привет");
+    expect(web.stripSpeakerLabel("Copilot said：Hi")).toBe("Hi");
+  });
+
+  test("keeps replies that only mention Copilot", () => {
+    expect(web.stripSpeakerLabel("Copilot can help: try a reboot")).toBe("Copilot can help: try a reboot");
+    expect(web.stripSpeakerLabel("Restarted. Copilot said: done")).toBe("Restarted. Copilot said: done");
+    expect(web.stripSpeakerLabel("Copiloting the change: done")).toBe("Copiloting the change: done");
+    expect(web.stripSpeakerLabel("")).toBe("");
+  });
+
+  test("replyText prefers the Markdown and strips the label from it", () => {
+    expect(web.replyText({ lastReply: "Copilot said:\nHi there", lastMarkdown: "## Copilot said:\n\n**Hi** there" })).toBe("**Hi** there");
+    expect(web.replyText({ lastReply: "Copilot said:\nHi there", lastMarkdown: "" })).toBe("Hi there");
+  });
+
+  test("pickReply strips the label from the page, a selection and the clipboard", () => {
+    const base = { replyCount: 0, lastReply: "" };
+    const probe = { replyCount: 1, lastReply: "Copilot said:\nFrom the page" };
+    expect(web.pickReply({ selection: "", probe, base, clipboard: "", clipboardAtStart: "", prompt: "p" })).toBe("From the page");
+    expect(web.pickReply({ selection: "Copilot said: Selected text", probe, base, clipboard: "", clipboardAtStart: "", prompt: "p" })).toBe("Selected text");
+    expect(web.pickReply({ selection: "", probe: base, base, clipboard: "Copilot said:\nCopied reply from the site", clipboardAtStart: "", prompt: "p" }))
+      .toBe("Copied reply from the site");
+    // Only the label so far (still writing): not a reply yet.
+    expect(web.pickReply({ selection: "", probe: { replyCount: 1, lastReply: "Copilot said:" }, base, clipboard: "", clipboardAtStart: "", prompt: "p" })).toBe("");
   });
 });
 
@@ -410,6 +482,24 @@ describe("copilot-web hands-off requests", () => {
     const reply = await client.chat("Prompt", { aiWebAutoSend: true });
     expect(reply).toBe("Automatic answer");
     expect(fake.win().visible).toBe(false);
+  });
+
+  test("hands back Markdown only when asked for it", async () => {
+    const { page, client } = setup();
+    page.sendButton.click = () => {
+      const r = page.addReply("");
+      r.appendChild("See ");
+      r.appendChild(el("a", { attrs: { href: "https://example.com/kb" }, text: "the KB" }));
+      r._text = undefined;
+    };
+    await expect(client.chat("Prompt", { aiWebAutoSend: true }, { format: "markdown" })).resolves.toBe("See [the KB](https://example.com/kb)");
+    await expect(client.chat("Prompt 2", { aiWebAutoSend: true })).resolves.toBe("See the KB");
+  });
+
+  test("leaves out the site's \"Copilot said:\" label", async () => {
+    const { page, client } = setup();
+    page.sendButton.click = () => { page.addReply("Copilot said:\nAutomatic answer"); };
+    await expect(client.chat("Prompt", { aiWebAutoSend: true })).resolves.toBe("Automatic answer");
   });
 
   test("hands over to the user when it can't send", async () => {

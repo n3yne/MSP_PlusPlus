@@ -309,12 +309,14 @@
 }
 
 .aa-ticket,
+.aa-link,
 .aa-fetched-link {
   color: var(--primary);
   text-decoration: none;
 }
 
 .aa-ticket:hover,
+.aa-link:hover,
 .aa-fetched-link:hover {
   text-decoration: underline;
 }
@@ -324,6 +326,50 @@
   padding: 0 3px;
   border-radius: 3px;
   background: var(--input-bg);
+}
+
+.aa-msg pre {
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--input-bg);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.aa-msg pre code {
+  padding: 0;
+  background: none;
+}
+
+.aa-msg blockquote {
+  margin: 0 0 6px;
+  padding-left: 8px;
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+}
+
+.aa-msg hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 8px 0;
+}
+
+.aa-table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+.aa-table th,
+.aa-table td {
+  border: 1px solid var(--border);
+  padding: 3px 6px;
+  text-align: left;
+  vertical-align: top;
 }
 
 .aa-fetched {

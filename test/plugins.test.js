@@ -369,7 +369,7 @@ describe("ai-features Copilot website provider", () => {
     const settings = { aiProvider: "copilotweb", aiWebSite: "copilot-work" };
     const handlers = init(load(chat), settings);
     expect(await handlers.complete({ prompt: "Say OK" })).toEqual({ result: "OK" });
-    expect(chat).toHaveBeenCalledWith("Say OK", settings, { chatId: "" });
+    expect(chat).toHaveBeenCalledWith("Say OK", settings, { chatId: "", format: "" });
   });
 
   test("complete passes a conversation's chat id to the website", async () => {
@@ -378,8 +378,18 @@ describe("ai-features Copilot website provider", () => {
     const handlers = init(load(chat), settings);
     await handlers.complete({ prompt: "Again", chatId: "aa-1" });
     await handlers.complete({ prompt: "Bad id", chatId: "../x" });
-    expect(chat.mock.calls[0][2]).toEqual({ chatId: "aa-1" });
-    expect(chat.mock.calls[1][2]).toEqual({ chatId: "" });
+    expect(chat.mock.calls[0][2]).toEqual({ chatId: "aa-1", format: "" });
+    expect(chat.mock.calls[1][2]).toEqual({ chatId: "", format: "" });
+  });
+
+  test("complete passes the Markdown format through and ignores others", async () => {
+    const chat = jest.fn().mockResolvedValue("OK");
+    const settings = { aiProvider: "copilotweb", aiWebSite: "copilot-work" };
+    const handlers = init(load(chat), settings);
+    await handlers.complete({ prompt: "Hi", format: "markdown" });
+    await handlers.complete({ prompt: "Hi", format: "html" });
+    expect(chat.mock.calls[0][2].format).toBe("markdown");
+    expect(chat.mock.calls[1][2].format).toBe("");
   });
 
   test("info tells other plugins to make one request with a shorter prompt", async () => {

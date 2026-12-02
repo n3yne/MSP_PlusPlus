@@ -113,7 +113,7 @@ module.exports = {
       }
 
       if (aiProvider === "copilotweb") {
-        return copilotWeb.chat(prompt, api.getSettings(), { chatId: aiSettings.chatId || "" });
+        return copilotWeb.chat(prompt, api.getSettings(), { chatId: aiSettings.chatId || "", format: aiSettings.format || "" });
       }
 
       if (aiProvider === "azure") {
@@ -378,7 +378,10 @@ module.exports = {
         // chatId: a chat website keeps one chat per caller conversation, so
         // follow-ups with the same id continue it instead of opening new chats.
         const chatId = typeof data.chatId === "string" && /^[\w-]{1,64}$/.test(data.chatId) ? data.chatId : "";
-        return { result: await runPrompt(prompt, { aiProvider: provider, aiModelName: current.aiModelName, chatId }, aiApiKey) };
+        // format "markdown": the caller shows Markdown, so a chat website's reply
+        // comes back with its links and formatting instead of as plain text.
+        const format = data.format === "markdown" ? "markdown" : "";
+        return { result: await runPrompt(prompt, { aiProvider: provider, aiModelName: current.aiModelName, chatId, format }, aiApiKey) };
       } catch (err) {
         return { error: err.message || String(err) };
       }

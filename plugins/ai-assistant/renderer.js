@@ -386,37 +386,99 @@
   }
 
   // Minimal Markdown to HTML. Escapes everything first, then adds bold/italic,
-  // headings, lists, and #1234 ticket links when linkBase is given.
-  function answerToHtml(text, linkBase) {
-    function inline(str) {
+  // code, headings, lists, quotes, tables, web links ([text](https://…) and
+  // bare addresses) and #1234 ticket links when linkBase is given.
+  // Links are <a href="#" class="aa-link" data-url="…"> for the panel to open
+  // in a new tab; with forNote they are plain <a href="…"> for the note editor.
+  // Only http and https addresses become links.
+  const LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|<(https?:\/\/[^>\s]+)>|(https?:\/\/[^\s<>()[\]]*[^\s<>()[\].,;:!?'"*_`])/gi;
+
+  function answerToHtml(text, linkBase, forNote) {
+    function format(str, noTickets) {
       let html = escapeHtml(str)
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
         .replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>")
-        .replace(/`([^`]+)`/g, "<code>$1</code>");
-      if (linkBase) {
+        .replace(/~~(.+?)~~/g, "<del>$1</del>");
+      if (linkBase && !noTickets) {
         html = html.replace(/(^|[^\w&/;])#(\d{1,12})\b/g, function (whole, pre, id) {
           return pre + '<a href="#" class="aa-ticket" data-ticket="' + id + '">#' + id + "</a>";
         });
       }
       return html;
     }
+    function link(url, labelHtml) {
+      let safe;
+      try { safe = new URL(url); } catch { return labelHtml; }
+      if (safe.protocol !== "https:" && safe.protocol !== "http:") return labelHtml;
+      const href = escapeHtml(safe.href);
+      return forNote
+        ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + labelHtml + "</a>"
+        : '<a href="#" class="aa-link" data-url="' + href + '" title="' + href + '">' + labelHtml + "</a>";
+    }
+    // Code spans first (nothing inside them is formatted), then links, then the rest.
+    function withLinks(str) {
+      let out = "";
+      let last = 0;
+      LINK_RE.lastIndex = 0;
+      let m;
+      while ((m = LINK_RE.exec(str))) {
+        out += format(str.slice(last, m.index));
+        if (m[1] !== undefined) out += link(m[2], format(m[1], true));
+        else { const url = m[3] || m[4]; out += link(url, escapeHtml(url)); }
+        last = LINK_RE.lastIndex;
+      }
+      return out + format(str.slice(last));
+    }
+    function inline(str) {
+      return String(str).split(/(`[^`]+`)/).map(function (part) {
+        return /^`[^`]+`$/.test(part) ? "<code>" + escapeHtml(part.slice(1, -1)) + "</code>" : withLinks(part);
+      }).join("");
+    }
+    function cells(row) {
+      return row.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map(function (c) { return c.trim().replace(/\\\|/g, "|"); });
+    }
     const out = [];
     let list = null;
+    let fence = null;
+    let table = null;
     function closeList() { if (list) { out.push(`</${list}>`); list = null; } }
+    function closeTable() {
+      if (!table) return;
+      const rows = table.filter(function (r) { return !/^\s*\|?\s*:?-{2,}/.test(r); });
+      const html = rows.map(function (r, i) {
+        const tag = i === 0 && table.length > 1 && /^\s*\|?\s*:?-{2,}/.test(table[1]) ? "th" : "td";
+        return "<tr>" + cells(r).map(function (c) { return `<${tag}>${inline(c)}</${tag}>`; }).join("") + "</tr>";
+      }).join("");
+      out.push('<table class="aa-table">' + html + "</table>");
+      table = null;
+    }
     for (const line of String(text || "").split(/\r?\n/)) {
+      if (fence) {
+        if (/^\s*```/.test(line)) { out.push("<pre><code>" + escapeHtml(fence.join("\n")) + "</code></pre>"); fence = null; }
+        else fence.push(line);
+        continue;
+      }
       const t = line.trim();
+      if (/^```/.test(t)) { closeList(); closeTable(); fence = []; continue; }
+      if (/^\|.*\|$/.test(t)) { closeList(); (table = table || []).push(t); continue; }
+      closeTable();
       if (!t) { closeList(); continue; }
-      const heading = t.match(/^#{1,4}\s+(.+)/);
+      const heading = t.match(/^#{1,6}\s+(.+)/);
       const bullet = t.match(/^[-*•]\s+(.*)/);
       const numbered = t.match(/^\d+[.)]\s+(.*)/);
-      if (heading) { closeList(); out.push(`<p><strong>${inline(heading[1])}</strong></p>`); }
+      const quote = t.match(/^>\s?(.*)/);
+      if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(t)) { closeList(); out.push("<hr>"); }
+      else if (heading) { closeList(); out.push(`<p><strong>${inline(heading[1])}</strong></p>`); }
       else if (bullet || numbered) {
         const kind = bullet ? "ul" : "ol";
         if (list !== kind) { closeList(); out.push(`<${kind}>`); list = kind; }
         out.push(`<li>${inline((bullet || numbered)[1])}</li>`);
-      } else { closeList(); out.push(`<p>${inline(t)}</p>`); }
+      } else if (quote) { closeList(); out.push(`<blockquote>${inline(quote[1])}</blockquote>`); }
+      else { closeList(); out.push(`<p>${inline(t)}</p>`); }
     }
+    if (fence) out.push("<pre><code>" + escapeHtml(fence.join("\n")) + "</code></pre>");
     closeList();
+    closeTable();
     return out.join("");
   }
 
@@ -1212,7 +1274,8 @@
                 : "Sending what it asked for back to the AI…");
             }
             // One Copilot chat per Assistant chat: its id is the Copilot chat's id.
-            return call("ai-features", "complete", { prompt, chatId: chat.id }, "AI Features");
+            // format "markdown": keep the chat site's links and formatting.
+            return call("ai-features", "complete", { prompt, chatId: chat.id, format: "markdown" }, "AI Features");
           },
           lookup: function (tool, args) {
             if (stale()) return Promise.resolve({ error: "Cancelled.", content: "Error: cancelled." });
@@ -1271,6 +1334,11 @@
     if (/^https:\/\//.test(url || "")) api.browser.newTab(url);
   }
 
+  // A web link in an answer: opens in a new MSP++ tab (http or https only).
+  function openAnswerLink(url) {
+    if (/^https?:\/\//i.test(url || "")) api.browser.newTab(url);
+  }
+
   function renderAnswer(el, text, fetched, linkBase, toolMode) {
     const items = (fetched || []).map(function (f, i) {
       const label = escapeHtml(f.label);
@@ -1297,6 +1365,12 @@
         if (linkBase) openLink(linkBase + link.dataset.ticket);
       });
     });
+    el.querySelectorAll(".aa-link").forEach(function (link) {
+      link.addEventListener("click", function (e) {
+        e.preventDefault();
+        openAnswerLink(link.dataset.url);
+      });
+    });
     el.querySelectorAll(".aa-fetched-link").forEach(function (link) {
       link.addEventListener("click", function (e) {
         e.preventDefault();
@@ -1309,7 +1383,7 @@
     });
     const btnInsert = el.querySelector(".aa-insert");
     if (btnInsert) btnInsert.addEventListener("click", async function () {
-      const insertHtml = "<strong>AI Assistant:</strong><br>" + answerToHtml(text, "");
+      const insertHtml = "<strong>AI Assistant:</strong><br>" + answerToHtml(text, "", true);
       await api.notes.saveSnapshot(text);
       const existing = api.notes.getContent().trim();
       api.notes.setContent(existing ? existing + "<br><br>" + insertHtml : insertHtml);

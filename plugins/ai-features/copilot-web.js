@@ -213,12 +213,84 @@ function pageAction(action, sel, arg) {
     return parts.join(" ");
   }
 
+  // The reply as Markdown: links (web addresses only), bold, italics, code,
+  // headings, lists, quotes and tables, so whoever shows it can keep them.
+  // Buttons, pictures and anything hidden (including screen-reader-only labels,
+  // which are 1px boxes) are left out.
+  function toMarkdown(root) {
+    const SKIP = { BUTTON: 1, SVG: 1, svg: 1, STYLE: 1, SCRIPT: 1, NOSCRIPT: 1, TEMPLATE: 1, IMG: 1, INPUT: 1, TEXTAREA: 1, SELECT: 1 };
+    const BLOCK = { P: 1, DIV: 1, SECTION: 1, ARTICLE: 1, UL: 1, OL: 1, TABLE: 1, BLOCKQUOTE: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, HR: 1, PRE: 1 };
+    function invisible(n) {
+      if (!shown(n)) return true;
+      const r = n.getBoundingClientRect ? n.getBoundingClientRect() : null;
+      return !!r && r.width <= 1 && r.height <= 1;
+    }
+    function webUrl(a) {
+      const raw = a.getAttribute("href") || "";
+      let u;
+      try { u = new URL(raw, typeof location !== "undefined" ? location.href : undefined); } catch { return ""; }
+      return u.protocol === "https:" || u.protocol === "http:" ? u.href : "";
+    }
+    function kids(n) {
+      if (!n.childNodes || !n.childNodes.length) return String(n.textContent || "");
+      let out = "";
+      for (const c of n.childNodes) out += walk(c);
+      return out;
+    }
+    function inline(t) { return t.replace(/\s+/g, " ").trim(); }
+    function walk(n) {
+      if (n.nodeType === 3) return String(n.textContent || "").replace(/\s+/g, " ");
+      if (n.nodeType !== 1 || SKIP[n.tagName] || invisible(n)) return "";
+      const tag = n.tagName;
+      if (tag === "BR") return "\n";
+      if (tag === "HR") return "\n\n---\n\n";
+      if (tag === "PRE") return "\n\n```\n" + String(n.textContent || "").replace(/\n+$/, "") + "\n```\n\n";
+      if (tag === "CODE") { const t = String(n.textContent || ""); return t ? "`" + t.replace(/`/g, "'") + "`" : ""; }
+      if (tag === "STRONG" || tag === "B") { const t = inline(kids(n)); return t ? "**" + t + "**" : ""; }
+      if (tag === "EM" || tag === "I") { const t = inline(kids(n)); return t ? "*" + t + "*" : ""; }
+      if (tag === "DEL" || tag === "S") { const t = inline(kids(n)); return t ? "~~" + t + "~~" : ""; }
+      if (tag === "A") {
+        const t = inline(kids(n)).replace(/[[\]]/g, "");
+        const url = webUrl(n);
+        if (!url) return t;
+        return "[" + (t || url) + "](" + url.replace(/\)/g, "%29").replace(/\s/g, "%20") + ")";
+      }
+      if (/^H[1-6]$/.test(tag)) { const t = inline(kids(n)); return t ? "\n\n" + "#".repeat(Number(tag[1])) + " " + t + "\n\n" : ""; }
+      if (tag === "LI") {
+        const parent = n.parentElement;
+        let marker = "- ";
+        if (parent && parent.tagName === "OL") marker = Array.from(parent.children).indexOf(n) + 1 + ". ";
+        return "\n" + marker + kids(n).trim().replace(/\n+/g, "\n  ");
+      }
+      if (tag === "BLOCKQUOTE") return "\n\n" + kids(n).trim().split("\n").map(function (l) { return "> " + l; }).join("\n") + "\n\n";
+      if (tag === "TABLE") {
+        const rows = Array.from(n.querySelectorAll("tr")).filter(shown).map(function (tr) {
+          return Array.from(tr.children).filter(function (c) { return c.tagName === "TD" || c.tagName === "TH"; })
+            .map(function (c) { return inline(kids(c)).replace(/\|/g, "\\|"); });
+        }).filter(function (r) { return r.length; });
+        if (!rows.length) return "";
+        const width = Math.max.apply(null, rows.map(function (r) { return r.length; }));
+        const line = function (r) { while (r.length < width) r.push(""); return "| " + r.join(" | ") + " |"; };
+        const out = [line(rows[0]), "|" + " --- |".repeat(width)].concat(rows.slice(1).map(line));
+        return "\n\n" + out.join("\n") + "\n\n";
+      }
+      const body = kids(n);
+      return BLOCK[tag] ? "\n\n" + body + "\n\n" : body;
+    }
+    return walk(root).replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+(?![-\d])/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
   if (action === "probe") {
     const input = firstShown(sel.input);
     const list = replies(input);
-    const last = list.length ? String(list[list.length - 1].innerText || "").trim() : "";
+    const lastEl = list.length ? list[list.length - 1] : null;
+    const last = lastEl ? String(lastEl.innerText || "").trim() : "";
+    let markdown = "";
+    if (lastEl && arg === "markdown") {
+      try { markdown = toMarkdown(lastEl); } catch { markdown = ""; }
+    }
     const busy = buttons().some(function (b) { return /\bstop\b/.test(labelOf(b)); });
-    return { hasInput: !!input, inputLength: inputText(input).trim().length, replyCount: list.length, lastReply: last, busy };
+    return { hasInput: !!input, inputLength: inputText(input).trim().length, replyCount: list.length, lastReply: last, lastMarkdown: markdown, busy };
   }
 
   if (action === "insert") {
@@ -335,6 +407,38 @@ function pageScript(action, arg) {
     ", " + JSON.stringify(arg === undefined ? null : arg) + ")";
 }
 
+// Chat sites put a screen-reader label such as "Copilot said:" at the top of
+// each reply, and reading the page's text picks it up with the reply. Removes
+// one such label from the start of the text: the assistant's name (optionally
+// "Microsoft" / "Microsoft 365" first), then a "said"/"says"/"wrote"-style verb
+// in English or another common Copilot language (or no verb), then a colon.
+// Only a known verb is taken, so a reply that really starts "Copilot can help:"
+// keeps its words.
+const SPEAKER_VERBS = [
+  "said", "says", "wrote", "writes", "replied", "replies", "responded", "answered",
+  "a dit", "dit", "a répondu", "a écrit", // French
+  "sagte", "sagt", "schrieb", "hat gesagt", "antwortete", // German
+  "dijo", "dice", "respondió", "escribió", // Spanish
+  "disse", "diz", "respondeu", "ha detto", "ha scritto", // Portuguese, Italian
+  "zei", "zegt", "schreef", // Dutch
+  "sa", "sade", "skrev", "svarade", "svarte", "sagde", // Scandinavian
+  "sanoi", "powiedział", "napisał", "odpověděl", "řekl", "napsal", // Finnish, Polish, Czech
+  "dedi", "yazdı", "сказал", "ответил", "написал", // Turkish, Russian
+];
+const SPEAKER_NAMES = "(?:microsoft\\s+(?:365\\s+)?)?(?:copilot|chatgpt|gemini|claude|assistant)";
+const SPEAKER_LABEL = new RegExp(
+  // In Markdown the label can also be a heading or in bold: "## Copilot said:", "**Copilot said:**".
+  "^\\s*(?:#{1,6}\\s+)?(?:\\*\\*|__|\\*|_)?" + SPEAKER_NAMES + "(?:\\s+(?:" +
+    SPEAKER_VERBS.map((v) => v.replace(/\s+/g, "\\s+")).join("|") +
+  "))?\\s*[:：](?:\\*\\*|__|\\*|_)?\\s*",
+  "iu");
+
+function stripSpeakerLabel(text) {
+  const t = String(text || "");
+  const m = SPEAKER_LABEL.exec(t);
+  return m ? t.slice(m[0].length) : t;
+}
+
 // True when `text` is just the prompt echoed back (the user's own message).
 function isPromptEcho(text, prompt) {
   // Compare with whitespace collapsed: the prompt may have gone in pasted or flattened.
@@ -365,13 +469,23 @@ function looksLikeReply(text) {
   return t.length >= 16 && /\s/.test(t);
 }
 
+// The text of the newest reply in a probe: its Markdown when the page script
+// made some (the caller asked for formatting), else its plain text, without
+// the "Copilot said:" label either way.
+function replyText(probe) {
+  const md = probe && typeof probe.lastMarkdown === "string" ? stripSpeakerLabel(probe.lastMarkdown).trim() : "";
+  return md || stripSpeakerLabel(probe && probe.lastReply).trim();
+}
+
 function pickReply({ selection, probe, base, clipboard, clipboardAtStart, prompt }) {
   const notPrompt = (t) => t && t.trim() && !isPromptEcho(t, prompt);
-  if (notPrompt(selection)) return selection.trim();
-  if (probe && probe.lastReply && (probe.replyCount > base.replyCount || probe.lastReply !== base.lastReply) && notPrompt(probe.lastReply)) {
-    return probe.lastReply.trim();
+  const clean = (t) => stripSpeakerLabel(t).trim();
+  if (notPrompt(selection) && clean(selection)) return clean(selection);
+  if (probe && probe.lastReply && (probe.replyCount > base.replyCount || probe.lastReply !== base.lastReply) &&
+      notPrompt(probe.lastReply) && clean(probe.lastReply)) {
+    return replyText(probe);
   }
-  if (notPrompt(clipboard) && clipboard !== clipboardAtStart && looksLikeReply(clipboard)) return clipboard.trim();
+  if (notPrompt(clipboard) && clipboard !== clipboardAtStart && looksLikeReply(clean(clipboard))) return clean(clipboard);
   return "";
 }
 
@@ -648,11 +762,13 @@ function createCopilotWeb(api, deps) {
     let stableSince = null;
     while (now() < deadline && pending === req) {
       await sleep(POLL_MS);
-      const p = await page("probe");
+      const p = await page("probe", req.markdown ? "markdown" : undefined);
       if (!p) continue;
       if (p.lastReply !== lastText) { lastText = p.lastReply; stableSince = now(); }
       if (isPromptEcho(p.lastReply, req.prompt)) continue;
-      if (replyFinished(req.base, p, stableSince, now())) return p.lastReply.trim();
+      // A reply that so far holds only the "Copilot said:" label isn't one yet.
+      if (!stripSpeakerLabel(p.lastReply).trim()) continue;
+      if (replyFinished(req.base, p, stableSince, now())) return replyText(p);
     }
     return "";
   }
@@ -699,7 +815,7 @@ function createCopilotWeb(api, deps) {
     if (action === "use") {
       const text = pickReply({
         selection: await page("selection"),
-        probe: await page("probe"),
+        probe: await page("probe", req.markdown ? "markdown" : undefined),
         base: req.base,
         clipboard: readClipboard(),
         clipboardAtStart: req.clipboardAtStart,
@@ -741,7 +857,11 @@ function createCopilotWeb(api, deps) {
     let resolve;
     let reject;
     const done = new Promise((res, rej) => { resolve = res; reject = rej; });
-    const req = { prompt, resolve, reject, returnTo, base: { replyCount: 0, lastReply: "" }, clipboardAtStart: readClipboard(), fallback: false };
+    const req = {
+      prompt, resolve, reject, returnTo, base: { replyCount: 0, lastReply: "" }, clipboardAtStart: readClipboard(), fallback: false,
+      // options.format "markdown": hand back the reply's links and formatting as Markdown.
+      markdown: !!(options && options.format === "markdown"),
+    };
     pending = req;
     req.timer = setTimeout(() => {
       if (pending === req) finishPending(new Error("Copilot didn't reply in time. Try again."));
@@ -883,6 +1003,8 @@ module.exports = {
   pageScript,
   replyFinished,
   pickReply,
+  replyText,
+  stripSpeakerLabel,
   isPromptEcho,
   flattenPrompt,
   promptLength,

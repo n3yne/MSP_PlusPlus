@@ -335,6 +335,37 @@ function pageScript(action, arg) {
     ", " + JSON.stringify(arg === undefined ? null : arg) + ")";
 }
 
+// Chat sites put a screen-reader label such as "Copilot said:" at the top of
+// each reply, and reading the page's text picks it up with the reply. Removes
+// one such label from the start of the text: the assistant's name (optionally
+// "Microsoft" / "Microsoft 365" first), then a "said"/"says"/"wrote"-style verb
+// in English or another common Copilot language (or no verb), then a colon.
+// Only a known verb is taken, so a reply that really starts "Copilot can help:"
+// keeps its words.
+const SPEAKER_VERBS = [
+  "said", "says", "wrote", "writes", "replied", "replies", "responded", "answered",
+  "a dit", "dit", "a répondu", "a écrit", // French
+  "sagte", "sagt", "schrieb", "hat gesagt", "antwortete", // German
+  "dijo", "dice", "respondió", "escribió", // Spanish
+  "disse", "diz", "respondeu", "ha detto", "ha scritto", // Portuguese, Italian
+  "zei", "zegt", "schreef", // Dutch
+  "sa", "sade", "skrev", "svarade", "svarte", "sagde", // Scandinavian
+  "sanoi", "powiedział", "napisał", "odpověděl", "řekl", "napsal", // Finnish, Polish, Czech
+  "dedi", "yazdı", "сказал", "ответил", "написал", // Turkish, Russian
+];
+const SPEAKER_NAMES = "(?:microsoft\\s+(?:365\\s+)?)?(?:copilot|chatgpt|gemini|claude|assistant)";
+const SPEAKER_LABEL = new RegExp(
+  "^\\s*" + SPEAKER_NAMES + "(?:\\s+(?:" +
+    SPEAKER_VERBS.map((v) => v.replace(/\s+/g, "\\s+")).join("|") +
+  "))?\\s*[:：]\\s*",
+  "iu");
+
+function stripSpeakerLabel(text) {
+  const t = String(text || "");
+  const m = SPEAKER_LABEL.exec(t);
+  return m ? t.slice(m[0].length) : t;
+}
+
 // True when `text` is just the prompt echoed back (the user's own message).
 function isPromptEcho(text, prompt) {
   // Compare with whitespace collapsed: the prompt may have gone in pasted or flattened.
@@ -367,11 +398,13 @@ function looksLikeReply(text) {
 
 function pickReply({ selection, probe, base, clipboard, clipboardAtStart, prompt }) {
   const notPrompt = (t) => t && t.trim() && !isPromptEcho(t, prompt);
-  if (notPrompt(selection)) return selection.trim();
-  if (probe && probe.lastReply && (probe.replyCount > base.replyCount || probe.lastReply !== base.lastReply) && notPrompt(probe.lastReply)) {
-    return probe.lastReply.trim();
+  const clean = (t) => stripSpeakerLabel(t).trim();
+  if (notPrompt(selection) && clean(selection)) return clean(selection);
+  if (probe && probe.lastReply && (probe.replyCount > base.replyCount || probe.lastReply !== base.lastReply) &&
+      notPrompt(probe.lastReply) && clean(probe.lastReply)) {
+    return clean(probe.lastReply);
   }
-  if (notPrompt(clipboard) && clipboard !== clipboardAtStart && looksLikeReply(clipboard)) return clipboard.trim();
+  if (notPrompt(clipboard) && clipboard !== clipboardAtStart && looksLikeReply(clean(clipboard))) return clean(clipboard);
   return "";
 }
 
@@ -652,7 +685,9 @@ function createCopilotWeb(api, deps) {
       if (!p) continue;
       if (p.lastReply !== lastText) { lastText = p.lastReply; stableSince = now(); }
       if (isPromptEcho(p.lastReply, req.prompt)) continue;
-      if (replyFinished(req.base, p, stableSince, now())) return p.lastReply.trim();
+      // A reply that so far holds only the "Copilot said:" label isn't one yet.
+      if (!stripSpeakerLabel(p.lastReply).trim()) continue;
+      if (replyFinished(req.base, p, stableSince, now())) return stripSpeakerLabel(p.lastReply).trim();
     }
     return "";
   }
@@ -883,6 +918,7 @@ module.exports = {
   pageScript,
   replyFinished,
   pickReply,
+  stripSpeakerLabel,
   isPromptEcho,
   flattenPrompt,
   promptLength,

@@ -159,6 +159,45 @@ describe("copilot-web pickReply", () => {
   });
 });
 
+describe("copilot-web speaker label", () => {
+  test("removes the site's \"Copilot said:\" label and its variants", () => {
+    expect(web.stripSpeakerLabel("Copilot said:\nRestarted the print spooler.")).toBe("Restarted the print spooler.");
+    expect(web.stripSpeakerLabel("Copilot said: Restarted the spooler.")).toBe("Restarted the spooler.");
+    expect(web.stripSpeakerLabel("  copilot says:\n\nHi")).toBe("Hi");
+    expect(web.stripSpeakerLabel("Microsoft 365 Copilot said:\nHi")).toBe("Hi");
+    expect(web.stripSpeakerLabel("Microsoft Copilot wrote: Hi")).toBe("Hi");
+    expect(web.stripSpeakerLabel("Copilot: Hi")).toBe("Hi");
+  });
+
+  test("handles localized labels", () => {
+    expect(web.stripSpeakerLabel("Copilot a dit :\nBonjour")).toBe("Bonjour");
+    expect(web.stripSpeakerLabel("Copilot sagte:\nHallo")).toBe("Hallo");
+    expect(web.stripSpeakerLabel("Copilot dijo: Hola")).toBe("Hola");
+    expect(web.stripSpeakerLabel("Copilot ha detto: Ciao")).toBe("Ciao");
+    expect(web.stripSpeakerLabel("Copilot zei: Hoi")).toBe("Hoi");
+    expect(web.stripSpeakerLabel("Copilot сказал: Привет")).toBe("Привет");
+    expect(web.stripSpeakerLabel("Copilot said：Hi")).toBe("Hi");
+  });
+
+  test("keeps replies that only mention Copilot", () => {
+    expect(web.stripSpeakerLabel("Copilot can help: try a reboot")).toBe("Copilot can help: try a reboot");
+    expect(web.stripSpeakerLabel("Restarted. Copilot said: done")).toBe("Restarted. Copilot said: done");
+    expect(web.stripSpeakerLabel("Copiloting the change: done")).toBe("Copiloting the change: done");
+    expect(web.stripSpeakerLabel("")).toBe("");
+  });
+
+  test("pickReply strips the label from the page, a selection and the clipboard", () => {
+    const base = { replyCount: 0, lastReply: "" };
+    const probe = { replyCount: 1, lastReply: "Copilot said:\nFrom the page" };
+    expect(web.pickReply({ selection: "", probe, base, clipboard: "", clipboardAtStart: "", prompt: "p" })).toBe("From the page");
+    expect(web.pickReply({ selection: "Copilot said: Selected text", probe, base, clipboard: "", clipboardAtStart: "", prompt: "p" })).toBe("Selected text");
+    expect(web.pickReply({ selection: "", probe: base, base, clipboard: "Copilot said:\nCopied reply from the site", clipboardAtStart: "", prompt: "p" }))
+      .toBe("Copied reply from the site");
+    // Only the label so far (still writing): not a reply yet.
+    expect(web.pickReply({ selection: "", probe: { replyCount: 1, lastReply: "Copilot said:" }, base, clipboard: "", clipboardAtStart: "", prompt: "p" })).toBe("");
+  });
+});
+
 // ---------- The window and requests, with a fake Electron ----------
 
 function fakeElectron(page) {
@@ -410,6 +449,12 @@ describe("copilot-web hands-off requests", () => {
     const reply = await client.chat("Prompt", { aiWebAutoSend: true });
     expect(reply).toBe("Automatic answer");
     expect(fake.win().visible).toBe(false);
+  });
+
+  test("leaves out the site's \"Copilot said:\" label", async () => {
+    const { page, client } = setup();
+    page.sendButton.click = () => { page.addReply("Copilot said:\nAutomatic answer"); };
+    await expect(client.chat("Prompt", { aiWebAutoSend: true })).resolves.toBe("Automatic answer");
   });
 
   test("hands over to the user when it can't send", async () => {

@@ -19,7 +19,7 @@ Uses the Copilot website, signed in inside MSP++, instead of an API. There's no 
 
 Each AI request (Suggest, Summarize, a Solutions Chat question) opens a new chat in the Copilot window with the request already typed in. Check it, press **Send** in Copilot, and click **Use this reply** in the bar at the top once Copilot has finished. The reply goes back to whatever asked for it, and the window hides. **Cancel**, or closing the window, stops the request.
 
-If MSP++ can't find Copilot's message box (it hasn't loaded, you're signed out, or Microsoft has changed the page), the bar turns amber and the request is on your clipboard: click the message box, paste (Ctrl+V) and press Send. If **Use this reply** can't find the reply on the page, select the reply text (or click Copilot's own Copy button) and click it again.
+If MSP++ can't find Copilot's message box (it hasn't loaded, you're signed out, or Microsoft has changed the page), the bar turns amber and the request is on your clipboard: click the message box, paste (Ctrl+V) and press Send. If **Use this reply** can't find the reply on the page, select the reply text (or click Copilot's own Copy button) and click it again. The "Copilot said:" label Copilot puts at the top of each reply is left out (AI Features 0.8.12.1+).
 
 **Windows device sign-on**
 

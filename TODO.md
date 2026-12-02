@@ -18,6 +18,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] Passkey sign-in and the account chooser.
 - [ ] Freshservice **Alias Host** (a custom portal address that points at `yourcompany.freshservice.com`): pages, sign-in, API features.
 - [ ] ConnectWise Manage **Custom URL**: Chrome user agent, sign-in pop-ups, note sync.
+- [ ] **Tray and Startup** (app 0.8.13): close to tray, tray menu, start with Windows and start hidden, in the installer, portable and Store builds (the Store startup task most of all).
 - [ ] General settings **Middle-Click Opens Links in Background** and **Keep Pop-Out Windows on Top**, plus Bookmarks Bar's own middle-click setting.
 - [ ] First-run "Choose your plugins" dialog, and installing, updating and removing plugins from the directory.
 - [ ] Each plugin, live, at least once. None of these has been tried against a real site yet:
@@ -59,7 +60,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 
 - [x] **ConnectWise Manage API support.** Done in ConnectWise Manage 0.8.12.0 (with Quick Actions, Ticket Search, Time Tracker and Recent Tickets 0.8.12.0): optional API keys bring Ticket Search, hover previews, Quick Actions, real time entries and API reading for AI Summarize to ConnectWise, calling the API only when you do something ([API](docs/plugins/connectwise-manage.md#api)). Untested against a live ConnectWise yet.
 - [ ] **ConnectWise SLA Countdown, Ticket Notifications and Metrics Bar.** Still Freshservice only. They poll on a timer, so they need a careful look at ConnectWise's rate limits first, and SLA due times have to be worked out from the ticket's SLA fields.
-- [ ] **run in the system tray and start with Windows** (core, off by default). Follow-up Reminders and Ticket Notifications only work while MSP++ is open, so closing the window means missed alerts.
+- [x] **run in the system tray and start with Windows** (core, off by default). Done in app 0.8.13: **Keep Running in the Tray**, **Start with Windows** and **Start Hidden in the Tray** in Settings → General → Tray and Startup, using the Windows startup list for the installer and portable app and a startup task for the Store app ([Tray and startup](docs/settings.md#tray-and-startup)). Untested on Windows yet.
 - [x] **separate sign-in profiles per tab** (core). Done in app 0.8.13: named, coloured profiles in Settings → General → Sign-In Profiles plus a built-in Temporary profile (`Ctrl+Shift+N`), picked per tab from the **▾** beside **+** or a tab's **Reopen in Profile…**; links, popups and pop-outs stay in their tab's profile, and device sign-on can be turned off per profile ([Sign-in profiles](docs/browser.md#sign-in-profiles)).
 - [ ] **Ticket Watchlist plugin.** Pin any ticket (not just ones assigned to you) and get alerted when it changes; useful for escalations, tickets you've handed over, and ones a customer is chasing.
 - [ ] **Customer Context plugin.** A side panel tab showing the requester's company, other open tickets from the same company, and their assets, so the history is in view without searching.
@@ -67,6 +68,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] **Screenshot to note.** Capture the page or a region and paste it into the ticket note in one step, for evidence and handover notes.
 - [ ] **search across saved notes.** Note Backup keeps every ticket's notes, but there's no way to find "that fix I wrote last month".
 - [ ] **timesheet export from Time Tracker.** A CSV of the daily or weekly summary for timesheets and billing checks.
+- [ ] **Microsoft 365 tenant management plugin (GDAP).** Run PowerShell tasks against a customer's Microsoft 365 tenant from MSP++ (reset a password, check a mailbox, add someone to a Team) without signing in to each tenant separately. It would use the partner's GDAP relationships through Partner Center delegated access: sign in once as the partner technician, pick the customer, and run Exchange Online, Microsoft Graph and Teams PowerShell modules against that tenant. Needs the partner's own Entra app registration (multi-tenant, consented in each customer tenant), the right GDAP roles granted to the technician's security group (such as Exchange Administrator, User Administrator, Teams Administrator), and the PowerShell modules installed on the PC. Sensible start: a fixed list of common tasks with a preview before anything changes, and a log of what was run in which tenant.
 - [ ] **more site plugins.** Halo PSA, Autotask, and documentation tools like Hudu or IT Glue would grow MSP++ beyond Freshservice and ConnectWise; [Site plugins](docs/sites.md) explains how to add one.
 
 ## Waiting on others

@@ -74,7 +74,8 @@ function pluginLine(p) {
 // info: {
 //   now, appVersion, updateStatus, platform, arch, osText, electron, chrome, node,
 //   locale, uptimeSeconds, memoryTotalBytes, plugins: [getPluginInfo() rows],
-//   settings: { autoUpdate, pluginUpdateStage, windowsDeviceSignOn, sitesInUse },
+//   settings: { autoUpdate, pluginUpdateStage, windowsDeviceSignOn, sitesInUse,
+//               closeToTray, startWithWindows, startHiddenInTray },
 //   windowsSso: { supported, available } | null, logFile, logLines: [..]
 // }
 function buildDiagnosticsText(info) {
@@ -99,6 +100,10 @@ function buildDiagnosticsText(info) {
     if (!i.windowsSso.supported) sso += " (not supported in this build)";
     else sso += i.windowsSso.available ? " (PC is registered)" : " (PC not registered with Entra ID)";
     lines.push("- Windows device sign-on: " + sso);
+  }
+  if (typeof s.closeToTray === "boolean") {
+    lines.push("- Keep running in the tray: " + onOff(s.closeToTray) + ", start with Windows: " + onOff(s.startWithWindows) +
+      (s.startWithWindows && s.closeToTray ? ", start hidden: " + onOff(s.startHiddenInTray) : ""));
   }
   if (Array.isArray(s.sitesInUse) && s.sitesInUse.length) lines.push("- Sites: " + s.sitesInUse.join(", "));
 

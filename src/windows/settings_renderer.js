@@ -90,6 +90,9 @@ document.addEventListener("DOMContentLoaded", function () {
     windowsDeviceSignOn: true,
     profiles: [],
     temporaryProfileDeviceSignOn: true,
+    closeToTray: false,
+    startWithWindows: false,
+    startHiddenInTray: false,
   };
 
   // ==================== Element References ====================
@@ -102,6 +105,12 @@ document.addEventListener("DOMContentLoaded", function () {
   const settingPopOutOnTop    = document.getElementById("setting-pop-out-on-top");
   const settingSiteColors     = document.getElementById("setting-site-tab-colors");
   const settingWindowsSso     = document.getElementById("setting-windows-sso");
+  const settingCloseToTray    = document.getElementById("setting-close-to-tray");
+  const settingStartWithWin   = document.getElementById("setting-start-with-windows");
+  const settingStartHidden    = document.getElementById("setting-start-hidden");
+  const startupState          = document.getElementById("startup-state");
+  const startupSettingsRow    = document.getElementById("startup-settings-row");
+  const btnStartupSettings    = document.getElementById("btn-startup-settings");
   const windowsSsoSection     = document.getElementById("windows-sso-section");
   const windowsSsoState       = document.getElementById("windows-sso-state");
   const siteColorList         = document.getElementById("site-tab-color-list");
@@ -197,6 +206,7 @@ document.addEventListener("DOMContentLoaded", function () {
     settingLinkBackground.checked = settings.linkClickBackground === true;
     settingPopOutOnTop.checked = settings.popOutAlwaysOnTop === true;
     settingWindowsSso.checked = settings.windowsDeviceSignOn !== false;
+    renderTrayStartup();
     settingSiteColors.checked = settings.siteTabColors !== false;
     renderSiteColorList();
     renderProfileList();
@@ -244,6 +254,63 @@ document.addEventListener("DOMContentLoaded", function () {
     appSettings.popOutAlwaysOnTop = settingPopOutOnTop.checked;
     saveSettings({ popOutAlwaysOnTop: appSettings.popOutAlwaysOnTop });
   });
+
+  // ----- Tray and Startup (tray-startup.js) -----
+  // null until the main process says what this install supports.
+  let startupStatus = null;
+
+  function renderTrayStartup() {
+    settingCloseToTray.checked = appSettings.closeToTray === true;
+    settingStartWithWin.checked = appSettings.startWithWindows === true;
+    settingStartHidden.checked = appSettings.startHiddenInTray === true;
+    const supported = !startupStatus || startupStatus.supported;
+    settingStartWithWin.disabled = !supported;
+    settingStartHidden.disabled = !supported || !(appSettings.closeToTray === true && appSettings.startWithWindows === true);
+    const message = startupStatus ? startupStatus.message : "";
+    startupState.textContent = message;
+    startupState.hidden = !message;
+    // .plugin-import-row sets display, which beats the hidden attribute.
+    startupSettingsRow.style.display = startupStatus && startupStatus.blocked ? "" : "none";
+  }
+
+  function refreshStartupStatus() {
+    if (!window.backupAPI.getStartupStatus) return Promise.resolve();
+    return window.backupAPI.getStartupStatus()
+      .then(function (st) {
+        startupStatus = st || null;
+        // The Store build's startup task can also be turned on or off in Windows'
+        // Startup apps; Windows' answer wins.
+        if (st && st.mode === "store" && st.supported && !st.blocked && st.enabled !== (appSettings.startWithWindows === true)) {
+          appSettings.startWithWindows = st.enabled;
+          saveSettings({ startWithWindows: st.enabled });
+        }
+        renderTrayStartup();
+      })
+      .catch(function () { /* keep what's shown */ });
+  }
+
+  settingCloseToTray.addEventListener("change", function () {
+    appSettings.closeToTray = settingCloseToTray.checked;
+    renderTrayStartup();
+    saveSettings({ closeToTray: appSettings.closeToTray });
+  });
+
+  settingStartWithWin.addEventListener("change", function () {
+    appSettings.startWithWindows = settingStartWithWin.checked;
+    renderTrayStartup();
+    Promise.resolve(saveSettings({ startWithWindows: appSettings.startWithWindows })).then(refreshStartupStatus);
+  });
+
+  settingStartHidden.addEventListener("change", function () {
+    appSettings.startHiddenInTray = settingStartHidden.checked;
+    saveSettings({ startHiddenInTray: appSettings.startHiddenInTray });
+  });
+
+  btnStartupSettings.addEventListener("click", function () {
+    window.backupAPI.openStartupSettings();
+  });
+
+  refreshStartupStatus();
 
   settingWindowsSso.addEventListener("change", function () {
     appSettings.windowsDeviceSignOn = settingWindowsSso.checked;

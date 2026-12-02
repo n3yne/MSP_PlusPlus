@@ -168,6 +168,48 @@
           </div>
 
           <div class="settings-section">
+            <h3 class="settings-section-title">Tray and Startup</h3>
+
+            <label class="settings-toggle">
+              <input type="checkbox" id="setting-close-to-tray" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Keep Running in the Tray</span>
+            </label>
+            <p class="settings-description">
+              Closing the window hides MSP++ to an icon in the system tray instead of quitting, so tabs stay
+              signed in and reminders and ticket notifications keep coming. Click the icon to bring the window
+              back; right-click it and choose <strong>Quit MSP++</strong> (or use <strong>File → Quit</strong>)
+              to close it for good. Downloaded app updates install when MSP++ quits.
+            </p>
+
+            <label class="settings-toggle settings-toggle-spaced">
+              <input type="checkbox" id="setting-start-with-windows" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Start with Windows</span>
+            </label>
+            <p class="settings-description">
+              Start MSP++ when you sign in to Windows. It also appears in Windows&#39; Startup apps, where you
+              can turn it off too.
+            </p>
+            <p class="settings-description" id="startup-state" hidden></p>
+            <div class="plugin-import-row" id="startup-settings-row" style="display: none">
+              <button type="button" id="btn-startup-settings" class="btn btn-small btn-secondary">
+                Open Windows Startup Apps
+              </button>
+            </div>
+
+            <label class="settings-toggle settings-toggle-spaced">
+              <input type="checkbox" id="setting-start-hidden" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Start Hidden in the Tray</span>
+            </label>
+            <p class="settings-description">
+              When Windows starts MSP++, keep it in the tray instead of opening the window. Needs both settings
+              above. Opening MSP++ yourself always shows the window.
+            </p>
+          </div>
+
+          <div class="settings-section">
             <h3 class="settings-section-title">Updates</h3>
 
             <label class="settings-toggle">

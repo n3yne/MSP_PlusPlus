@@ -66,6 +66,12 @@ const DEFAULT_SETTINGS = {
   profiles: [],
   // Device sign-on in the built-in Temporary profile.
   temporaryProfileDeviceSignOn: true,
+  // Tray and Startup (tray-startup.js). closeToTray: closing the main window
+  // hides it to a tray icon instead of quitting. startWithWindows: start when you
+  // sign in to Windows. startHiddenInTray: that automatic start stays in the tray.
+  closeToTray: false,
+  startWithWindows: false,
+  startHiddenInTray: false,
 };
 
 function validateSettings(s) {
@@ -96,6 +102,9 @@ function validateSettings(s) {
   if (s.linkClickBackground !== undefined && typeof s.linkClickBackground !== "boolean") return false;
   if (s.popOutAlwaysOnTop !== undefined && typeof s.popOutAlwaysOnTop !== "boolean") return false;
   if (s.windowsDeviceSignOn !== undefined && typeof s.windowsDeviceSignOn !== "boolean") return false;
+  for (const key of ["closeToTray", "startWithWindows", "startHiddenInTray"]) {
+    if (s[key] !== undefined && typeof s[key] !== "boolean") return false;
+  }
   if (!SiteColors.validOverrides(s.siteTabColorOverrides)) return false;
   if (!Profiles.validProfiles(s.profiles)) return false;
   if (s.temporaryProfileDeviceSignOn !== undefined && typeof s.temporaryProfileDeviceSignOn !== "boolean") return false;

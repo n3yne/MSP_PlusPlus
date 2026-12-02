@@ -31,7 +31,7 @@ Set a reminder on a ticket and get a desktop alert when it's time to come back t
 
 ## Limits and known issues
 
-- Reminders only go off while MSP++ is running (missed ones go off at the next start).
+- Reminders only go off while MSP++ is running (missed ones go off at the next start). Turn on [Keep Running in the Tray and Start with Windows](../settings.md#tray-and-startup) (app 0.8.13+) to keep it running when the window is closed.
 - If no desktop alert appears, check that notifications are on for MSP++ in Windows Settings → System → Notifications. The bell shows them either way.
 
 ## See also

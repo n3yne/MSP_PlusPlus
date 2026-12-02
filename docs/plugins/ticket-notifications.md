@@ -43,6 +43,7 @@ The first check runs about 15 seconds after MSP++ starts.
 - Freshservice only. Tickets count as yours when you're the assigned agent, not when you're in the assigned group.
 - Each check uses API calls, so a very short interval uses more of your Freshservice API rate limit.
 - If no desktop notification appears, check that notifications are on for MSP++ in Windows Settings → System → Notifications.
+- Checks only run while MSP++ is running. Turn on [Keep Running in the Tray and Start with Windows](../settings.md#tray-and-startup) (app 0.8.13+) to keep it running when the window is closed.
 
 ## See also
 

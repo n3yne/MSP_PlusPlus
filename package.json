@@ -88,6 +88,7 @@
       "minVersion": "10.0.18362.0",
       "maxVersionTested": "10.0.26100.0",
       "addAutoLaunchExtension": false,
+      "customExtensionsPath": "build/appx-startup-task.xml",
       "electronUpdaterAware": false,
       "artifactName": "MSP-PlusPlus-Store-${version}.${ext}"
     },

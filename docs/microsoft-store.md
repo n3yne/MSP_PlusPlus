@@ -42,6 +42,10 @@ The Store copy runs with Windows' AppData redirection (Windows 10 1903 and later
 - **Uninstalling the Store app deletes the private folder.** That includes any note backups, plugin data and settings files created by the Store copy. Before uninstalling, use **Settings → General → Export Settings** (tick **Include saved notes** to take your notes along), and copy anything you need from the private folder.
 - Running the Store copy and the installer build on the same PC isn't recommended: they share the files that existed before, but each keeps its own new ones.
 
+### Start with Windows
+
+Store apps can't add themselves to the Windows startup list (`HKCU\...\Run`), so the package declares a startup task, `MSPPlusPlusStartup`, from `build/appx-startup-task.xml` (`appx.customExtensionsPath` in `package.json`). It's declared `Enabled="false"`, so nothing starts with Windows until the user ticks **Start with Windows**; MSP++ then turns it on or off with `Windows.ApplicationModel.StartupTask` through PowerShell (`src/main/tray-startup.js`). If the user turned it off in Windows' Startup apps, only they can turn it back on there. See [Tray and startup](settings.md#tray-and-startup). **Not tested in a package yet.**
+
 ### Windows Hello (Password Vault)
 
 The vault key is made with Windows' `KeyCredentialManager`. Windows keeps a packaged app's Hello keys separate from other apps, so the Store copy most likely can't use a vault key made by the installer build. Set the vault up again in the Store copy, or keep using one build. **Not tested yet.**

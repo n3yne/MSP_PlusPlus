@@ -59,6 +59,12 @@ const DEFAULT_SETTINGS = {
   // pop-outs (and the Copilot window), as Edge does, so Conditional Access sees a
   // known device. See windows-sso.js. Replaces AI Features' aiWebDeviceSso.
   windowsDeviceSignOn: true,
+  // Tray and Startup (tray-startup.js). closeToTray: closing the main window
+  // hides it to a tray icon instead of quitting. startWithWindows: start when you
+  // sign in to Windows. startHiddenInTray: that automatic start stays in the tray.
+  closeToTray: false,
+  startWithWindows: false,
+  startHiddenInTray: false,
 };
 
 function validateSettings(s) {
@@ -89,6 +95,9 @@ function validateSettings(s) {
   if (s.linkClickBackground !== undefined && typeof s.linkClickBackground !== "boolean") return false;
   if (s.popOutAlwaysOnTop !== undefined && typeof s.popOutAlwaysOnTop !== "boolean") return false;
   if (s.windowsDeviceSignOn !== undefined && typeof s.windowsDeviceSignOn !== "boolean") return false;
+  for (const key of ["closeToTray", "startWithWindows", "startHiddenInTray"]) {
+    if (s[key] !== undefined && typeof s[key] !== "boolean") return false;
+  }
   if (!SiteColors.validOverrides(s.siteTabColorOverrides)) return false;
   if (s.dismissedReleaseVersion !== undefined && (typeof s.dismissedReleaseVersion !== "string" || s.dismissedReleaseVersion.length > 20)) return false;
   return true;

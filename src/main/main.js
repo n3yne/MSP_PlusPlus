@@ -20,6 +20,7 @@ const safeFile = require("./safe-file");
 const Logger = require("./logger");
 const Diagnostics = require("./diagnostics");
 const { createNetFetch } = require("./net-fetch");
+const TrayStartup = require("./tray-startup");
 
 // The log file (logger.js): everything the main process writes to the console
 // also goes to <userData>/logs, redacted. Started before anything else so early
@@ -247,20 +248,38 @@ function createWindow() {
   });
 
   mainWindow.once("ready-to-show", () => {
-    if (usesSaved && saved.maximized) {
-      mainWindow.maximize();
+    const maximize = usesSaved && saved.maximized;
+    // Started by Windows with "Start Hidden in the Tray": stay in the tray until
+    // the icon (or a notification) is clicked. maximize() would show the window.
+    if (startHidden && tray) {
+      startHidden = false;
+      pendingMaximize = maximize;
+      console.log("[Tray] Started hidden in the tray");
+      return;
     }
+    startHidden = false;
+    if (maximize) mainWindow.maximize();
     mainWindow.show();
     showSettingsReadProblem(mainWindow);
   });
 
-  mainWindow.on("close", () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
+  mainWindow.on("close", (event) => {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
       // getNormalBounds: the un-maximized size, so restoring a maximized window
       // and then un-maximizing it doesn't leave a screen-sized window.
       saveMainWindowState(mainWindow.getNormalBounds(), mainWindow.isMaximized());
     }
+    // "Keep Running in the Tray": hide instead of closing, so tabs and plugins
+    // (reminders, ticket notifications) keep running. Quit still closes it.
+    if (closeToTray && tray && !isQuitting) {
+      event.preventDefault();
+      hideMainWindowToTray();
+    }
   });
+
+  // Windows is signing out or shutting down: let the window close.
+  mainWindow.on("query-session-end", () => { isQuitting = true; });
+  mainWindow.on("session-end", () => { isQuitting = true; });
 
   lockDownWindow(mainWindow);
   mainWindow.loadFile(path.join(__dirname, "..", "windows", "index.html"));
@@ -667,6 +686,8 @@ let pluginStageSettings = { pluginUpdateStage: PluginStages.DEFAULT_UPDATE_STAGE
 // Called whenever the settings change (and at startup) to apply core settings
 // that main.js acts on itself.
 function applyCoreWindowSettings(settings) {
+  applyTraySetting(settings);
+  applyStartWithWindows(settings);
   deviceSignOnEnabled = !settings || settings.windowsDeviceSignOn !== false;
   const stages = {
     pluginUpdateStage: settings && settings.pluginUpdateStage,
@@ -926,6 +947,9 @@ async function collectDiagnostics() {
       autoUpdate: settings.autoUpdate !== false,
       pluginUpdateStage: PluginStages.updateStageFor(pluginStageSettings, ""),
       windowsDeviceSignOn: settings.windowsDeviceSignOn !== false,
+      closeToTray: settings.closeToTray === true,
+      startWithWindows: settings.startWithWindows === true,
+      startHiddenInTray: settings.startHiddenInTray === true,
       sitesInUse: pluginManager.getSites().map((s) => s.name),
     },
     windowsSso,
@@ -967,6 +991,230 @@ function copyDiagnosticsFromMenu() {
     if (parent && !parent.isDestroyed()) electron.dialog.showMessageBox(parent, opts);
     else electron.dialog.showMessageBox(opts);
   });
+}
+
+// ===================== Tray and Startup =====================
+// Settings > General > Tray and Startup; see tray-startup.js.
+
+let tray = null;
+// "Keep Running in the Tray" (closeToTray).
+let closeToTray = false;
+// Set once MSP++ is really quitting, so the main window's close isn't turned
+// into a hide.
+let isQuitting = false;
+// This start should stay in the tray (decided before the main window opens).
+let startHidden = false;
+// The saved window state was maximized but the window started hidden.
+let pendingMaximize = false;
+// The "still running in the tray" notification is shown once ever.
+let trayHintShown = false;
+
+function startupModeHere() {
+  return TrayStartup.startupMode({
+    platform: process.platform,
+    windowsStore: process.windowsStore === true,
+    isPackaged: electron.app.isPackaged,
+  });
+}
+
+function trayImage() {
+  const base = electron.nativeImage.createFromPath(path.join(__dirname, "..", "..", "assets", "icon.png"));
+  if (base.isEmpty()) return base;
+  const img = electron.nativeImage.createEmpty();
+  for (const scaleFactor of [1, 1.5, 2]) {
+    const size = Math.round(16 * scaleFactor);
+    img.addRepresentation({ scaleFactor, buffer: base.resize({ width: size, height: size, quality: "best" }).toPNG() });
+  }
+  return img;
+}
+
+function createTray() {
+  if (tray) return;
+  try {
+    tray = new electron.Tray(trayImage());
+  } catch (err) {
+    console.error("[Tray] Couldn't add the tray icon:", err);
+    tray = null;
+    return;
+  }
+  tray.setToolTip("MSP++");
+  tray.on("click", () => showMainWindow());
+  tray.setContextMenu(electron.Menu.buildFromTemplate([
+    { label: "Show MSP++", click: () => showMainWindow() },
+    { label: "Settings", click: () => createSettingsWindow() },
+    { type: "separator" },
+    { label: "Quit MSP++", click: () => { isQuitting = true; electron.app.quit(); } },
+  ]));
+}
+
+function destroyTray() {
+  if (!tray) return;
+  tray.destroy();
+  tray = null;
+}
+
+function applyTraySetting(settings) {
+  const on = Boolean(settings && settings.closeToTray === true);
+  if (settings && settings.trayHintShown === true) trayHintShown = true;
+  if (on === closeToTray && Boolean(tray) === on) return;
+  closeToTray = on;
+  if (on) {
+    createTray();
+    return;
+  }
+  destroyTray();
+  // Turned off while hidden: there'd be no way back to the window.
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) showMainWindow();
+}
+
+// Brings the main window back from the tray (or from minimized).
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  const wasHidden = !mainWindow.isVisible();
+  if (pendingMaximize) {
+    pendingMaximize = false;
+    mainWindow.maximize();
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (wasHidden) showSettingsReadProblem(mainWindow);
+}
+
+function hideMainWindowToTray() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.hide();
+  if (trayHintShown) return;
+  trayHintShown = true;
+  try {
+    if (electron.Notification.isSupported()) {
+      const n = new electron.Notification({
+        title: "MSP++ is still running",
+        body: "It's in the system tray, so reminders and notifications keep coming. Right-click the tray icon and choose Quit MSP++ to close it.",
+        silent: true,
+      });
+      n.on("click", () => showMainWindow());
+      n.show();
+    }
+  } catch (err) {
+    console.error("[Tray] Couldn't show the tray notification:", err);
+  }
+  rememberTrayHintShown().catch((err) => console.error("[Tray] Couldn't save trayHintShown:", err));
+}
+
+async function rememberTrayHintShown() {
+  await withSettingsLock(async () => {
+    const raw = await readSettingsFile();
+    if (raw.trayHintShown === true) return;
+    raw.trayHintShown = true;
+    await saveSettings(raw);
+  });
+}
+
+// Runs a PowerShell script (Windows only). Resolves with its output, or rejects.
+function runPowerShell(script, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    require("child_process").execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+      { timeout: timeoutMs || 20000, windowsHide: true },
+      (err, stdout, stderr) => {
+        if (err) {
+          err.message += stderr ? " " + String(stderr).trim().slice(0, 500) : "";
+          reject(err);
+        } else {
+          resolve(String(stdout || ""));
+        }
+      },
+    );
+  });
+}
+
+// Whether this start should go straight to the tray. For the Store build this
+// asks Windows when the desktop started, which takes a moment, so only when the
+// settings ask for it.
+async function decideStartHidden(settings) {
+  if (!TrayStartup.wantsHiddenStart(settings)) return false;
+  const mode = startupModeHere();
+  let storeSignInAgeMs = null;
+  if (mode === "store") {
+    try {
+      const out = await runPowerShell(TrayStartup.EXPLORER_START_SCRIPT, 5000);
+      const started = Number(out.trim());
+      if (Number.isFinite(started) && started > 0) {
+        storeSignInAgeMs = Date.now() - Math.round(process.uptime() * 1000) - started;
+      }
+    } catch (err) {
+      console.error("[Startup] Couldn't tell when Windows signed in:", err.message);
+    }
+  }
+  return TrayStartup.shouldStartHidden({ argv: process.argv, settings, mode, storeSignInAgeMs });
+}
+
+// Last state of the Store startup task (null: not asked yet).
+let storeStartupState = null;
+// The startup change being applied; getStartupStatus waits for it.
+let startupApply = Promise.resolve();
+let startupAppliedKey = null;
+
+// Keeps Windows' startup list in step with Start with Windows (and whether that
+// start should be hidden).
+function applyStartWithWindows(settings) {
+  const mode = startupModeHere();
+  if (mode === "unsupported" || !settings) return;
+  const opts = TrayStartup.loginItemOptions(settings, process.env, process.execPath);
+  const key = JSON.stringify(opts);
+  if (key === startupAppliedKey) return;
+  const first = startupAppliedKey === null;
+  startupAppliedKey = key;
+  if (mode === "login-item") {
+    try {
+      electron.app.setLoginItemSettings(opts);
+    } catch (err) {
+      console.error("[Startup] Couldn't update Windows' startup list:", err);
+    }
+    return;
+  }
+  // Store: at start-up, leave the task alone while the setting is off, so a
+  // normal start doesn't run PowerShell.
+  if (first && !opts.openAtLogin) return;
+  const action = opts.openAtLogin ? "enable" : "disable";
+  startupApply = startupApply.then(async () => {
+    try {
+      storeStartupState = TrayStartup.parseStoreState(await runPowerShell(TrayStartup.storeStartupScript(action)));
+      console.log("[Startup] Store startup task " + action + ": " + (storeStartupState || "unknown state"));
+    } catch (err) {
+      console.error("[Startup] Couldn't " + action + " the Store startup task:", err.message);
+    }
+  });
+}
+
+async function getStartupStatus() {
+  const mode = startupModeHere();
+  await startupApply;
+  const settings = await loadSettings();
+  let loginItem = null;
+  if (mode === "login-item") {
+    try {
+      const opts = TrayStartup.loginItemOptions(settings, process.env, process.execPath);
+      loginItem = electron.app.getLoginItemSettings({ path: opts.path, args: opts.args, name: opts.name });
+    } catch (err) {
+      console.error("[Startup] Couldn't read Windows' startup list:", err);
+    }
+  } else if (mode === "store") {
+    try {
+      storeStartupState = TrayStartup.parseStoreState(await runPowerShell(TrayStartup.storeStartupScript("get")));
+    } catch (err) {
+      console.error("[Startup] Couldn't read the Store startup task:", err.message);
+    }
+  }
+  return Object.assign(
+    { mode, trayHidden: Boolean(mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) },
+    TrayStartup.describeStartup({ mode, setting: settings.startWithWindows === true, loginItem, storeState: storeStartupState }),
+  );
 }
 
 // ===================== Application Menu =====================
@@ -1924,6 +2172,15 @@ function registerIpcHandlers() {
       return { supported: true, available: false };
     }
   });
+  // Settings > General > Tray and Startup.
+  electron.ipcMain.handle("get-startup-status", () => getStartupStatus());
+  electron.ipcMain.handle("open-startup-settings", (event) => {
+    if (!fromSettingsWindow(event) || process.platform !== "win32") return false;
+    electron.shell.openExternal(TrayStartup.STARTUP_SETTINGS_URL).catch((err) => {
+      console.error("[Startup] Couldn't open Windows' Startup apps settings:", err);
+    });
+    return true;
+  });
   electron.ipcMain.handle("get-update-status", () => (updater ? updater.getStatus() : null));
   // Settings > General > Troubleshooting.
   electron.ipcMain.handle("copy-diagnostics", () => copyDiagnostics());
@@ -2012,11 +2269,9 @@ if (!gotTheLock) {
   electron.app.quit();
 } else {
   electron.app.on("second-instance", () => {
-    // Someone tried to open a second instance - focus our existing window
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    // Someone tried to open a second instance - show our existing window, even
+    // if it's hidden in the tray.
+    if (mainWindow && !mainWindow.isDestroyed()) showMainWindow();
   });
 }
 
@@ -2175,6 +2430,7 @@ electron.app.whenReady().then(async () => {
   }
 
   registerIpcHandlers();
+  startHidden = await decideStartHidden(initialSettings);
   createWindow();
   updater.start();
   startPluginDirectory();
@@ -2190,6 +2446,10 @@ electron.app.whenReady().then(async () => {
   );
   electron.app.quit();
 });
+
+// Quit from the menu, the tray, an update or a restart: the main window closes
+// for real instead of going to the tray.
+electron.app.on("before-quit", () => { isQuitting = true; });
 
 electron.app.on("window-all-closed", () => {
   if (process.platform !== "darwin") electron.app.quit();

@@ -984,6 +984,12 @@ body.settings-page {
   background: #fff;
 }
 
+.settings-toggle input:disabled + .settings-toggle-slider,
+.settings-toggle input:disabled ~ .settings-toggle-label {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .settings-toggle-label {
   font-size: 13px;
   font-weight: 600;

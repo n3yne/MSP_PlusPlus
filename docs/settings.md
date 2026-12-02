@@ -16,6 +16,7 @@ Settings never leaves its own page. From MSP++ 0.8.11, a web link clicked anywhe
 |---|---|
 | **Home URL** | The page new tabs open. Starts as the Freshservice sign-in page when the Freshservice plugin is installed. |
 | **Restore Tabs from Last Session** | Reopens the tabs you had open. Off: start on the Home URL (pinned tabs still come back). |
+| **Sign-In Profiles** | Separate sets of sign-ins for tabs. See [Sign-in profiles](#sign-in-profiles). |
 | **Middle-Click Opens Links in Background** | Off (default): middle-clicking or `Ctrl`+clicking a link on a page opens a new tab and switches to it. On: the new tab opens behind the one you're on, like Chrome. Bookmarks have [their own setting](plugins/bookmarks-bar.md#settings). |
 | **Use Windows Device Sign-On** | Windows only, on by default (MSP++ 0.8.9+; shown under **Microsoft Sign-In** where it works). On a PC registered with your organisation's Microsoft Entra ID, Microsoft sign-in pages in tabs, pop-out windows and the Copilot window get Windows' proof of this PC and your work account, as Edge sends. Sign-in rules that need a company device, a passkey or Windows Hello then let you in. Before 0.8.9 this was in AI Features and only covered the Copilot window; if you'd turned it off there, it stays off. |
 | **Keep Pop-Out Windows on Top** | Off by default. On: windows from [Open in New Window](browser.md#open-in-new-window) and [links in Settings](#links-in-settings) stay in front of other windows, including the main window. Applies to windows already open too. |
@@ -28,6 +29,17 @@ Settings never leaves its own page. From MSP++ 0.8.11, a web link clicked anywhe
 | **Site Permissions** | See [Site permissions](#site-permissions). |
 | **Move Settings to Another PC** | See [below](#move-settings-to-another-pc). |
 | **Troubleshooting** | **Copy Diagnostics** and **Open Log Folder** (0.8.13+). See [Reporting a problem](troubleshooting.md#reporting-a-problem). |
+
+### Sign-in profiles
+
+*0.8.13 and later.* Each profile keeps its own sign-ins, so a site can be open with two accounts at once (see [The browser → Sign-in profiles](browser.md#sign-in-profiles) for using them in tabs).
+
+- **Add Profile** adds one with the next free colour, ready to name. Up to 20.
+- Each row has the profile's **colour** (its tab badge), **name** and, on Windows where device sign-on works, a **Device sign-on** box: on by default; untick it for a profile that signs in as someone other than your Windows work account. It does nothing while **Use Windows Device Sign-On** is off.
+- **Delete** asks first, then signs the profile out of everything (its cookies and site data are wiped) and closes its tabs. The emptied folder is removed at the next start.
+- **Temporary** is built in and can't be renamed or deleted. Only its **Device sign-on** box can be changed.
+
+Profiles are part of the settings, so [Export Settings](#move-settings-to-another-pc) takes their names and colours but not their sign-ins.
 
 ### Tab colours
 

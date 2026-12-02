@@ -20,6 +20,8 @@ const safeFile = require("./safe-file");
 const Logger = require("./logger");
 const Diagnostics = require("./diagnostics");
 const { createNetFetch } = require("./net-fetch");
+const Profiles = require("../shared/profiles");
+const { createProfileSessions } = require("./profile-sessions");
 
 // The log file (logger.js): everything the main process writes to the console
 // also goes to <userData>/logs, redacted. Started before anything else so early
@@ -54,6 +56,9 @@ const pluginSetup = { active: false, movedOffer: [], ready: Promise.resolve() };
 // plugins in use to reinstall.
 let settingsExistedAtStart = true;
 let permissionPolicy = null;
+// The sessions tabs and pop-outs use, one per sign-in profile (profile-sessions.js).
+// Made at startup once plugins are loaded; null before then.
+let profileSessions = null;
 // App data folder. Still named "note-backups" from when note backup was built in:
 // it holds settings.json, open tabs and window state, and the Note Backup plugin
 // keeps its snapshots here too, so existing installs keep working.
@@ -126,8 +131,28 @@ function lockDownWindow(win) {
     if (params.src && params.src !== "about:blank" && !isWebUrl(params.src)) {
       console.warn("[Security] Blocked webview with src:", params.src);
       event.preventDefault();
+      return;
     }
+    // A tab or pop-out may use Default, a sign-in profile or a Temporary
+    // session, never another session of the app's (such as the Copilot window's).
+    const partition = webPreferences.partition || params.partition || "";
+    if (!Profiles.isTabPartition(partition)) {
+      console.warn("[Security] Blocked webview with partition:", partition);
+      event.preventDefault();
+      return;
+    }
+    // Set the profile's session up like the default one before its page loads.
+    if (partition && profileSessions) profileSessions.ensure(partition);
   });
+}
+
+// The sign-in profile partition a page's session belongs to ("" for Default).
+function partitionOfContents(contents) {
+  try {
+    return (profileSessions && profileSessions.partitionOf(contents.session)) || "";
+  } catch {
+    return "";
+  }
 }
 
 // ===================== Settings Persistence =====================
@@ -449,19 +474,21 @@ function setupGuestContents(hostWin, webviewContents) {
     // Middle-click and Ctrl+click arrive as "background-tab"; the renderer decides
     // whether to switch to the tab (linkClickBackground setting).
     if (isWebUrl(url)) {
-      openInMainTab(url, hostWin === mainWindow ? webviewContents.id : null, disposition === "background-tab");
+      openInMainTab(url, hostWin === mainWindow ? webviewContents.id : null, disposition === "background-tab", partitionOfContents(webviewContents));
     } else {
       console.warn("[Popup] Blocked non-web URL:", url);
     }
     return { action: "deny" };
   });
 
-  // A sign-in popup allowed above is a real window. Anything it opens in turn
-  // goes to a tab (web pages) or nowhere, never to another unmanaged window.
+  // A sign-in popup allowed above is a real window, in the same sign-in profile
+  // as its tab (a window.open popup always shares its opener's session).
+  // Anything it opens in turn goes to a tab in that profile (web pages) or
+  // nowhere, never to another unmanaged window.
   webviewContents.on("did-create-window", (popup) => {
     popup.webContents.setWindowOpenHandler(({ url }) => {
       if (isWebUrl(url)) {
-        openInMainTab(url);
+        openInMainTab(url, null, false, partitionOfContents(popup.webContents));
       } else {
         console.warn("[Popup] Blocked window from a sign-in popup:", url);
       }
@@ -522,11 +549,11 @@ function setupGuestContents(hostWin, webviewContents) {
       if (isWebUrl(params.linkURL)) {
         menuItems.push({
           label: "Open Link in New Tab",
-          click: () => openInMainTab(params.linkURL, hostWin === mainWindow ? webviewContents.id : null),
+          click: () => openInMainTab(params.linkURL, hostWin === mainWindow ? webviewContents.id : null, false, partitionOfContents(webviewContents)),
         });
         menuItems.push({
           label: "Open Link in New Window",
-          click: () => createChildBrowserWindow(params.linkURL),
+          click: () => createChildBrowserWindow(params.linkURL, partitionOfContents(webviewContents)),
         });
       }
       menuItems.push({
@@ -589,7 +616,7 @@ function setupGuestContents(hostWin, webviewContents) {
       if (isWebUrl(params.srcURL)) {
         menuItems.push({
           label: "Open Image in New Tab",
-          click: () => openInMainTab(params.srcURL, hostWin === mainWindow ? webviewContents.id : null),
+          click: () => openInMainTab(params.srcURL, hostWin === mainWindow ? webviewContents.id : null, false, partitionOfContents(webviewContents)),
         });
       }
       menuItems.push({
@@ -632,9 +659,11 @@ function setupGuestContents(hostWin, webviewContents) {
 
 // Plain browser windows opened from a tab's menu, a bookmark or a link. Each shows
 // one page with back, forward, reload and an address bar: no tabs, side panel or
-// plugins, so it can't be mistaken for the main window. They share the main
-// window's sign-ins (same session) and close when the main window closes.
+// plugins, so it can't be mistaken for the main window. Each uses the sign-in
+// profile of the tab or link it came from and closes when the main window closes.
 const childWindows = new Set();
+// Child window -> the sign-in profile partition its page uses ("" for Default).
+const childWindowPartitions = new WeakMap();
 const CHILD_WINDOW_MAX = 20;
 
 // Opens url in a tab of the main window, or in a child window if the main window
@@ -643,12 +672,15 @@ const CHILD_WINDOW_MAX = 20;
 // so plugins (Tree Style Tabs) can nest the new tab under it.
 // background: the link was middle-clicked or Ctrl+clicked, so the tab may open
 // without switching to it (the renderer checks the linkClickBackground setting).
-function openInMainTab(url, openerId, background) {
+// partition: the sign-in profile of the page the link came from, so the new tab
+// stays in it ("" for Default).
+function openInMainTab(url, openerId, background, partition) {
   if (!isWebUrl(url)) return;
+  const part = Profiles.isTabPartition(partition) ? partition || "" : "";
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send("open-in-new-tab", url, typeof openerId === "number" ? openerId : null, background === true);
+    mainWindow.webContents.send("open-in-new-tab", url, typeof openerId === "number" ? openerId : null, background === true, part);
   } else {
-    createChildBrowserWindow(url);
+    createChildBrowserWindow(url, part);
   }
 }
 
@@ -656,9 +688,11 @@ function openInMainTab(url, openerId, background) {
 // createChildBrowserWindow is synchronous; applyCoreWindowSettings updates it.
 let popOutAlwaysOnTop = false;
 
-// Settings > General > "Use Windows Device Sign-On" (on by default). Read for
-// every Microsoft sign-in page load in tabs and pop-outs; see installSiteUserAgent.
-let deviceSignOnEnabled = true;
+// The settings device sign-on depends on: Settings > General > "Use Windows
+// Device Sign-On" (on by default) and each sign-in profile's own switch. Read
+// for every Microsoft sign-in page load in tabs and pop-outs; see
+// installSiteUserAgent and Profiles.deviceSignOnFor.
+let signOnSettings = { windowsDeviceSignOn: true, profiles: [], temporaryProfileDeviceSignOn: true };
 
 // Settings > General > "Update Plugins To" and the per-plugin overrides, read by
 // the plugin directory to hold back updates below the chosen release stage.
@@ -667,7 +701,11 @@ let pluginStageSettings = { pluginUpdateStage: PluginStages.DEFAULT_UPDATE_STAGE
 // Called whenever the settings change (and at startup) to apply core settings
 // that main.js acts on itself.
 function applyCoreWindowSettings(settings) {
-  deviceSignOnEnabled = !settings || settings.windowsDeviceSignOn !== false;
+  signOnSettings = {
+    windowsDeviceSignOn: !settings || settings.windowsDeviceSignOn !== false,
+    profiles: Profiles.profilesOf(settings),
+    temporaryProfileDeviceSignOn: !settings || settings.temporaryProfileDeviceSignOn !== false,
+  };
   const stages = {
     pluginUpdateStage: settings && settings.pluginUpdateStage,
     pluginUpdateStageOverrides: (settings && settings.pluginUpdateStageOverrides) || {},
@@ -685,9 +723,15 @@ function applyCoreWindowSettings(settings) {
   }
 }
 
-function createChildBrowserWindow(url) {
+// partition: the sign-in profile the page uses ("" or left out for Default).
+function createChildBrowserWindow(url, partition) {
   if (!isWebUrl(url)) {
     console.warn("[Window] Blocked new window for non-web URL:", url);
+    return null;
+  }
+  const part = partition || "";
+  if (!Profiles.isTabPartition(part)) {
+    console.warn("[Window] Blocked new window with partition:", part);
     return null;
   }
   if (childWindows.size >= CHILD_WINDOW_MAX) {
@@ -740,8 +784,13 @@ function createChildBrowserWindow(url) {
     setupGuestContents(win, webviewContents);
   });
   childWindows.add(win);
-  win.on("closed", () => { childWindows.delete(win); });
-  win.loadFile(path.join(__dirname, "..", "windows", "child-window.html"), { query: { url } });
+  childWindowPartitions.set(win, part);
+  win.on("closed", () => {
+    childWindows.delete(win);
+    // The last page in a Temporary session may have been this one.
+    scheduleTemporaryCleanup(part);
+  });
+  win.loadFile(path.join(__dirname, "..", "windows", "child-window.html"), { query: part ? { url, partition: part } : { url } });
   return win;
 }
 
@@ -1162,7 +1211,10 @@ function saveMainWindowState(bounds, maximized) {
 // or { plugin: "<plugin id>" } for that plugin's tab. From the command palette.
 function settingsTarget(target) {
   if (!target || typeof target !== "object") return null;
-  if (["general", "plugins", "browse"].includes(target.panel)) return { panel: target.panel };
+  if (["general", "plugins", "browse"].includes(target.panel)) {
+    // section: a part of the panel to scroll to (Settings > General > Profiles).
+    return target.panel === "general" && target.section === "profiles" ? { panel: "general", section: "profiles" } : { panel: target.panel };
+  }
   if (typeof target.plugin === "string" && /^[a-z0-9][a-z0-9_-]{0,62}$/.test(target.plugin)) return { plugin: target.plugin };
   return null;
 }
@@ -1413,16 +1465,20 @@ function registerIpcHandlers() {
     return { success: true };
   });
 
-  // Open a web page in a plain child window ("Open in New Window")
-  electron.ipcMain.handle("open-in-new-window", (event, url) => {
+  // Open a web page in a plain child window ("Open in New Window"), in the
+  // sign-in profile partition given ("" or left out for Default).
+  electron.ipcMain.handle("open-in-new-window", (event, url, partition) => {
     if (typeof url !== "string") return { success: false };
-    return { success: Boolean(createChildBrowserWindow(url)) };
+    if (partition !== undefined && partition !== null && !Profiles.isTabPartition(partition)) return { success: false };
+    return { success: Boolean(createChildBrowserWindow(url, partition || "")) };
   });
 
-  // A child window's "move to a tab" button: open its page in the main window
+  // A child window's "move to a tab" button: open its page in the main window,
+  // in the window's sign-in profile.
   electron.ipcMain.handle("open-in-main-tab", (event, url) => {
     if (!isWebUrl(url) || !mainWindow || mainWindow.isDestroyed()) return { success: false };
-    openInMainTab(url);
+    const sender = electron.BrowserWindow.fromWebContents(event.sender);
+    openInMainTab(url, null, false, (sender && childWindowPartitions.get(sender)) || "");
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
     return { success: true };
@@ -1867,8 +1923,13 @@ function registerIpcHandlers() {
       saved = JSON.parse(await fsp.readFile(TABS_FILE, "utf-8"));
     } catch { /* no saved tabs yet */ }
     const settings = applySettingsDefaults(await readSettingsFile());
+    const restore = tabsToRestore(sanitizeTabUrls(saved), settings.restoreTabs);
+    // A tab whose sign-in profile has since been deleted opens on Default.
+    for (const tab of restore.tabs) {
+      if (tab.profile && !Profiles.describe(settings, tab.profile)) delete tab.profile;
+    }
     // homeUrl: the renderer's own settings copy may not have loaded yet.
-    return Object.assign(tabsToRestore(sanitizeTabUrls(saved), settings.restoreTabs), { homeUrl: settings.defaultUrl });
+    return Object.assign(restore, { homeUrl: settings.defaultUrl });
   });
 
   // Download manager IPC
@@ -1959,8 +2020,15 @@ function siteUrlFilter(hosts, exactHosts) {
 // of the device and the signed-in work account, as Edge sends; Conditional Access
 // policies (compliant device, passkey or phishing-resistant MFA) then accept the
 // Windows sign-in instead of asking for something the page can't do.
+//
+// Each sign-in profile's session gets the same listener. Device sign-on also
+// follows the profile's own switch (Settings > General > Profiles).
 function installSiteUserAgent() {
-  const webRequest = electron.session.defaultSession.webRequest;
+  if (profileSessions) profileSessions.forEach(installSiteUserAgentOn);
+}
+
+function installSiteUserAgentOn(ses, partition) {
+  const webRequest = ses.webRequest;
   const { hosts, exactHosts } = userAgentHosts(pluginManager.getSites());
   const ua = chromeUserAgent(process.versions.chrome, process.platform);
   const sso = WindowsSso.getShared();
@@ -1968,7 +2036,7 @@ function installSiteUserAgent() {
     siteUrlFilter(hosts, exactHosts),
     (details, callback) => {
       details.requestHeaders["User-Agent"] = ua;
-      if (!deviceSignOnEnabled || !WindowsSso.isLoginUrl(details.url)) {
+      if (!Profiles.deviceSignOnFor(signOnSettings, partition) || !WindowsSso.isLoginUrl(details.url)) {
         callback({ requestHeaders: details.requestHeaders });
         return;
       }
@@ -1979,6 +2047,53 @@ function installSiteUserAgent() {
   );
 }
 
+// ===================== Downloads =====================
+
+// Every tab session's downloads (Default and each sign-in profile) go to the
+// one list in the main window's Downloads panel.
+function handleDownload(_event, item) {
+  const itemUrl = item.getURL();
+  if (pendingSavePaths.has(itemUrl)) {
+    item.setSavePath(pendingSavePaths.get(itemUrl));
+    pendingSavePaths.delete(itemUrl);
+  }
+  const id = nextDownloadId++;
+  const record = {
+    id,
+    filename: item.getFilename(),
+    savePath: "",
+    totalBytes: item.getTotalBytes(),
+    receivedBytes: 0,
+    state: "progressing",
+    startTime: Date.now(),
+  };
+  downloads.unshift(record);
+
+  item.on("updated", (_e, state) => {
+    record.state = state;
+    record.receivedBytes = item.getReceivedBytes();
+    record.totalBytes = item.getTotalBytes();
+    record.savePath = item.getSavePath();
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("download-update", { ...record });
+      }
+    } catch { /* window closed mid-download */ }
+  });
+
+  item.once("done", (_e, state) => {
+    record.state = state;
+    record.receivedBytes = item.getReceivedBytes();
+    record.totalBytes = item.getTotalBytes();
+    record.savePath = item.getSavePath();
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("download-update", { ...record });
+      }
+    } catch { /* window closed mid-download */ }
+  });
+}
+
 // ===================== Host redirects =====================
 
 // Plugins can send page loads on one host to another (api.setHostRedirects), e.g.
@@ -1986,9 +2101,13 @@ function installSiteUserAgent() {
 // Only top-level GET navigations are redirected: form posts (such as a sign-in
 // response posted back to the alias) and the page's own requests go through as
 // they are. Re-installed whenever a plugin changes its list; with none, the
-// listener is removed.
+// listener is removed. Applies to every sign-in profile's session.
 function installHostRedirects() {
-  const webRequest = electron.session.defaultSession.webRequest;
+  if (profileSessions) profileSessions.forEach(installHostRedirectsOn);
+}
+
+function installHostRedirectsOn(ses) {
+  const webRequest = ses.webRequest;
   const redirects = pluginManager.getHostRedirects();
   if (!redirects.length) {
     webRequest.onBeforeRequest(null);
@@ -2000,6 +2119,93 @@ function installHostRedirects() {
     if (details.resourceType !== "mainFrame" || details.method !== "GET") return callback({});
     const redirectURL = pluginManager.redirectUrlFor(details.url, redirects);
     callback(redirectURL ? { redirectURL } : {});
+  });
+}
+
+// ===================== Sign-in profile sessions =====================
+
+// Sets up a tab session (Default's or a sign-in profile's) the same way: the
+// site user agent and device sign-on, host redirects, downloads and the passkey
+// account chooser. Site permissions are added to every session on creation
+// ("session-created" below).
+function setupTabSession(ses, partition) {
+  installSiteUserAgentOn(ses, partition);
+  installHostRedirectsOn(ses);
+  ses.on("will-download", handleDownload);
+  // Passkey sign-in with no username typed can find several accounts on a security
+  // key; Electron has no chooser of its own and would fail the sign-in without this.
+  installPasskeyAccountChooser(
+    ses,
+    electron.dialog,
+    () => electron.BrowserWindow.getFocusedWindow() || mainWindow || null,
+  );
+}
+
+// Wipes a session's sign-ins, site storage and cache.
+function wipeSession(ses, label) {
+  Promise.resolve()
+    .then(() => ses.clearStorageData())
+    .then(() => ses.clearCache())
+    .then(() => (typeof ses.clearAuthCache === "function" ? ses.clearAuthCache() : null))
+    .catch((err) => console.error("[Profiles] Couldn't clear " + label + ":", err));
+}
+
+// A Temporary session is forgotten once no page uses it: after its last tab
+// closes (the main window starts a new Temporary session for the next one) and
+// any pop-out window from it has closed too.
+const TEMP_CLEANUP_DELAY_MS = 1500;
+function scheduleTemporaryCleanup(partition) {
+  if (!Profiles.isTempPartition(partition)) return;
+  setTimeout(() => {
+    if (!profileSessions) return;
+    const ses = profileSessions.get(partition);
+    if (!ses) return;
+    const inUse = electron.webContents.getAllWebContents().some((wc) => {
+      try { return !wc.isDestroyed() && wc.session === ses; } catch { return false; }
+    });
+    if (inUse) return;
+    profileSessions.forget(partition);
+    wipeSession(ses, "a Temporary session");
+  }, TEMP_CLEANUP_DELAY_MS).unref?.();
+}
+
+// Folders under userData/Partitions left by deleted profiles. Deleting a
+// profile wipes its data straight away; the emptied folder is removed at the
+// next start, before any session has it open.
+function removeDeletedProfileFolders(settings) {
+  const dir = path.join(electron.app.getPath("userData"), "Partitions");
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return; // no profiles used yet
+  }
+  for (const name of Profiles.staleProfileFolders(names, settings)) {
+    try {
+      fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+      console.log("[Profiles] Removed the data of a deleted profile:", name);
+    } catch (err) {
+      console.warn("[Profiles] Couldn't remove " + name + ":", err && err.message);
+    }
+  }
+}
+
+function registerProfileIpcHandlers() {
+  // The main window closed the last tab of a Temporary session.
+  electron.ipcMain.on("profile-end-temporary", (event, partition) => {
+    if (!fromMainWindow(event) || !Profiles.isTempPartition(partition)) return;
+    scheduleTemporaryCleanup(partition);
+  });
+  // Settings > General > Profiles > Delete: wipes the sign-ins of a profile
+  // already removed from the settings.
+  electron.ipcMain.handle("profile-forget-data", async (event, id) => {
+    if (!fromSettingsWindow(event) || !Profiles.isProfileId(id)) return { success: false };
+    const settings = await loadSettings();
+    if (Profiles.describe(settings, id)) return { success: false, error: "That profile still exists" };
+    const partition = Profiles.partitionFor(id);
+    const ses = (profileSessions && profileSessions.forget(partition)) || electron.session.fromPartition(partition);
+    wipeSession(ses, "profile " + id);
+    return { success: true };
   });
 }
 
@@ -2035,49 +2241,6 @@ electron.app.whenReady().then(async () => {
   SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
   MAIN_WINDOW_STATE_FILE = path.join(DATA_DIR, "main-window-state.json");
 
-  electron.session.defaultSession.on("will-download", (_event, item) => {
-    const itemUrl = item.getURL();
-    if (pendingSavePaths.has(itemUrl)) {
-      item.setSavePath(pendingSavePaths.get(itemUrl));
-      pendingSavePaths.delete(itemUrl);
-    }
-    const id = nextDownloadId++;
-    const record = {
-      id,
-      filename: item.getFilename(),
-      savePath: "",
-      totalBytes: item.getTotalBytes(),
-      receivedBytes: 0,
-      state: "progressing",
-      startTime: Date.now(),
-    };
-    downloads.unshift(record);
-
-    item.on("updated", (_e, state) => {
-      record.state = state;
-      record.receivedBytes = item.getReceivedBytes();
-      record.totalBytes = item.getTotalBytes();
-      record.savePath = item.getSavePath();
-      try {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send("download-update", { ...record });
-        }
-      } catch { /* window closed mid-download */ }
-    });
-
-    item.once("done", (_e, state) => {
-      record.state = state;
-      record.receivedBytes = item.getReceivedBytes();
-      record.totalBytes = item.getTotalBytes();
-      record.savePath = item.getSavePath();
-      try {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send("download-update", { ...record });
-        }
-      } catch { /* window closed mid-download */ }
-    });
-  });
-
   // Two-phase startup: read raw file first so plugins can see persisted values during init,
   // then run plugin migrations + merge defaults to produce the final settings object.
   settingsExistedAtStart = fs.existsSync(SETTINGS_FILE);
@@ -2109,18 +2272,18 @@ electron.app.whenReady().then(async () => {
   pluginManager.updateSettings(initialSettings);
   applyCoreWindowSettings(initialSettings);
 
-  installSiteUserAgent();
-  pluginManager.setSiteHostsListener(installSiteUserAgent);
-  installHostRedirects();
-  pluginManager.setHostRedirectsListener(installHostRedirects);
+  // Sign-ins of profiles deleted last time are wiped before anything can use them.
+  removeDeletedProfileFolders(initialSettings);
 
-  // Passkey sign-in with no username typed can find several accounts on a security
-  // key; Electron has no chooser of its own and would fail the sign-in without this.
-  installPasskeyAccountChooser(
-    electron.session.defaultSession,
-    electron.dialog,
-    () => electron.BrowserWindow.getFocusedWindow() || mainWindow || null,
-  );
+  // Tab sessions: Default now, each sign-in profile's when a tab first uses it.
+  // Every one is set up the same way (setupTabSession).
+  profileSessions = createProfileSessions({
+    defaultSession: electron.session.defaultSession,
+    fromPartition: (name) => electron.session.fromPartition(name),
+    setup: setupTabSession,
+  });
+  pluginManager.setSiteHostsListener(installSiteUserAgent);
+  pluginManager.setHostRedirectsListener(installHostRedirects);
 
   // Pages in tabs must ask before using the microphone, camera, location,
   // notifications or the clipboard, or starting another program. Sessions made
@@ -2175,6 +2338,7 @@ electron.app.whenReady().then(async () => {
   }
 
   registerIpcHandlers();
+  registerProfileIpcHandlers();
   createWindow();
   updater.start();
   startPluginDirectory();

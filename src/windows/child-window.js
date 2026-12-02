@@ -2,7 +2,8 @@
 // MSP++ - Child window ("Open in New Window")
 // ===================================================
 // One page in a plain browser window: back, forward, reload, an address bar
-// and the page. Opened by main.js createChildBrowserWindow with ?url=<page>.
+// and the page. Opened by main.js createChildBrowserWindow with ?url=<page>
+// and, for a sign-in profile other than Default, &partition=<its session>.
 
 document.addEventListener("DOMContentLoaded", function () {
   const container = document.getElementById("webview-container");
@@ -21,17 +22,39 @@ document.addEventListener("DOMContentLoaded", function () {
     } catch { return false; }
   }
 
-  // Theme follows the app setting.
-  function applyTheme(settings) {
-    document.body.setAttribute("data-theme", (settings && settings.theme) || "dark");
-  }
-  window.backupAPI.loadSettings().then(applyTheme).catch(function () { applyTheme(null); });
-  window.backupAPI.onSettingsChanged(applyTheme);
+  const query = new URLSearchParams(window.location.search);
+  const startUrl = query.get("url");
+  // The sign-in profile of the tab or link this window came from ("" = Default).
+  const partitionParam = query.get("partition") || "";
+  const partition = window.Profiles.isTabPartition(partitionParam) ? partitionParam : "";
+  const profileBadge = document.getElementById("child-profile-badge");
 
-  const startUrl = new URLSearchParams(window.location.search).get("url");
+  // A badge with the profile's initial, as on its tabs, when it isn't Default.
+  function showProfile(settings) {
+    const profile = window.Profiles.describe(settings, window.Profiles.idForPartition(partition));
+    profileBadge.hidden = !profile;
+    if (!profile) return;
+    profileBadge.textContent = window.Profiles.initial(profile.name);
+    profileBadge.style.backgroundColor = profile.color;
+    profileBadge.classList.toggle("profile-badge-temp", profile.temporary);
+    profileBadge.title = profile.temporary
+      ? "Temporary profile: its sign-ins are forgotten when you close its tabs and windows"
+      : "Profile: " + profile.name;
+  }
+
+  // Theme follows the app setting.
+  function applySettings(settings) {
+    document.body.setAttribute("data-theme", (settings && settings.theme) || "dark");
+    showProfile(settings);
+  }
+  window.backupAPI.loadSettings().then(applySettings).catch(function () { applySettings(null); });
+  window.backupAPI.onSettingsChanged(applySettings);
+
   let pendingAddress = null;
 
   const webview = document.createElement("webview");
+  // Must be set before the first page loads: a webview can't change session later.
+  if (partition) webview.setAttribute("partition", partition);
   webview.setAttribute("src", isWebUrl(startUrl) ? startUrl : "about:blank");
   webview.setAttribute("allowpopups", "");
   webview.classList.add("active-webview");

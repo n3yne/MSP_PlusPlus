@@ -29,6 +29,8 @@ document.addEventListener("DOMContentLoaded", function () {
   const tabList = document.getElementById("tab-list");
   const webviewContainer = document.getElementById("webview-container");
   const btnNewTab = document.getElementById("btn-new-tab");
+  const btnNewTabProfile = document.getElementById("btn-new-tab-profile");
+  const profileMenu = document.getElementById("profile-menu");
   const btnBack = document.getElementById("btn-back");
   const btnForward = document.getElementById("btn-forward");
   const btnRefresh = document.getElementById("btn-refresh");
@@ -85,9 +87,11 @@ document.addEventListener("DOMContentLoaded", function () {
     autoUpdate: true,
     unreadTabBadges: true,
     siteTabColors: true,
+    profiles: [],
   };
 
   function applySettings(settings) {
+    const previous = appSettings;
     appSettings = settings;
     panelCollapsed = settings.panelCollapsed || false;
     document.body.setAttribute("data-theme", settings.theme || "dark");
@@ -95,6 +99,122 @@ document.addEventListener("DOMContentLoaded", function () {
     applySidePanelTabLayout();
     if (!unreadBadgesEnabled()) tabs.forEach(function (t) { setTabUnread(t, false); });
     refreshTabSiteColors();
+    applyProfileSettings(previous);
+  }
+
+  // ==================== Sign-in Profiles ====================
+  // Each tab uses Default, a profile from Settings > General > Profiles or the
+  // built-in Temporary profile (see profiles.js). A tab's profile is its
+  // webview's partition, fixed when the tab opens; "Reopen in Profile" opens
+  // the page again in a new tab.
+
+  const Profiles = window.Profiles;
+  // The current Temporary session. A new one starts once its last tab closes.
+  let tempPartition = Profiles.newTempPartition();
+
+  function partitionForProfile(profileId) {
+    return Profiles.partitionFor(profileId, tempPartition);
+  }
+
+  // The profile id a new tab may use: Default, Temporary or a profile that exists.
+  function usableProfile(profileId) {
+    return typeof profileId === "string" && Profiles.exists(appSettings, profileId) ? profileId : Profiles.DEFAULT_ID;
+  }
+
+  // The profile id for a page in partition (a link from a pop-out or popup).
+  function profileForPartition(partition) {
+    const id = Profiles.idForPartition(partition);
+    return id === Profiles.TEMP_ID ? id : usableProfile(id);
+  }
+
+  // The badge before a tab's title: the profile's initial in its colour.
+  function applyTabProfile(tab) {
+    const profile = Profiles.describe(appSettings, tab.profileId);
+    const badge = tab.profileBadge;
+    badge.hidden = !profile;
+    tab.tabEl.classList.toggle("tab-has-profile", !!profile);
+    if (!profile) return;
+    badge.textContent = Profiles.initial(profile.name);
+    badge.style.backgroundColor = profile.color;
+    badge.classList.toggle("profile-badge-temp", profile.temporary);
+    badge.title = profile.temporary
+      ? "Temporary profile: its sign-ins are forgotten when you close its last tab"
+      : "Profile: " + profile.name;
+  }
+
+  // After a settings change: redraw badges (a renamed or recoloured profile)
+  // and close the tabs of profiles that were deleted, whose sign-ins are gone.
+  function applyProfileSettings(previous) {
+    tabs.forEach(applyTabProfile);
+    const before = Profiles.profilesOf(previous).map(function (p) { return p.id; });
+    const removed = before.filter(function (id) { return !Profiles.describe(appSettings, id); });
+    if (!removed.length) return;
+    const doomed = tabs.filter(function (t) { return removed.indexOf(t.profileId) !== -1; }).map(function (t) { return t.id; });
+    for (let i = doomed.length - 1; i >= 0; i--) {
+      const tab = tabs.find(function (t) { return t.id === doomed[i]; });
+      if (tab && tab.pinned) unpinTab(tab.id);
+      closeTab(doomed[i]);
+    }
+  }
+
+  // The profile picker menu at (x, y). current: the profile id to tick (or
+  // null); onPick(profileId) runs with the one chosen.
+  function showProfileMenu(x, y, current, onPick) {
+    hideTabContextMenu();
+    profileMenu.textContent = "";
+    function item(label, profile, id) {
+      const el = document.createElement("div");
+      el.className = "context-menu-item profile-menu-item";
+      el.setAttribute("role", "menuitem");
+      const badge = document.createElement("span");
+      badge.className = "profile-badge" + (profile && profile.temporary ? " profile-badge-temp" : "") + (profile ? "" : " profile-badge-default");
+      badge.textContent = profile ? Profiles.initial(profile.name) : "";
+      if (profile) badge.style.backgroundColor = profile.color;
+      const text = document.createElement("span");
+      text.textContent = label;
+      el.appendChild(badge);
+      el.appendChild(text);
+      if (id === current) {
+        el.classList.add("disabled", "profile-menu-current");
+        el.title = "This tab's profile";
+      } else {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          hideProfileMenu();
+          onPick(id);
+        });
+      }
+      profileMenu.appendChild(el);
+    }
+    item("Default", null, Profiles.DEFAULT_ID);
+    Profiles.profilesOf(appSettings).forEach(function (p) {
+      item(p.name, Profiles.describe(appSettings, p.id), p.id);
+    });
+    item("Temporary", Profiles.TEMP_PROFILE, Profiles.TEMP_ID);
+    const sep = document.createElement("div");
+    sep.className = "context-menu-separator";
+    profileMenu.appendChild(sep);
+    const manage = document.createElement("div");
+    manage.className = "context-menu-item";
+    manage.setAttribute("role", "menuitem");
+    manage.textContent = "⚙ Manage Profiles…";
+    manage.addEventListener("click", function (e) {
+      e.stopPropagation();
+      hideProfileMenu();
+      window.backupAPI.openSettingsWindow({ panel: "general", section: "profiles" });
+    });
+    profileMenu.appendChild(manage);
+
+    profileMenu.style.left = x + "px";
+    profileMenu.style.top = y + "px";
+    profileMenu.classList.add("visible");
+    const rect = profileMenu.getBoundingClientRect();
+    if (rect.right > window.innerWidth) profileMenu.style.left = Math.max(MENU_EDGE_PADDING, window.innerWidth - rect.width - MENU_EDGE_PADDING) + "px";
+    if (rect.bottom > window.innerHeight) profileMenu.style.top = Math.max(MENU_EDGE_PADDING, window.innerHeight - rect.height - MENU_EDGE_PADDING) + "px";
+  }
+
+  function hideProfileMenu() {
+    profileMenu.classList.remove("visible");
   }
 
   // ==================== Site Tab Colours ====================
@@ -1297,13 +1417,34 @@ document.addEventListener("DOMContentLoaded", function () {
         },
 
         browser: Object.freeze({
+          // options: { activate?, profile? } — profile is a sign-in profile id
+          // from getProfiles() ("" Default, "temp" Temporary); one that doesn't
+          // exist opens on Default.
           newTab: function (url, options) {
-            createTab(url, { activate: !(options && options.activate === false) });
+            const o = options || {};
+            createTab(url, { activate: o.activate !== false, profile: usableProfile(o.profile) });
           },
           // Opens url in a plain child window (no tabs, side panel or plugins).
-          newWindow: function (url) {
+          // options: { profile? } as for newTab.
+          newWindow: function (url, options) {
             if (!isWebUrl(url)) return Promise.resolve(false);
-            return window.backupAPI.openInNewWindow(url).then(function (res) { return !!(res && res.success); });
+            const profile = usableProfile(options && options.profile);
+            return window.backupAPI.openInNewWindow(url, partitionForProfile(profile)).then(function (res) { return !!(res && res.success); });
+          },
+          // The sign-in profiles a tab can use, Default first and Temporary
+          // last: [{ id, name, color, temporary }] (Default: id "", color "").
+          getProfiles: function () {
+            return [{ id: Profiles.DEFAULT_ID, name: "Default", color: "", temporary: false }]
+              .concat(Profiles.profilesOf(appSettings).map(function (p) { return Profiles.describe(appSettings, p.id); }))
+              .concat([Object.assign({}, Profiles.TEMP_PROFILE)]);
+          },
+          // Opens the tab's page again in another profile, in its place.
+          // Returns false when no tab has that id or the profile doesn't exist.
+          reopenInProfile: function (tabId, profileId) {
+            if (!tabs.some(function (t) { return t.id === tabId; })) return false;
+            if (!Profiles.exists(appSettings, profileId)) return false;
+            reopenTabInProfile(tabId, profileId);
+            return true;
           },
           // Loads url in the active tab (or a new tab if none is open).
           navigate: function (url) { navigateActiveTab(url); },
@@ -1390,7 +1531,9 @@ document.addEventListener("DOMContentLoaded", function () {
         // What this app does for plugins, so a plugin can skip doing it itself.
         //   deprecatedPluginNotices: the app reminds people about installed
         //   deprecated plugins (0.8.13+; see remindDeprecatedPlugins).
-        features: Object.freeze({ deprecatedPluginNotices: true }),
+        //   profiles: tabs have sign-in profiles (0.8.13+): tab.profile,
+        //   browser.getProfiles, newTab/newWindow { profile }, reopenInProfile.
+        features: Object.freeze({ deprecatedPluginNotices: true, profiles: true }),
       });
 
       remindDeprecatedPlugins();
@@ -1491,7 +1634,12 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!url) {
         try { url = tabs[i].webview.getAttribute("src") || ""; } catch { /* element gone */ }
       }
-      if (url && url !== "about:blank") tabData.push({ url, pinned: tabs[i].pinned || false });
+      if (!url || url === "about:blank") continue;
+      // Temporary tabs aren't saved: their sign-ins are gone once the app closes.
+      if (tabs[i].profileId === Profiles.TEMP_ID) continue;
+      const entry = { url, pinned: tabs[i].pinned || false };
+      if (tabs[i].profileId) entry.profile = tabs[i].profileId;
+      tabData.push(entry);
     }
     return tabData;
   }
@@ -1518,13 +1666,19 @@ document.addEventListener("DOMContentLoaded", function () {
       pinned: !!tab.pinned,
       active: tab.id === activeTabId,
       unread: tab.tabEl.classList.contains("tab-unread"),
+      // The tab's sign-in profile: null for Default, otherwise
+      // { id, name, color, temporary }.
+      profile: Profiles.describe(appSettings, tab.profileId),
     };
   }
 
-  // opts: { activate?, pinned?, openerTabId? } — openerTabId is the tab whose
-  // link or window.open() asked for this one.
+  // opts: { activate?, pinned?, openerTabId?, profile? } — openerTabId is the
+  // tab whose link or window.open() asked for this one; profile is the sign-in
+  // profile id ("" Default, "temp" Temporary or a profile's id). Callers check
+  // the profile exists (usableProfile); restored tabs were checked by main.js.
   function createTab(url, opts = {}) {
     const id = generateTabId();
+    const profileId = opts.profile === Profiles.TEMP_ID || Profiles.isProfileId(opts.profile) ? opts.profile : Profiles.DEFAULT_ID;
     const activate = opts.activate !== false; // default: activate
     const startPinned = opts.pinned || false;
     const _listeners = [];
@@ -1535,6 +1689,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
     // Create webview element
     const webview = document.createElement("webview");
+    // The profile's session. Must be set before the first page loads: a
+    // webview can't change session afterwards.
+    const partition = partitionForProfile(profileId);
+    if (partition) webview.setAttribute("partition", partition);
     webview.setAttribute("src", isWebUrl(url) ? url : appSettings.defaultUrl);
     webview.setAttribute("allowpopups", "");
     webview.style.width = "100%";
@@ -1582,6 +1740,10 @@ document.addEventListener("DOMContentLoaded", function () {
     titleSpan.className = "tab-title";
     titleSpan.textContent = "Loading...";
 
+    const profileBadge = document.createElement("span");
+    profileBadge.className = "profile-badge tab-profile-badge";
+    profileBadge.hidden = true;
+
     const unreadDot = document.createElement("span");
     unreadDot.className = "tab-unread-dot";
     unreadDot.title = "Changed since you last looked";
@@ -1592,6 +1754,7 @@ document.addEventListener("DOMContentLoaded", function () {
     closeBtn.title = "Close tab";
 
     tabEl.appendChild(unreadDot);
+    tabEl.appendChild(profileBadge);
     tabEl.appendChild(titleSpan);
     tabEl.appendChild(closeBtn);
     tabList.appendChild(tabEl);
@@ -1601,6 +1764,8 @@ document.addEventListener("DOMContentLoaded", function () {
       webview: webview,
       tabEl: tabEl,
       titleSpan: titleSpan,
+      profileBadge: profileBadge,
+      profileId: profileId,
       title: "Loading...",
       pinned: false,
       pendingAddress: null, // URL typed in the address bar that hasn't committed yet
@@ -1608,6 +1773,7 @@ document.addEventListener("DOMContentLoaded", function () {
       _listeners: _listeners,
     };
     tabs.push(tabData);
+    applyTabProfile(tabData);
 
     if (startPinned) {
       tabData.pinned = true;
@@ -2019,9 +2185,14 @@ document.addEventListener("DOMContentLoaded", function () {
     if (tabs[idx].pinned) return;
 
     // Closing the last tab navigates home instead of leaving an empty window.
+    // A last tab in a sign-in profile is replaced by a Default one instead, so
+    // closing it really leaves that profile (and ends a Temporary session).
     if (tabs.length === 1) {
-      tabs[0].webview.setAttribute("src", appSettings.defaultUrl);
-      return;
+      if (!tabs[0].profileId) {
+        tabs[0].webview.setAttribute("src", appSettings.defaultUrl);
+        return;
+      }
+      createTab(appSettings.defaultUrl, { activate: true });
     }
 
     const tab = tabs[idx];
@@ -2053,7 +2224,7 @@ document.addEventListener("DOMContentLoaded", function () {
     try {
       const closedUrl = tab.webview.getURL() || tab.webview.getAttribute("src");
       if (closedUrl) {
-        closedTabHistory.push({ url: closedUrl, pinned: tab.pinned, index: idx });
+        closedTabHistory.push({ url: closedUrl, pinned: tab.pinned, index: idx, profile: tab.profileId });
         if (closedTabHistory.length > CLOSED_TAB_HISTORY_MAX) closedTabHistory.shift();
       }
     } catch { /* webview may not be ready */ }
@@ -2067,6 +2238,12 @@ document.addEventListener("DOMContentLoaded", function () {
     tab.tabEl.remove();
     tabs.splice(idx, 1);
     saveTabSession();
+    // The last Temporary tab closed: forget its sign-ins (once any pop-out
+    // from it has closed too) and start afresh next time.
+    if (tab.profileId === Profiles.TEMP_ID && !tabs.some(function (t) { return t.profileId === Profiles.TEMP_ID; })) {
+      window.backupAPI.endTemporaryProfile(tempPartition);
+      tempPartition = Profiles.newTempPartition();
+    }
   }
 
   // ==================== Tab Drag & Drop ======================================
@@ -2159,7 +2336,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function reopenClosedTab() {
     const closed = closedTabHistory.pop();
     if (!closed) return;
-    const tab = createTab(closed.url, { activate: true, pinned: closed.pinned });
+    const tab = createTab(closed.url, { activate: true, pinned: closed.pinned, profile: usableProfile(closed.profile) });
     if (typeof closed.index === "number") placeTabAt(tab, closed.index);
   }
 
@@ -2169,8 +2346,23 @@ document.addEventListener("DOMContentLoaded", function () {
     const url = getTabUrl(tabId);
     if (!url) return;
     const source = tabs.find(function (t) { return t.id === tabId; });
-    const copy = createTab(url, { activate: true });
+    const copy = createTab(url, { activate: true, profile: source ? source.profileId : "" });
     if (source) placeTabAt(copy, tabs.indexOf(source) + 1);
+  }
+
+  // Opens a tab's page again in another sign-in profile, in its place (same
+  // position, pinned state and focus), and closes the old one.
+  function reopenTabInProfile(tabId, profileId) {
+    const source = tabs.find(function (t) { return t.id === tabId; });
+    if (!source || source.profileId === profileId) return;
+    const url = getTabUrl(tabId) || source.webview.getAttribute("src") || appSettings.defaultUrl;
+    const wasActive = activeTabId === tabId;
+    const wasPinned = source.pinned;
+    const index = tabs.indexOf(source);
+    const copy = createTab(url, { activate: wasActive, pinned: wasPinned, profile: usableProfile(profileId) });
+    placeTabAt(copy, index);
+    if (wasPinned) unpinTab(tabId);
+    closeTab(tabId);
   }
 
   // ==================== Tab Context Menu ====================
@@ -2300,6 +2492,10 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!e.target.closest("#tab-context-menu")) {
       hideTabContextMenu();
     }
+    if (!e.target.closest("#profile-menu") && !e.target.closest("#btn-new-tab-profile") &&
+        !(e.target.closest(".context-menu-item") && e.target.closest("#tab-context-menu"))) {
+      hideProfileMenu();
+    }
     if (!e.target.closest("#downloads-panel") && !e.target.closest("#btn-downloads")) {
       closeDownloadsPanel();
     }
@@ -2311,6 +2507,7 @@ document.addEventListener("DOMContentLoaded", function () {
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {
       hideTabContextMenu();
+      hideProfileMenu();
       closeDownloadsPanel();
       closeNotificationsPanel();
       if (findActive) hideFindBar();
@@ -2325,6 +2522,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const action = item.dataset.action;
     const targetTabId = contextMenuTabId;
+    const menuRect = tabContextMenu.getBoundingClientRect();
+    const menuX = menuRect.left;
+    const menuY = menuRect.top;
     hideTabContextMenu();
 
     if (action === "plugin") {
@@ -2372,7 +2572,18 @@ document.addEventListener("DOMContentLoaded", function () {
 
       case "open-window": {
         const url = getTabUrl(targetTabId);
-        if (isWebUrl(url)) window.backupAPI.openInNewWindow(url);
+        const tab = tabs.find(function (t) { return t.id === targetTabId; });
+        if (isWebUrl(url)) window.backupAPI.openInNewWindow(url, tab ? partitionForProfile(tab.profileId) : "");
+        break;
+      }
+
+      case "reopen-profile": {
+        const tab = tabs.find(function (t) { return t.id === targetTabId; });
+        if (tab) {
+          showProfileMenu(menuX, menuY, tab.profileId, function (profileId) {
+            reopenTabInProfile(targetTabId, profileId);
+          });
+        }
         break;
       }
 
@@ -2430,6 +2641,26 @@ document.addEventListener("DOMContentLoaded", function () {
     createTab(appSettings.defaultUrl, { activate: true });
   });
 
+  // New tab in a sign-in profile: the ▾ beside + or right-click on +.
+  function newTabInProfile(profileId) {
+    createTab(appSettings.defaultUrl, { activate: true, profile: usableProfile(profileId) });
+  }
+  function showNewTabProfileMenu(anchor) {
+    const r = anchor.getBoundingClientRect();
+    showProfileMenu(r.left, r.bottom + 2, null, newTabInProfile);
+  }
+  btnNewTabProfile.addEventListener("click", function (e) {
+    e.stopPropagation();
+    if (profileMenu.classList.contains("visible")) { hideProfileMenu(); return; }
+    showNewTabProfileMenu(btnNewTabProfile);
+  });
+  btnNewTab.addEventListener("contextmenu", function (e) {
+    e.preventDefault();
+    showNewTabProfileMenu(btnNewTab);
+  });
+  // Clicks inside a page don't reach this document; close the menu when a page takes focus.
+  window.addEventListener("blur", hideProfileMenu);
+
   // Double-clicking an empty part of the tab bar opens a new tab, like a browser.
   document.getElementById("tab-bar").addEventListener("dblclick", function (e) {
     if (e.target.closest(".tab-item, button")) return;
@@ -2440,18 +2671,21 @@ document.addEventListener("DOMContentLoaded", function () {
   // background: the link was middle-clicked or Ctrl+clicked. Those open behind
   // the current tab only with Settings > General > "Middle-Click Opens Links in
   // Background"; by default every new tab is switched to.
-  window.backupAPI.onOpenInNewTab(function (url, openerWebContentsId, background) {
+  // partition: the sign-in profile of the page the link came from. The new tab
+  // stays in the opener tab's profile, or that page's when it was a pop-out.
+  window.backupAPI.onOpenInNewTab(function (url, openerWebContentsId, background, partition) {
     console.log("[Tab] Opening in new tab:", url);
-    let openerTabId = null;
+    let opener = null;
     if (openerWebContentsId) {
       for (let i = 0; i < tabs.length; i++) {
         try {
-          if (tabs[i].webview.getWebContentsId() === openerWebContentsId) { openerTabId = tabs[i].id; break; }
+          if (tabs[i].webview.getWebContentsId() === openerWebContentsId) { opener = tabs[i]; break; }
         } catch { /* webview may not be ready */ }
       }
     }
+    const profile = opener ? opener.profileId : profileForPartition(partition);
     const stayHere = background === true && appSettings.linkClickBackground === true && tabs.length > 0;
-    createTab(url, { activate: !stayHere, openerTabId: openerTabId });
+    createTab(url, { activate: !stayHere, openerTabId: opener ? opener.id : null, profile: profile });
   });
 
   window.backupAPI.onWebviewClose(function (webContentsId) {
@@ -2482,12 +2716,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
   async function reopenSavedTabs() {
     try {
-      // { tabs: [{ url, pinned }], openHome, homeUrl } — see tabsToRestore in utils.js.
+      // { tabs: [{ url, pinned, profile? }], openHome, homeUrl } — see tabsToRestore
+      // in utils.js. main.js has dropped profiles that no longer exist.
       const saved = await window.backupAPI.loadTabs();
       const list = (saved && Array.isArray(saved.tabs)) ? saved.tabs : [];
       const openHome = !saved || saved.openHome !== false || list.length === 0;
       list.forEach(function (item, i) {
-        createTab(item.url, { activate: !openHome && i === 0, pinned: !!item.pinned });
+        createTab(item.url, { activate: !openHome && i === 0, pinned: !!item.pinned, profile: item.profile || "" });
       });
       if (list.length) console.log("[Tab] Restored " + list.length + " tab(s) from previous session");
       if (openHome) createTab((saved && saved.homeUrl) || appSettings.defaultUrl);
@@ -2703,9 +2938,11 @@ document.addEventListener("DOMContentLoaded", function () {
       { id: "tab.refresh-all", title: "Refresh All Tabs", shortcut: "Ctrl+Alt+R", keywords: ["reload all"], run: function () { tabs.forEach(function (t) { try { t.webview.reload(); } catch { /* ignore */ } }); } },
       hasTab && { id: "tab.back", title: "Go Back", shortcut: "Alt+Left", run: function () { const wv = getActiveWebview(); if (wv) try { wv.goBack(); } catch { /* ignore */ } } },
       hasTab && { id: "tab.forward", title: "Go Forward", shortcut: "Alt+Right", run: function () { const wv = getActiveWebview(); if (wv) try { wv.goForward(); } catch { /* ignore */ } } },
+      { id: "tab.new-temp", title: "New Temporary Tab", shortcut: "Ctrl+Shift+N", keywords: ["profile", "private", "incognito", "sign in"], run: function () { runTabShortcut({ action: "new-temp-tab" }); } },
       hasTab && { id: "tab.new-window", title: "Open Tab in New Window", keywords: ["pop out", "window"], run: function () {
         const url = getTabUrl(activeTabId);
-        if (isWebUrl(url)) window.backupAPI.openInNewWindow(url);
+        const tab = tabs.find(function (t) { return t.id === activeTabId; });
+        if (isWebUrl(url)) window.backupAPI.openInNewWindow(url, tab ? partitionForProfile(tab.profileId) : "");
       } },
       hasTab && { id: "page.find", title: "Find in Page", shortcut: "Ctrl+F", keywords: ["search page"], run: showFindBar },
       { id: "app.address", title: "Focus Address Bar", shortcut: "Ctrl+L", keywords: ["url", "location"], run: focusAddressBar },
@@ -2720,7 +2957,27 @@ document.addEventListener("DOMContentLoaded", function () {
         window.backupAPI.checkForUpdates().catch(function (err) { console.warn("[Palette] Update check:", err && err.message); });
       } },
     ];
-    return list.filter(Boolean).map(function (c) { return Object.assign({ group: "Commands" }, c); });
+    return list.filter(Boolean).concat(profileCommands()).map(function (c) { return Object.assign({ group: "Commands" }, c); });
+  }
+
+  // "New Tab in <profile>" and "Reopen Tab in <profile>" for each sign-in profile.
+  function profileCommands() {
+    const list = [];
+    const active = tabs.find(function (t) { return t.id === activeTabId; });
+    const choices = [{ id: Profiles.DEFAULT_ID, name: "Default" }].concat(Profiles.profilesOf(appSettings));
+    choices.forEach(function (p) {
+      if (p.id) {
+        list.push({ id: "profile.new." + p.id, title: "New Tab in " + p.name, subtitle: "Sign-in profile", keywords: ["profile", "account", "sign in"], run: function () { newTabInProfile(p.id); } });
+      }
+      if (active && active.profileId !== p.id) {
+        list.push({ id: "profile.reopen." + (p.id || "default"), title: "Reopen Tab in " + p.name, subtitle: "Sign-in profile", keywords: ["profile", "account", "sign in", "switch"], run: function () { reopenTabInProfile(active.id, p.id); } });
+      }
+    });
+    if (active && active.profileId !== Profiles.TEMP_ID) {
+      list.push({ id: "profile.reopen.temp", title: "Reopen Tab in Temporary", subtitle: "Sign-in profile", keywords: ["profile", "private", "incognito"], run: function () { reopenTabInProfile(active.id, Profiles.TEMP_ID); } });
+    }
+    list.push({ id: "settings.profiles", title: "Settings: Profiles", keywords: ["sign-in profiles", "accounts", "tenants"], run: function () { openSettingsAt({ panel: "general", section: "profiles" }); } });
+    return list;
   }
 
   function settingsCommands() {
@@ -2902,6 +3159,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!shortcut) return;
     switch (shortcut.action) {
       case "new-tab": createTab(appSettings.defaultUrl, { activate: true }); return;
+      case "new-temp-tab": createTab(appSettings.defaultUrl, { activate: true, profile: Profiles.TEMP_ID }); return;
       case "close-tab": if (activeTabId) closeTab(activeTabId); return;
       case "reopen-closed": reopenClosedTab(); return;
       case "find": showFindBar(); return;

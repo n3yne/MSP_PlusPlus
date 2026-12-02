@@ -91,6 +91,31 @@
             <div id="site-tab-color-list" class="site-color-list"></div>
           </div>
 
+          <div class="settings-section" id="profiles-section">
+            <h3 class="settings-section-title">Sign-In Profiles</h3>
+            <p class="settings-description settings-description-field settings-description-field-spaced">
+              Each profile keeps its own sign-ins, so you can be signed in to the same site with two accounts at
+              once, such as your own Microsoft 365 admin account in one tab and a customer&#39;s tenant in another.
+              Tabs start on <strong>Default</strong>. Pick a profile with the <strong>&#9662;</strong> beside the
+              new tab button, or right-click a tab and choose <strong>Reopen in Profile</strong>. Links and
+              sign-in windows opened from a tab stay in its profile, and a coloured letter on the tab shows which
+              one it is.
+            </p>
+
+            <div id="profile-list" class="profile-list"></div>
+
+            <div class="plugin-import-row settings-update-row">
+              <button type="button" id="btn-add-profile" class="btn btn-small btn-secondary">Add Profile</button>
+              <span id="profile-status" class="plugin-import-status"></span>
+            </div>
+
+            <p class="settings-description settings-description-field">
+              <strong>Temporary</strong> (Ctrl+Shift+N) is a profile for one-off sign-ins: nothing is saved,
+              and everything is forgotten when you close its last tab. Deleting a profile signs it out of
+              everything and closes its tabs.
+            </p>
+          </div>
+
           <div class="settings-section">
             <h3 class="settings-section-title">Appearance &amp; Features</h3>
 
@@ -352,6 +377,7 @@
 
     <script src="../shared/safe-html.js"></script>
     <script src="../shared/site-colors.js"></script>
+    <script src="../shared/profiles.js"></script>
     <script src="../shared/plugin-categories.js"></script>
     <script src="../shared/plugin-stages.js"></script>
     <script src="settings_renderer.js"></script>

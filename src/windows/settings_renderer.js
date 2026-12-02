@@ -26,7 +26,15 @@ document.addEventListener("DOMContentLoaded", function () {
   let pluginPanelsReady = null;
   function showSettingsTarget(target) {
     if (!target) return;
-    if (target.panel === "general" || target.panel === "plugins") { switchPanel(target.panel); return; }
+    if (target.panel === "general" || target.panel === "plugins") {
+      switchPanel(target.panel);
+      // { panel: "general", section: "profiles" }: scroll to Sign-In Profiles.
+      if (target.panel === "general" && target.section === "profiles") {
+        const section = document.getElementById("profiles-section");
+        if (section) section.scrollIntoView({ block: "start" });
+      }
+      return;
+    }
     if (target.panel === "browse") { switchPanel("plugins"); showPluginView("browse"); return; }
     if (typeof target.plugin !== "string" || !pluginPanelsReady) return;
     pluginPanelsReady.then(function () {
@@ -39,7 +47,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const startTarget = (function () {
     try {
       const q = new URLSearchParams(window.location.search);
-      if (q.get("panel")) return { panel: q.get("panel") };
+      if (q.get("panel")) return { panel: q.get("panel"), section: q.get("section") || undefined };
       if (q.get("plugin")) return { plugin: q.get("plugin") };
     } catch { /* no query */ }
     return null;
@@ -80,6 +88,8 @@ document.addEventListener("DOMContentLoaded", function () {
     linkClickBackground: false,
     popOutAlwaysOnTop: false,
     windowsDeviceSignOn: true,
+    profiles: [],
+    temporaryProfileDeviceSignOn: true,
   };
 
   // ==================== Element References ====================
@@ -95,6 +105,9 @@ document.addEventListener("DOMContentLoaded", function () {
   const windowsSsoSection     = document.getElementById("windows-sso-section");
   const windowsSsoState       = document.getElementById("windows-sso-state");
   const siteColorList         = document.getElementById("site-tab-color-list");
+  const profileList           = document.getElementById("profile-list");
+  const btnAddProfile         = document.getElementById("btn-add-profile");
+  const profileStatus         = document.getElementById("profile-status");
   const settingTheme          = document.getElementById("setting-theme");
   const settingAutoUpdate     = document.getElementById("setting-auto-update");
   const updateModeNote        = document.getElementById("update-mode-note");
@@ -186,6 +199,7 @@ document.addEventListener("DOMContentLoaded", function () {
     settingWindowsSso.checked = settings.windowsDeviceSignOn !== false;
     settingSiteColors.checked = settings.siteTabColors !== false;
     renderSiteColorList();
+    renderProfileList();
     const collapsedKey = JSON.stringify(settings.pluginCategoriesCollapsed || null);
     if (collapsedKey !== lastCollapsedKey) {
       lastCollapsedKey = collapsedKey;
@@ -234,13 +248,17 @@ document.addEventListener("DOMContentLoaded", function () {
   settingWindowsSso.addEventListener("change", function () {
     appSettings.windowsDeviceSignOn = settingWindowsSso.checked;
     saveSettings({ windowsDeviceSignOn: appSettings.windowsDeviceSignOn });
+    renderProfileList();
   });
 
   // Shows the device sign-on section only where it works, and whether this PC
-  // has a proof to send.
+  // has a proof to send. Each profile's device sign-on switch shows there too.
+  let deviceSignOnSupported = false;
   Promise.resolve(window.backupAPI.getWindowsSsoStatus ? window.backupAPI.getWindowsSsoStatus() : null)
     .then(function (st) {
       if (!st || !st.supported) return;
+      deviceSignOnSupported = true;
+      renderProfileList();
       windowsSsoSection.hidden = false;
       windowsSsoState.textContent = st.available
         ? "This PC is registered with your organisation: device sign-on is available."
@@ -252,6 +270,182 @@ document.addEventListener("DOMContentLoaded", function () {
     appSettings.siteTabColors = settingSiteColors.checked;
     saveSettings({ siteTabColors: appSettings.siteTabColors });
     renderSiteColorList();
+  });
+
+  // ==================== Sign-In Profiles ====================
+  // One row per profile: colour, name, device sign-on (Windows only) and
+  // Delete, then the built-in Temporary profile. Saved as profiles (see
+  // profiles.js); deleting one also wipes its sign-ins.
+
+  const Profiles = window.Profiles;
+  let profileDeleting = null; // id of the profile whose Delete is being confirmed
+
+  function saveProfiles(next) {
+    appSettings.profiles = next;
+    return saveSettings({ profiles: next });
+  }
+
+  function profileSignOnToggle(checked, label, onChange) {
+    const wrap = document.createElement("label");
+    wrap.className = "profile-sso";
+    wrap.title = "Send Windows device sign-on to Microsoft sign-in pages in this profile's tabs. " +
+      "Turn it off when this profile signs in as someone other than your Windows work account.";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = checked;
+    box.disabled = appSettings.windowsDeviceSignOn === false;
+    box.setAttribute("aria-label", label);
+    box.addEventListener("change", function () { onChange(box.checked); });
+    const text = document.createElement("span");
+    text.textContent = "Device sign-on";
+    wrap.appendChild(box);
+    wrap.appendChild(text);
+    return wrap;
+  }
+
+  function profileBadge(profile) {
+    const badge = document.createElement("span");
+    badge.className = "profile-badge" + (profile.temporary ? " profile-badge-temp" : "");
+    badge.textContent = Profiles.initial(profile.name);
+    badge.style.backgroundColor = profile.color;
+    return badge;
+  }
+
+  function renderProfileList() {
+    if (!profileList) return;
+    // Don't rebuild under the user's typing or an open colour picker.
+    const active = document.activeElement;
+    if (profileList.contains(active) && (active.type === "color" || active.type === "text")) return;
+    profileList.textContent = "";
+    const list = Profiles.profilesOf(appSettings);
+
+    list.forEach(function (p) {
+      const row = document.createElement("div");
+      row.className = "profile-row";
+      row.dataset.profileId = p.id;
+
+      const picker = document.createElement("input");
+      picker.type = "color";
+      picker.className = "site-color-picker";
+      picker.value = p.color;
+      picker.title = "Choose the colour for " + p.name + " tabs";
+      picker.setAttribute("aria-label", p.name + " colour");
+      picker.addEventListener("change", function () {
+        picker.blur();
+        saveProfiles(Profiles.withChanges(Profiles.profilesOf(appSettings), p.id, { color: picker.value }));
+        renderProfileList();
+      });
+
+      const name = document.createElement("input");
+      name.type = "text";
+      name.className = "settings-text-input profile-name-input";
+      name.value = p.name;
+      name.maxLength = Profiles.MAX_NAME_LENGTH;
+      name.spellcheck = false;
+      name.setAttribute("aria-label", "Profile name");
+      function commitName() {
+        const clean = Profiles.cleanName(name.value);
+        if (!clean) { name.value = p.name; return; }
+        if (clean === p.name) return;
+        saveProfiles(Profiles.withChanges(Profiles.profilesOf(appSettings), p.id, { name: clean }));
+      }
+      name.addEventListener("change", commitName);
+      name.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); name.blur(); }
+        if (e.key === "Escape") { name.value = p.name; name.blur(); }
+      });
+      name.addEventListener("blur", function () { renderProfileList(); });
+
+      row.appendChild(picker);
+      row.appendChild(profileBadge(p));
+      row.appendChild(name);
+      if (deviceSignOnSupported) {
+        row.appendChild(profileSignOnToggle(p.deviceSignOn !== false, "Device sign-on for " + p.name, function (on) {
+          saveProfiles(Profiles.withChanges(Profiles.profilesOf(appSettings), p.id, { deviceSignOn: on }));
+        }));
+      }
+
+      if (profileDeleting === p.id) {
+        const confirm = document.createElement("span");
+        confirm.className = "profile-delete-confirm";
+        const msg = document.createElement("span");
+        msg.textContent = "Sign out and close its tabs?";
+        const yes = document.createElement("button");
+        yes.type = "button";
+        yes.className = "btn btn-small btn-warning";
+        yes.textContent = "Delete";
+        yes.addEventListener("click", function () { deleteProfile(p); });
+        const no = document.createElement("button");
+        no.type = "button";
+        no.className = "btn btn-small btn-secondary";
+        no.textContent = "Cancel";
+        no.addEventListener("click", function () { profileDeleting = null; renderProfileList(); });
+        confirm.appendChild(msg);
+        confirm.appendChild(yes);
+        confirm.appendChild(no);
+        row.appendChild(confirm);
+      } else {
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn btn-small btn-secondary";
+        del.textContent = "Delete";
+        del.title = "Delete " + p.name + " and everything it is signed in to";
+        del.addEventListener("click", function () { profileDeleting = p.id; renderProfileList(); });
+        row.appendChild(del);
+      }
+      profileList.appendChild(row);
+    });
+
+    // The built-in Temporary profile: always there, only device sign-on to set.
+    const temp = document.createElement("div");
+    temp.className = "profile-row profile-row-builtin";
+    const tempSpacer = document.createElement("span");
+    tempSpacer.className = "profile-color-spacer";
+    const tempName = document.createElement("span");
+    tempName.className = "profile-builtin-name";
+    tempName.textContent = "Temporary (built in, forgets its sign-ins when its last tab closes)";
+    temp.appendChild(tempSpacer);
+    temp.appendChild(profileBadge(Profiles.TEMP_PROFILE));
+    temp.appendChild(tempName);
+    if (deviceSignOnSupported) {
+      temp.appendChild(profileSignOnToggle(appSettings.temporaryProfileDeviceSignOn !== false, "Device sign-on for Temporary", function (on) {
+        appSettings.temporaryProfileDeviceSignOn = on;
+        saveSettings({ temporaryProfileDeviceSignOn: on });
+      }));
+    }
+    profileList.appendChild(temp);
+
+    btnAddProfile.disabled = list.length >= Profiles.MAX_PROFILES;
+    btnAddProfile.title = btnAddProfile.disabled ? "You can have up to " + Profiles.MAX_PROFILES + " profiles" : "";
+  }
+
+  function deleteProfile(p) {
+    profileDeleting = null;
+    const next = Profiles.without(Profiles.profilesOf(appSettings), p.id);
+    saveProfiles(next).then(function (result) {
+      if (!result || !result.success) return null;
+      // Gone from the settings (its tabs close); now wipe its sign-ins.
+      return window.backupAPI.forgetProfileData(p.id).then(function (res) {
+        profileStatus.textContent = res && res.success ? "Deleted " + p.name + " and signed it out." : "";
+      });
+    }).catch(function (err) {
+      console.error("[Profiles] Delete failed:", err);
+    }).then(renderProfileList);
+    renderProfileList();
+  }
+
+  btnAddProfile.addEventListener("click", function () {
+    const list = Profiles.profilesOf(appSettings);
+    if (list.length >= Profiles.MAX_PROFILES) return;
+    const profile = Profiles.createProfile(list);
+    profileStatus.textContent = "";
+    saveProfiles(list.concat([profile])).then(function () {
+      renderProfileList();
+      // Ready to type the name.
+      const input = profileList.querySelector('[data-profile-id="' + profile.id + '"] .profile-name-input');
+      if (input) { input.focus(); input.select(); }
+    });
+    renderProfileList();
   });
 
   // ==================== Site Tab Colours ====================

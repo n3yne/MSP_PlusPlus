@@ -607,6 +607,7 @@ if (settings.theme === "dark") {
 
 | Key | Meaning |
 |---|---|
+| `profiles` | `true`: tabs have [sign-in profiles](browser.md#sign-in-profiles): `TabInfo.profile`, `browser.getProfiles()`, `browser.reopenInProfile()` and the `profile` option of `newTab` and `newWindow`. |
 | `deprecatedPluginNotices` | `true`: the app reminds people about installed [deprecated plugins](plugin-release-stages.md#deprecated-plugins) and offers the switch to the replacement, so a deprecated plugin needn't show its own reminder. |
 
 #### `window.pluginAPI.send(pluginId, action, data)`
@@ -619,16 +620,20 @@ Interacts with the app's tab system and the active webview.
 
 | Method | Returns | Description |
 |---|---|---|
-| `browser.newTab(url, options?)` | — | Opens `url` in a new tab and switches to it. Pass `{ activate: false }` to open it in the background |
+| `browser.newTab(url, options?)` | — | Opens `url` in a new tab and switches to it. Pass `{ activate: false }` to open it in the background, and `{ profile: id }` (0.8.13+) to open it in a sign-in profile from `getProfiles()`; an id that doesn't exist opens on Default |
 | `browser.navigate(url)` | — | Loads `url` (http or https) in the active tab, or in a new tab if none is open |
-| `browser.newWindow(url)` | `Promise<boolean>` | Opens `url` (http or https) in a plain child window with no tabs, side panel or plugins, like the tab menu's **Open in New Window** |
+| `browser.newWindow(url, options?)` | `Promise<boolean>` | Opens `url` (http or https) in a plain child window with no tabs, side panel or plugins, like the tab menu's **Open in New Window**. `{ profile: id }` (0.8.13+) as for `newTab` |
+| `browser.getProfiles()` | `Array<Profile>` | *0.8.13+.* The sign-in profiles a tab can use: Default first (`id: ""`, `color: ""`), then the user's profiles, then Temporary (`id: "temp"`). A `Profile` is `{ id, name, color, temporary }` |
+| `browser.reopenInProfile(tabId, profileId)` | `boolean` | *0.8.13+.* Opens the tab's page again in another profile, in its place (like **Reopen in Profile…**). `false` if no tab has that id or the profile doesn't exist |
 | `browser.executeInActiveTab(script)` | `Promise<any>` | Runs a JavaScript string in the active webview and returns its result. Rejects if no tab is open. |
 | `browser.getActiveTab()` | `TabInfo \| null` | The active browser tab (see below) |
 | `browser.getTabs()` | `Array<TabInfo>` | Every open browser tab, in tab-bar order |
 | `browser.activateTab(tabId)` | `boolean` | Switches to the tab. `false` if no tab has that id |
 | `browser.closeTab(tabId)` | `boolean` | Closes the tab like its × button. `false` if no tab has that id or it is pinned (pinned tabs can't be closed) |
 
-A `TabInfo` is `{ tabId, webview, title, url, pinned, active, unread }`: the tab's id, its `<webview>` element, the title shown on the tab, its address (the address it is loading if the page hasn't started yet), whether it is pinned, whether it is the active tab, and whether it shows the unread badge (its page changed in the background since it was last viewed; `tab:updated` fires when that changes).
+A `TabInfo` is `{ tabId, webview, title, url, pinned, active, unread, profile }`: the tab's id, its `<webview>` element, the title shown on the tab, its address (the address it is loading if the page hasn't started yet), whether it is pinned, whether it is the active tab, whether it shows the unread badge (its page changed in the background since it was last viewed; `tab:updated` fires when that changes), and its sign-in profile (0.8.13+: `null` on Default, otherwise a `Profile` as from `getProfiles()`). A tab never changes profile; **Reopen in Profile** closes it and opens a new tab.
+
+Profiles are in the settings as `profiles: [{ id, name, color, deviceSignOn }]`, so `settings:changed` fires when one is added, renamed or deleted.
 
 Browser tabs also raise `tab:created`, `tab:activated`, `tab:updated` and `tab:closed` events (see [Events reference](#events-reference)). The Tree Style Tabs plugin (`plugins/tree-tabs`) is built on these. Tabs restored at startup are created before your script runs, so call `getTabs()` once as well as listening for `tab:created`. You can add your own listeners to a tab's `webview` (for example `did-navigate` or `console-message`); remove them on `tab:closed`.
 

@@ -9,6 +9,7 @@
 | `Ctrl+T` | New tab |
 | `Ctrl+W` | Close tab |
 | `Ctrl+Shift+T` | Reopen closed tab |
+| `Ctrl+Shift+N` | New tab in the Temporary [sign-in profile](browser.md#sign-in-profiles) (0.8.13+) |
 | `Ctrl+Tab` or `Ctrl+PageDown` | Next tab |
 | `Ctrl+Shift+Tab` or `Ctrl+PageUp` | Previous tab |
 | `Ctrl+1` – `Ctrl+8` | Switch to tab by position |

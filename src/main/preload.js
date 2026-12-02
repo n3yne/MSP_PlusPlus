@@ -33,11 +33,15 @@ contextBridge.exposeInMainWorld("backupAPI", {
   saveTabsSync: (tabUrls) => ipcRenderer.send("save-tabs-sync", tabUrls),
   loadTabs: () => ipcRenderer.invoke("load-tabs"),
   onOpenInNewTab: (callback) =>
-    onIpc("open-in-new-tab", (event, url, openerWebContentsId, background) => callback(url, openerWebContentsId, background === true)),
+    onIpc("open-in-new-tab", (event, url, openerWebContentsId, background, partition) =>
+      callback(url, openerWebContentsId, background === true, typeof partition === "string" ? partition : "")),
   onWebviewClose: (callback) =>
     onIpc("webview-close", (event, webContentsId) => callback(webContentsId)),
   openInBrowser: (url) => ipcRenderer.invoke("open-in-browser", url),
-  openInNewWindow: (url) => ipcRenderer.invoke("open-in-new-window", url),
+  openInNewWindow: (url, partition) => ipcRenderer.invoke("open-in-new-window", url, typeof partition === "string" ? partition : ""),
+  // Sign-in profiles (shared/profiles.js).
+  endTemporaryProfile: (partition) => ipcRenderer.send("profile-end-temporary", partition),
+  forgetProfileData: (id) => ipcRenderer.invoke("profile-forget-data", id),
   openInMainTab: (url) => ipcRenderer.invoke("open-in-main-tab", url),
   loadSettings: () => ipcRenderer.invoke("load-settings"),
   saveSettings: (settings) => ipcRenderer.invoke("save-settings", settings),

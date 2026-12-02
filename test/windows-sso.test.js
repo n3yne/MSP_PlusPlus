@@ -156,6 +156,8 @@ describe("windows-sso sessions", () => {
     expect(() => a.setForPartition("", true)).toThrow(/persist:/);
     expect(() => a.setForPartition("msp-copilot-web", true)).toThrow(/persist:/);
     expect(() => a.setForPartition("persist:../x", true)).toThrow(/persist:/);
+    // Tab sign-in profiles' sessions are the app's own.
+    expect(() => a.setForPartition("persist:profile-aaaa1111", true)).toThrow(/sign-in profile/);
     a.setForPartition("persist:msp-copilot-web", true);
     expect(() => b.setForPartition("persist:msp-copilot-web", true)).toThrow(/another plugin/);
     expect(() => b.setForPartition("persist:msp-copilot-web", false)).toThrow(/another plugin/);

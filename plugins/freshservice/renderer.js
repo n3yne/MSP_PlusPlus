@@ -592,19 +592,49 @@
     if (!record || !record.id) return { error: "Open a ticket to log time on." };
     let host = "";
     try { host = new URL(ctx.url).hostname; } catch { /* no host — the API checks nothing */ }
-    const res = await api.invoke(PLUGIN_ID, "add-time-entry", {
+    const data = {
       kind: record.kind || "ticket",
       id: record.id,
       minutes: ctx.minutes,
       note: ctx.note,
       billable: ctx.billable,
       host: host,
-    });
+    };
+    // The entry of a Freshservice timer the Time Tracker ran: finish that one.
+    if (ctx.entryId) {
+      data.entryId = ctx.entryId;
+      data.timerRunning = ctx.timerRunning === true;
+    }
+    const res = await api.invoke(PLUGIN_ID, "add-time-entry", data);
     if (res && res.ok) {
-      return { ok: true, message: "Added a " + res.timeSpent + " time entry to " + (record.label || "the ticket") + " in Freshservice." };
+      return {
+        ok: true,
+        message: (res.finished ? "Finished the Freshservice timer's time entry on " + (record.label || "the ticket") + " at " + res.timeSpent + "."
+          : "Added a " + res.timeSpent + " time entry to " + (record.label || "the ticket") + " in Freshservice."),
+      };
     }
     return { error: (res && res.error) || "Freshservice didn't save the time entry." };
   }
+
+  // Freshservice timers (time entries with timer_running), for the Time
+  // Tracker's "Sync timers with Freshservice timers". ctx: { url, record,
+  // entryId?, billable? }. Each is one or two API calls, made only when the
+  // agent acts or opens a ticket.
+  function timerData(ctx) {
+    const record = (ctx && ctx.record) || {};
+    let host = "";
+    try { host = new URL(ctx.url).hostname; } catch { /* no host — the API checks nothing */ }
+    return { kind: record.kind || "ticket", id: record.id, host: host, entryId: ctx && ctx.entryId ? ctx.entryId : undefined };
+  }
+  const siteTimer = {
+    name: "Freshservice",
+    get: function (ctx) { return api.invoke(PLUGIN_ID, "timer-get", timerData(ctx)); },
+    start: function (ctx) {
+      return api.invoke(PLUGIN_ID, "timer-start", Object.assign(timerData(ctx),
+        typeof ctx.billable === "boolean" ? { billable: ctx.billable } : {}));
+    },
+    stop: function (ctx) { return api.invoke(PLUGIN_ID, "timer-stop", timerData(ctx)); },
+  };
 
   // Ticket quick-open (typing a number in the address bar): a link to that record
   // on the Freshservice instance in use. Accepts "12345", "#12345", "INC-12345",
@@ -807,6 +837,7 @@
       label: "Log in Freshservice",
       billable: true,
       log: logTimeEntry,
+      timer: siteTimer,
     },
     reply: {
       label: "reply or note editor",

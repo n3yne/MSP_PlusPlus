@@ -31,7 +31,7 @@ Everything done through the API is done as the agent the key belongs to. That ag
 | [AI Features](ai-features.md) Summarize and Suggest | View tickets |
 | [Ticket Search](ticket-search.md) | View tickets and requesters |
 | [Quick Actions](quick-actions.md) | Edit tickets, list agents and groups |
-| [Time Tracker](time-tracker.md) logging | Add time entries |
+| [Time Tracker](time-tracker.md) logging and [timer sync](time-tracker.md#sync-with-freshservice-timers) | Add and edit time entries |
 | [SLA Countdown](sla-countdown.md), [Ticket Notifications](ticket-notifications.md) | View tickets |
 | [Solutions Chat](solutions-chat.md) | View Solutions articles |
 | [AI Assistant](ai-assistant.md) | View tickets, requesters, agents, groups, assets, problems, changes and Solutions articles (whatever it is asked about) |

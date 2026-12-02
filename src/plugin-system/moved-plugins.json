@@ -149,7 +149,9 @@
         "timeTrackerRoundTo": 1,
         "timeTrackerOneAtATime": true,
         "timeTrackerAutoStart": false,
-        "timeTrackerBillable": true
+        "timeTrackerBillable": true,
+        "timeTrackerSiteTimers": false,
+        "timeTrackerPickUpSiteTimers": true
       },
       "dataFiles": [
         "timers.json"

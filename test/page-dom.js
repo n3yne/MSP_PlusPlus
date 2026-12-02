@@ -120,6 +120,7 @@ class Element extends EventTarget {
       remove: (c) => { classes.delete(c); },
       contains: (c) => classes.has(c),
       toString: () => Array.from(classes).join(" "),
+      _set: (v) => { classes.clear(); String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c)); },
     };
     Object.entries(s.attrs || {}).forEach(([k, v]) => this.setAttribute(k, v));
     (s.children || []).forEach((c) => this.appendChild(c));
@@ -133,6 +134,8 @@ class Element extends EventTarget {
   setAttribute(name, value) { this._attrs[name] = String(value); }
   removeAttribute(name) { delete this._attrs[name]; }
   get id() { return this._attrs.id || ""; }
+  get className() { return this.classList.toString(); }
+  set className(v) { this.classList._set(v); }
   get name() { return this._attrs.name || ""; }
   get placeholder() { return this._attrs.placeholder || ""; }
   get type() { return this._attrs.type || (this.tagName === "INPUT" ? "text" : ""); }
@@ -192,7 +195,8 @@ class Element extends EventTarget {
   get textContent() {
     return this._text !== undefined ? this._text : this.childNodes.map((n) => n.textContent).join("");
   }
-  set textContent(v) { this._text = String(v); this.childNodes = []; }
+  // An empty string leaves no text of its own, so children added later count.
+  set textContent(v) { const text = String(v); this._text = text === "" ? undefined : text; this.childNodes = []; }
   get innerText() { return this._hidden ? "" : this.textContent; }
   set innerText(v) { this.textContent = v; }
   get innerHTML() { return this._html || ""; }
@@ -325,6 +329,7 @@ function makePage(options) {
     // Tests replace this to model an editor that takes (or refuses) a command.
     execCommand(name, ui, value) { document.commands.push([name, value]); return false; },
     createElement: (tag) => el(tag),
+    createTextNode: (text) => new TextNode(String(text)),
     createRange: () => ({
       commonAncestorContainer: null,
       collapsed: false,

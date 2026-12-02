@@ -303,6 +303,7 @@ timeEntry: {
   label: "Log in Freshservice",   // optional: the button text (default "Log in <shortName>")
   billable: true,                 // optional: the site takes a billable flag, so show the checkbox
   log: async (ctx) => ({ ok: true, message }), // or { error }
+  timer: { name, get, start, stop }, // optional: the site's own timer (see below)
 }
 ```
 
@@ -316,8 +317,19 @@ timeEntry: {
 | `billable` | `true` / `false` when you set `billable: true`, else `undefined` |
 | `startedAt` | ISO time the timer was first started |
 | `webview`, `url` | The active tab if it's on your site, else another tab on your site, else `null` and the URL saved with the timer |
+| `entryId`, `timerRunning` | Only with `timer`: the entry of the site timer the Time Tracker ran (finish that entry rather than adding one), and whether its timer is still running |
 
 Return `{ ok: true, message }` once the time is saved (or filled in, if the user still has to save it on the page; say so in `message`), or `{ error }`. On an error the user is offered **Copy** instead. Freshservice adds a time entry through its REST API; ConnectWise Manage adds a time entry through its REST API when the API keys are set up, else fills the hours of the time entry open on the page.
+
+`timer` lets the Time Tracker's **Sync timers with Freshservice timers** run the site's own timer. Each gets `{ url, record, entryId?, billable? }` and returns `{ error }` on failure:
+
+| Method | Returns | What it does |
+|---|---|---|
+| `get(ctx)` | `{ ok, mine: { id, elapsedMs } \| null, others }` | The user's running timer on the record, and how many other people have one |
+| `start(ctx)` | `{ ok, entryId, adopted, elapsedMs }` | Starts `entryId` again, or uses the user's running timer (`adopted`), or starts a new one |
+| `stop(ctx)` | `{ ok }` or `{ ok, gone }` | Stops `entryId`'s timer; `gone` if it was deleted |
+
+`name` is shown in the panel ("Freshservice timer running"). Only Freshservice has one so far. These are called only when the user acts or opens a record, never on a schedule.
 
 ---
 

@@ -410,6 +410,108 @@ describe("freshservice handlers", () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  // A fake Freshservice for the timer handlers: routes by method and path.
+  function timerFetch(routes) {
+    return jest.fn(async (url, init) => {
+      const method = (init && init.method) || "GET";
+      const p = url.replace("https://acme.freshservice.com/api/v2", "");
+      if (p === "/agents/me") return jsonResponse({ agent: { id: 5 } });
+      const r = routes[method + " " + p];
+      if (!r) throw new Error("unexpected " + method + " " + p);
+      return typeof r === "function" ? r(init) : r;
+    });
+  }
+
+  test("add-time-entry with an entry finishes it: stops its timer, then sets the time", async () => {
+    global.fetch = timerFetch({
+      "PUT /tickets/42/time_entries/77": (init) => jsonResponse({ time_entry: Object.assign({ id: 77 }, JSON.parse(init.body)) }),
+    });
+    const res = await handlers["add-time-entry"]({ id: "42", minutes: 65, note: "Done", billable: true, entryId: "77", timerRunning: true });
+    expect(res).toEqual({ ok: true, id: "77", timeSpent: "01:05", finished: true });
+    const puts = global.fetch.mock.calls.filter((c) => c[1] && c[1].method === "PUT").map((c) => JSON.parse(c[1].body));
+    expect(puts).toEqual([{ timer_running: false }, { time_spent: "01:05", note: "Done", billable: true }]);
+  });
+
+  test("add-time-entry adds a new entry when the timer's entry was deleted", async () => {
+    global.fetch = timerFetch({
+      "PUT /tickets/42/time_entries/77": jsonResponse({}, 404),
+      "POST /tickets/42/time_entries": jsonResponse({ time_entry: { id: 78 } }, 201),
+    });
+    const res = await handlers["add-time-entry"]({ id: "42", minutes: 5, entryId: "77" });
+    expect(res).toEqual({ ok: true, id: "78", timeSpent: "00:05" });
+    // Not running: no stop first.
+    expect(global.fetch.mock.calls.filter((c) => c[1] && c[1].method === "PUT")).toHaveLength(1);
+  });
+
+  test("timer-get finds the key's agent's running timer and counts the others", async () => {
+    jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-02T10:10:00Z"));
+    try {
+      global.fetch = timerFetch({
+        "GET /tickets/42/time_entries?per_page=100": jsonResponse({ time_entries: [
+          { id: 1, agent_id: 5, timer_running: false, time_spent: "01:00" },
+          { id: 2, agent_id: 5, timer_running: true, time_spent: "00:15", start_time: "2026-12-02T10:00:00Z", updated_at: "2026-12-02T10:00:00Z" },
+          { id: 3, agent_id: 9, timer_running: true, time_spent: "00:00" },
+        ] }),
+      });
+      const res = await handlers["timer-get"]({ kind: "ticket", id: "42", host: "acme.freshservice.com" });
+      expect(res).toEqual({ ok: true, others: 1, mine: { id: "2", running: true, minutes: 15, startedAt: "2026-12-02T10:00:00.000Z", elapsedMs: 25 * 60000 } });
+    } finally {
+      Date.now.mockRestore();
+    }
+  });
+
+  test("timer-start uses a running timer, else adds one, and resumes a known entry", async () => {
+    global.fetch = timerFetch({
+      "GET /tickets/42/time_entries?per_page=100": jsonResponse({ time_entries: [{ id: 2, agent_id: 5, timer_running: true, time_spent: "00:10" }] }),
+    });
+    let res = await handlers["timer-start"]({ id: "42" });
+    expect(res).toMatchObject({ ok: true, entryId: "2", adopted: true, elapsedMs: 10 * 60000 });
+
+    global.fetch = timerFetch({
+      "GET /changes/9/time_entries?per_page=100": jsonResponse({ time_entries: [] }),
+      "POST /changes/9/time_entries": jsonResponse({ time_entry: { id: 31 } }, 201),
+    });
+    res = await handlers["timer-start"]({ kind: "change", id: "9", billable: false });
+    expect(res).toMatchObject({ ok: true, entryId: "31", adopted: false });
+    const post = global.fetch.mock.calls.find((c) => c[1] && c[1].method === "POST");
+    expect(JSON.parse(post[1].body)).toEqual({ agent_id: 5, timer_running: true, billable: false });
+
+    global.fetch = timerFetch({ "PUT /tickets/42/time_entries/31": jsonResponse({ time_entry: { id: 31 } }) });
+    res = await handlers["timer-start"]({ id: "42", entryId: "31" });
+    expect(res).toEqual({ ok: true, entryId: "31", adopted: false, elapsedMs: 0 });
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ timer_running: true });
+  });
+
+  test("timer-start looks again when the known entry was deleted", async () => {
+    global.fetch = timerFetch({
+      "PUT /tickets/42/time_entries/31": jsonResponse({}, 404),
+      "GET /tickets/42/time_entries?per_page=100": jsonResponse({ time_entries: [] }),
+      "POST /tickets/42/time_entries": jsonResponse({ time_entry: { id: 32 } }, 201),
+    });
+    expect(await handlers["timer-start"]({ id: "42", entryId: "31" })).toMatchObject({ ok: true, entryId: "32" });
+  });
+
+  test("timer-stop stops the entry's timer, and a deleted entry is gone, not an error", async () => {
+    global.fetch = timerFetch({ "PUT /tickets/42/time_entries/31": jsonResponse({ time_entry: { id: 31 } }) });
+    expect(await handlers["timer-stop"]({ id: "42", entryId: "31" })).toEqual({ ok: true });
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ timer_running: false });
+    global.fetch = timerFetch({ "PUT /tickets/42/time_entries/31": jsonResponse({}, 404) });
+    expect(await handlers["timer-stop"]({ id: "42", entryId: "31" })).toEqual({ ok: true, gone: true });
+    global.fetch = timerFetch({ "PUT /tickets/42/time_entries/31": jsonResponse({}, 403) });
+    expect((await handlers["timer-stop"]({ id: "42", entryId: "31" })).error).toMatch(/403/);
+  });
+
+  test("the timer handlers check the request before calling the API", async () => {
+    global.fetch = jest.fn();
+    expect((await handlers["timer-get"]({ kind: "asset", id: "1" })).error).toMatch(/tickets, changes/);
+    expect((await handlers["timer-start"]({ id: "1/../2" })).error).toMatch(/Open a ticket/);
+    expect((await handlers["timer-stop"]({ id: "1", entryId: "x" })).error).toMatch(/No Freshservice timer/);
+    expect((await handlers["timer-get"]({ id: "1", host: "other.freshservice.com" })).skipped).toBe(true);
+    settings = Object.assign({}, settings, { fsApiEnabled: false });
+    expect((await handlers["timer-start"]({ id: "1" })).skipped).toBe(true);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   test("add-time-entry reports Freshservice's field errors", async () => {
     global.fetch = jest.fn(async (url) => {
       if (url.endsWith("/agents/me")) return jsonResponse({ agent: { id: 5 } });
@@ -528,5 +630,35 @@ describe("freshservice account hosts, site hosts and field names", () => {
     expect(formatTicketText({ id: 1, subject: "Printer", status: 7 }, [], labels)).toMatch(/Status: Waiting on Vendor/);
     expect(formatTicketText({ id: 1, subject: "Printer", status: 7 }, [])).toMatch(/Status: Status 7/);
     expect(formatTicketText({ id: 1, subject: "Printer" }, [])).not.toMatch(/Status:/);
+  });
+});
+
+describe("freshservice timer helpers", () => {
+  const { timeSpentMinutes, summarizeTimerEntries, buildTimerTarget } = fsApi;
+
+  test("timeSpentMinutes reads hh:mm", () => {
+    expect(timeSpentMinutes("01:05")).toBe(65);
+    expect(timeSpentMinutes("00:00")).toBe(0);
+    expect(timeSpentMinutes("1:5")).toBe(0);
+    expect(timeSpentMinutes(null)).toBe(0);
+  });
+
+  test("summarizeTimerEntries keeps the newest of the agent's running timers", () => {
+    const now = Date.parse("2026-12-02T12:00:00Z");
+    const res = summarizeTimerEntries([
+      { id: 1, agent_id: "5", timer_running: true, time_spent: "00:30", updated_at: "2026-12-01T09:00:00Z" },
+      { id: 2, agent_id: 5, timer_running: true, time_spent: "00:05", start_time: "2026-12-02T13:00:00Z", updated_at: "2026-12-02T09:00:00Z" },
+      { id: "x", agent_id: 5, timer_running: true },
+      null,
+    ], 5, now);
+    // A start time in the future adds nothing.
+    expect(res).toEqual({ others: 0, mine: { id: "2", running: true, minutes: 5, startedAt: "2026-12-02T13:00:00.000Z", elapsedMs: 5 * 60000 } });
+    expect(summarizeTimerEntries(undefined, 5, now)).toEqual({ mine: null, others: 0 });
+  });
+
+  test("buildTimerTarget maps kinds to collections", () => {
+    expect(buildTimerTarget({ kind: "Problem", id: 4 })).toEqual({ collection: "problems", id: "4" });
+    expect(buildTimerTarget({ id: "7" })).toEqual({ collection: "tickets", id: "7" });
+    expect(buildTimerTarget({ kind: "asset", id: "7" }).error).toBeTruthy();
   });
 });

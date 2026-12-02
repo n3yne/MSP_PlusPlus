@@ -17,6 +17,18 @@ A timer per ticket. When you're done, it logs the time as a time entry on the ti
 - **Logged today** – A summary of the time you logged today, per ticket, with the day's total. Expand a ticket to see each entry. **‹** and **›** go back through earlier days (90 days are kept). **📋 Copy** puts the summary on the clipboard for a timesheet or stand-up. Both **Log** and **Mark logged** count; removing an entry from the summary (✕) doesn't change the time entry on the site.
 - **Safe on close** – Running timers are paused when MSP++ closes, and saved every minute, so a crash loses at most a minute.
 
+## Sync with Freshservice timers
+
+Turn on **Sync timers with Freshservice timers** to run the timer on the Freshservice ticket along with the one in MSP++. It needs [the Freshservice API](freshservice.md#the-freshservice-api), and the timer is the API key's agent's. Works on tickets, changes, problems and releases.
+
+- **Start, Pause, Resume** – Starting a timer starts your timer on the ticket in Freshservice (a time entry with its timer running). If you already have one running there, that one is used instead of adding another. Pausing stops it, and resuming starts the same entry again. With **Run one timer at a time**, starting a timer stops the Freshservice timer of the one it pauses. The ⏱ Time list shows **⟳ Freshservice timer running** on a timer whose Freshservice timer is running.
+- **Log in Freshservice** – Finishes that time entry: stops its timer and sets the time to what you log (rounded, with any −5/+5), with your note and **Billable**. No second entry is added. If the entry was deleted in Freshservice, a new one is added. **Mark logged** stops the Freshservice timer and leaves the entry as it is.
+- **Opening a ticket** – With **Pick up a Freshservice timer when I open a ticket**, opening a ticket where your Freshservice timer is running starts the MSP++ timer for it, at the Freshservice time if that's more than the MSP++ timer has. If the MSP++ timer still thinks a Freshservice timer it started is running but Freshservice says it isn't, it forgets it. The panel also says when other agents have a timer running on the ticket; theirs are never touched.
+- **Closing MSP++** – Your Freshservice timers are stopped when MSP++ closes. If MSP++ quits before Freshservice answers, or crashes, they're stopped the next time it starts.
+- **If Freshservice says no** – The MSP++ timer keeps running, and the panel says the Freshservice timer didn't start (or may still be running) and why.
+
+Freshservice is only asked when you start, pause, log or delete a timer, or open a ticket, never on a schedule. Opening a ticket is one request, and the same ticket isn't asked about again for a minute (or at all while its timers are running in both places). The first start on a ticket is two requests: one to look for a running timer and one to add it.
+
 ## Settings
 
 **Settings → Plugins → Time Tracker**
@@ -27,16 +39,21 @@ A timer per ticket. When you're done, it logs the time as a time entry on the ti
 | Run one timer at a time | Starting a timer pauses the others. | On |
 | Start a timer when I open a ticket | Starts a timer automatically. | Off |
 | Mark time entries billable by default | The starting value of **Billable** when logging to Freshservice or through the ConnectWise API. | On |
+| Sync timers with Freshservice timers | Starts, stops and finishes your timer on the Freshservice ticket with the MSP++ one. See [Sync with Freshservice timers](#sync-with-freshservice-timers). | Off |
+| Pick up a Freshservice timer when I open a ticket | When sync is on: opening a ticket where your Freshservice timer is running starts the MSP++ timer. | On |
 
 ## Data
 
-`plugins\time-tracker\timers.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id): timers and the last 90 days of logged time. If it can't be read, it's kept as `timers.json.corrupt-<time>` and a new list is started.
+`plugins\time-tracker\timers.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id): timers (with the ID of the Freshservice time entry a synced timer runs) and the last 90 days of logged time. If it can't be read, it's kept as `timers.json.corrupt-<time>` and a new list is started.
 
 ## Limits and known issues
 
 - Freshservice logging needs the key's agent to have permission to add time entries, and entries are always added for that agent.
 - On ConnectWise Manage without the API, the plugin fills in the hours but doesn't save the time entry.
 - Timers and the daily summary are on this PC only.
+- Timer sync hasn't been tried against a live Freshservice yet. It assumes Freshservice starts and stops a timer when a time entry's `timer_running` is changed, and adds the running time to the entry when it stops.
+- A Freshservice timer you start on another ticket, outside MSP++, is only noticed when you open that ticket. The MSP++ timer leaves out time the computer was asleep, but the Freshservice timer doesn't; logging sets the entry to the MSP++ time.
+- Picking up looks at the first 100 time entries on a ticket.
 
 ## See also
 

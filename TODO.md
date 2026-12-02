@@ -25,7 +25,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] Each plugin, live, at least once. None of these has been tried against a real site yet:
   - [ ] Freshservice (note sync, Copy Ticket Link, ticket hover preview)
   - [ ] ConnectWise Manage (note sync, CW++ note import, API: search, previews, quick actions, time entries)
-  - [ ] Note Backup
+  - [ ] Note Backup (including formatting, pictures and the signature with Freshservice, 0.8.12.1)
   - [ ] Canned Responses
   - [ ] Quick Actions
   - [ ] Recent Tickets

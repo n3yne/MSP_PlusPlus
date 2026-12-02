@@ -17,6 +17,7 @@ Problems with one plugin are also covered on that plugin's page, under **Limits 
 ## Notes and sync
 
 - **Live sync not working** – Freshservice only shows a note editor after you click **Add note** or **Reply**, so open one first. On ConnectWise Manage, open a time entry or the stopwatch. The status pill at the bottom of the Notes tab shows the state (`⇅ Synced`, `⇅ Pushing…`, `⇅ No notes field`). See [Note Backup → Live sync](plugins/note-backup.md#live-sync).
+- **Pictures or formatting missing in the Notes tab, or the signature looks wrong after a push** – Formatting and pictures need Note Backup and Freshservice 0.8.12.1 or later with **Keep Formatting and Pictures** on. A picture that shows as broken couldn't be copied from Freshservice. If a push messes up the reply, turn the setting off to sync plain text. See [Note Backup → Formatting and pictures](plugins/note-backup.md#formatting-and-pictures).
 - **Ticket number not detected** – Freshservice detection uses the record URL (`/a/tickets/<id>`, `/a/changes/<id>`, …); ConnectWise uses the URL or the ticket page. You can type an ID into the **Ticket / Reference ID** box by hand.
 
 ## API features

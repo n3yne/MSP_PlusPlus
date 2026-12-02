@@ -489,29 +489,46 @@
 
   const BOILERPLATE_TTL = 10 * 60 * 1000; // ms — how long a site's boilerplate list is reused
   let stripLib = null;            // window.NoteBackupStrip once strip.js has loaded
-  let stripLibLoading = null;     // Promise while it loads
   let stripMatchers = null;       // { siteId → matchers } built from settings + site boilerplate
   const boilerplateCache = new Map(); // siteId → { at, sources }
 
   function stripEnabled() { return appSettings.noteStripEnabled !== false; }
 
-  function loadStripLib() {
-    if (stripLib) return Promise.resolve(stripLib);
-    if (window.NoteBackupStrip) { stripLib = window.NoteBackupStrip; return Promise.resolve(stripLib); }
-    if (stripLibLoading) return stripLibLoading;
-    stripLibLoading = new Promise(function (resolve) {
+  // Loads a helper script from this plugin's folder (strip.js, rich.js) once.
+  const scriptLoads = new Map(); // file → Promise<lib | null> while loading
+  function loadScriptLib(file, globalName) {
+    if (window[globalName]) return Promise.resolve(window[globalName]);
+    if (scriptLoads.has(file)) return scriptLoads.get(file);
+    const loading = new Promise(function (resolve) {
       let src;
-      try { src = new URL("strip.js", SCRIPT_SRC).href; } catch { resolve(null); return; }
+      try { src = new URL(file, SCRIPT_SRC).href; } catch { resolve(null); return; }
       const el = document.createElement("script");
       el.src = src;
-      el.onload = function () { stripLib = window.NoteBackupStrip || null; resolve(stripLib); };
-      el.onerror = function () {
-        console.error("[Notes] strip.js could not be loaded; header and footer stripping is off");
-        resolve(null);
-      };
+      el.onload = function () { resolve(window[globalName] || null); };
+      el.onerror = function () { resolve(null); };
       document.head.appendChild(el);
-    }).finally(function () { stripLibLoading = null; });
-    return stripLibLoading;
+    }).finally(function () { scriptLoads.delete(file); });
+    scriptLoads.set(file, loading);
+    return loading;
+  }
+
+  function loadStripLib() {
+    if (stripLib) return Promise.resolve(stripLib);
+    return loadScriptLib("strip.js", "NoteBackupStrip").then(function (lib) {
+      if (!lib) console.error("[Notes] strip.js could not be loaded; header and footer stripping is off");
+      stripLib = lib;
+      return lib;
+    });
+  }
+
+  let richLib = null; // window.NoteBackupRich once rich.js has loaded
+  function loadRichLib() {
+    if (richLib) return Promise.resolve(richLib);
+    return loadScriptLib("rich.js", "NoteBackupRich").then(function (lib) {
+      if (!lib) console.error("[Notes] rich.js could not be loaded; sync is plain text only");
+      richLib = lib;
+      return lib;
+    });
   }
 
   // Literal texts the site says it adds by itself (notes.boilerplate()), as
@@ -555,12 +572,15 @@
     return m.lib.split(text, m.matchers);
   }
 
-  // Remembers the header and footer last seen in a tab's page field.
+  // Remembers the header and footer last seen in a tab's page field, as text and
+  // (when the site sent the field's HTML) as HTML.
   function rememberBoilerplate(tabId, parts) {
     if (!tabId) return;
     const state = getSyncState(tabId);
     state.pageHeader = parts.header || "";
     state.pageFooter = parts.footer || "";
+    state.pageHeaderHtml = typeof parts.headerHtml === "string" ? parts.headerHtml : null;
+    state.pageFooterHtml = typeof parts.footerHtml === "string" ? parts.footerHtml : null;
   }
 
   // The text to write to the page for these notes: the tab's remembered header
@@ -572,6 +592,20 @@
     return stripLib.wrap(plainText, state.pageHeader, state.pageFooter);
   }
 
+  // The HTML to write to the page for these notes, or null to push plain text:
+  // when formatting is off, or when a header or footer was cut whose HTML isn't
+  // known (pushing HTML without it would drop the signature).
+  function wrapHtmlForPage(tabId, bodyHtml) {
+    if (!richSyncEnabled() || !richLib || typeof bodyHtml !== "string") return null;
+    if (!stripEnabled() || !tabId) return bodyHtml;
+    const state = getSyncState(tabId);
+    if (state.pageHeader && typeof state.pageHeaderHtml !== "string") return null;
+    if (state.pageFooter && typeof state.pageFooterHtml !== "string") return null;
+    return richLib.wrapHtml(bodyHtml,
+      state.pageHeader ? state.pageHeaderHtml : "",
+      state.pageFooter ? state.pageFooterHtml : "");
+  }
+
   // Re-reads a tab's page field to learn its header and footer, e.g. when a new
   // reply editor opens with the site's template already in it.
   async function captureBoilerplate(tabId, webview, site) {
@@ -579,7 +613,224 @@
     let result;
     try { result = await webview.executeJavaScript(site.notes.readScript); } catch { return; }
     if (!result || typeof result.text !== "string") return;
-    rememberBoilerplate(tabId, await splitPageText(site, normalizeSyncText(result.text)));
+    rememberBoilerplate(tabId, await readPageParts(site, normalizeSyncText(result.text), result.html));
+  }
+
+  // ==================== Formatting and pictures ====================
+  //
+  // When the site plugin sends the field's HTML along with its text (Freshservice
+  // 0.8.12.1 and later), the Notes tab keeps the notes' formatting and pictures:
+  //   - rich.js cuts the HTML at the same places the header/footer strip cut the
+  //     text, and the header and footer HTML are put back as they were on push,
+  //     so the signature keeps its look.
+  //   - Pictures from the page are copied into the note as data: addresses, so
+  //     they show in the Notes tab (which isn't signed in to the site) and stay
+  //     in the backups after the site's links expire. The copy is made by the
+  //     page itself (signed in), else by this plugin's main process (links that
+  //     need no sign-in). On push, a copied picture goes back as its original
+  //     address.
+  // Change detection and echo suppression stay on the plain text.
+
+  const MAX_PAGE_HTML = 8 * 1024 * 1024;          // chars of field HTML read at most
+  const MAX_IMAGE_DATA_CHARS = 7 * 1024 * 1024;   // chars of one picture as data: (about 5 MB)
+  const MAX_IMAGES_PER_READ = 30;
+  const IMAGE_CACHE_CHARS = 60 * 1024 * 1024;     // chars of copied pictures kept in memory
+  const imageCache = new Map();    // absolute address → data: address (oldest first)
+  const imageOrigin = new Map();   // data: address → address as the page wrote it
+  let imageCacheChars = 0;
+
+  function richSyncEnabled() { return appSettings.noteRichSyncEnabled !== false; }
+
+  function parseHtmlContainer(html) {
+    return new DOMParser().parseFromString("<!doctype html><body>" + html, "text/html").body;
+  }
+  function serializeContainer(container) { return container.innerHTML; }
+
+  // Splits normalised page text into { header, body, footer } (strip.js) and,
+  // with the field's HTML, adds headerHtml / bodyHtml / footerHtml. Those stay
+  // null when formatting is off or the HTML doesn't line up with the text.
+  async function readPageParts(site, text, html) {
+    const parts = await splitPageText(site, text);
+    const out = { header: parts.header, body: parts.body, footer: parts.footer, headerHtml: null, bodyHtml: null, footerHtml: null };
+    if (!richSyncEnabled() || typeof html !== "string" || html.length > MAX_PAGE_HTML) return out;
+    const lib = await loadRichLib();
+    if (!lib) return out;
+    const split = lib.splitHtml(html, parts, parseHtmlContainer, serializeContainer);
+    if (!split) return out;
+    out.headerHtml = split.header;
+    out.bodyHtml = split.body;
+    out.footerHtml = split.footer;
+    return out;
+  }
+
+  function rememberImage(absolute, original, data) {
+    if (imageCache.has(absolute)) return;
+    imageCache.set(absolute, data);
+    if (!imageOrigin.has(data)) imageOrigin.set(data, original);
+    imageCacheChars += data.length;
+    while (imageCacheChars > IMAGE_CACHE_CHARS && imageCache.size > 1) {
+      const oldest = imageCache.keys().next().value;
+      imageCacheChars -= imageCache.get(oldest).length;
+      imageCache.delete(oldest);
+    }
+    // Origins outlive the cache (a note can still hold the picture), but not forever.
+    while (imageOrigin.size > 500) imageOrigin.delete(imageOrigin.keys().next().value);
+  }
+
+  // A page script that copies pictures as data: addresses, using the page's own
+  // sign-in: fetch with cookies, else the loaded <img> drawn on a canvas (only
+  // works for pictures the page may read). Returns { address: data | null }.
+  function buildImageCopyScript(urls) {
+    return `(async function() {
+      var urls = ${JSON.stringify(urls)};
+      var MAX_BYTES = ${Math.floor(MAX_IMAGE_DATA_CHARS * 3 / 4)};
+      function viaCanvas(url) {
+        try {
+          var imgs = document.images;
+          for (var i = 0; i < imgs.length; i++) {
+            var img = imgs[i];
+            if (img.src !== url || !img.complete || !img.naturalWidth) continue;
+            var c = document.createElement('canvas');
+            c.width = img.naturalWidth;
+            c.height = img.naturalHeight;
+            c.getContext('2d').drawImage(img, 0, 0);
+            return c.toDataURL('image/png');
+          }
+        } catch (e) { /* a picture the page may not read */ }
+        return null;
+      }
+      async function one(url) {
+        try {
+          var r = await fetch(url, { credentials: 'include' });
+          var type = ((r.headers.get('content-type') || '').split(';')[0] || '').trim().toLowerCase();
+          if (r.ok && /^image\\/(png|jpeg|gif|webp|bmp)$/.test(type)) {
+            var blob = await r.blob();
+            if (blob.size <= MAX_BYTES) {
+              return await new Promise(function(resolve) {
+                var fr = new FileReader();
+                fr.onload = function() { resolve(typeof fr.result === 'string' ? fr.result : null); };
+                fr.onerror = function() { resolve(null); };
+                fr.readAsDataURL(blob);
+              });
+            }
+          }
+        } catch (e) { /* fall back to the canvas */ }
+        return viaCanvas(url);
+      }
+      var out = {};
+      for (var i = 0; i < urls.length; i++) out[urls[i]] = await one(urls[i]);
+      return out;
+    })()`;
+  }
+
+  // Copies the pictures in a list of addresses into the cache: through the page
+  // first, then the main process for the rest.
+  async function copyImages(webview, urls) {
+    const wanted = urls.filter(function (u) { return !imageCache.has(u.absolute); });
+    if (!wanted.length) return;
+    let fromPage;
+    try {
+      fromPage = (await webview.executeJavaScript(buildImageCopyScript(wanted.map(function (u) { return u.absolute; })))) || {};
+    } catch { fromPage = {}; }
+    for (const u of wanted) {
+      let data = fromPage[u.absolute];
+      if (!richLib.isSafeDataImage(data, MAX_IMAGE_DATA_CHARS)) {
+        try {
+          const res = await api.invoke(PLUGIN_ID, "fetch-image", u.absolute);
+          data = res && res.dataUrl;
+        } catch { data = null; }
+      }
+      if (richLib.isSafeDataImage(data, MAX_IMAGE_DATA_CHARS)) rememberImage(u.absolute, u.original, data);
+    }
+  }
+
+  // Page HTML → HTML for the Notes tab: links and pictures made absolute against
+  // the page's address (a relative one would point into the app), pictures
+  // copied in as data: addresses where possible. The result is still cleaned by
+  // setEditorContent before it goes on screen.
+  async function pageHtmlForPanel(webview, html) {
+    let base = "";
+    try { base = webview.getURL(); } catch { base = ""; }
+    const container = parseHtmlContainer(html);
+    const abs = function (value) {
+      try { return new URL(value, base || undefined).href; } catch { return null; }
+    };
+    container.querySelectorAll("a[href]").forEach(function (a) {
+      const href = a.getAttribute("href");
+      if (href && !href.startsWith("#")) { const u = abs(href); if (u) a.setAttribute("href", u); }
+    });
+    const pictures = [];
+    container.querySelectorAll("img[src]").forEach(function (img) {
+      const original = img.getAttribute("src") || "";
+      if (/^data:/i.test(original)) return;
+      const absolute = abs(original);
+      if (!absolute || !/^https?:/i.test(absolute)) return;
+      img.setAttribute("src", absolute);
+      pictures.push({ img, original, absolute });
+    });
+    if (pictures.length) {
+      const unique = [];
+      const seen = new Set();
+      pictures.forEach(function (p) {
+        if (!seen.has(p.absolute) && unique.length < MAX_IMAGES_PER_READ) { seen.add(p.absolute); unique.push(p); }
+      });
+      await copyImages(webview, unique);
+      pictures.forEach(function (p) {
+        const data = imageCache.get(p.absolute);
+        if (data) p.img.setAttribute("src", data);
+      });
+    }
+    return container.innerHTML;
+  }
+
+  // The Notes tab's HTML for the page: cleaned, with pictures copied from the
+  // page put back as the address the page wrote. Pictures pasted into the Notes
+  // tab go as they are (data: addresses).
+  function panelHtmlForPage() {
+    const container = parseHtmlContainer(sanitizeNoteHtml(getEditorContent()));
+    container.querySelectorAll("img[src]").forEach(function (img) {
+      const original = imageOrigin.get(img.getAttribute("src"));
+      if (original) img.setAttribute("src", original);
+    });
+    return container.innerHTML;
+  }
+
+  // Plain text → HTML for the Notes tab, as pulls did before formatting was kept.
+  function textToPanelHtml(text) {
+    return text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\n/g, "<br>");
+  }
+
+  // The HTML to show for what was read from the page: its formatting when known,
+  // else the plain text.
+  async function panelHtmlFromParts(webview, parts) {
+    if (typeof parts.bodyHtml === "string") {
+      try { return await pageHtmlForPanel(webview, parts.bodyHtml); } catch (e) {
+        console.error("[Notes Sync] Could not keep the page's formatting:", e);
+      }
+    }
+    return textToPanelHtml(parts.body);
+  }
+
+  // Echo check: the page's editor and the Notes tab break lines differently once
+  // formatting is pushed, so spacing differences don't count.
+  function sameSyncText(a, b) {
+    if (a === b) return true;
+    return richLib ? richLib.sameText(a, b) : false;
+  }
+
+  function countImages(html) {
+    const m = String(html || "").match(/<img\b/gi);
+    return m ? m.length : 0;
+  }
+
+  // Replacing the panel with fewer pictures than it holds always gets a
+  // snapshot first, whatever the text length says.
+  function losesPictures(incomingHtml) {
+    return countImages(getEditorContent()) > countImages(incomingHtml);
   }
 
   function fieldTypeLabel(site, type) {
@@ -617,11 +868,12 @@
       return;
     }
 
-    const pulledParts = await splitPageText(site, normalizeSyncText(result.text));
+    const pulledParts = await readPageParts(site, normalizeSyncText(result.text), result.html);
     rememberBoilerplate(activeTabId, pulledParts);
     const pulledText = pulledParts.body;
+    const pulledHasPictures = countImages(pulledParts.bodyHtml) > 0;
 
-    if (pulledText.trim() === "") {
+    if (pulledText.trim() === "" && !pulledHasPictures) {
       autosaveStatus.textContent = site.name + " notes field is empty" +
         (pulledParts.header || pulledParts.footer ? " apart from its header and footer" : "");
       autosaveStatus.className = "";
@@ -635,19 +887,16 @@
       if (!confirmed) return;
     }
 
+    // The page's formatting and pictures when the site sent them, else plain text
+    const html = await panelHtmlFromParts(webview, pulledParts);
+
     // Snapshot current content before overwriting if the change is substantial
-    if (!(await snapshotBeforeBulkImport(pulledText))) {
+    if (!(await snapshotBeforeBulkImport(pulledText, losesPictures(html)))) {
       autosaveStatus.textContent = "Not pulled: the current note could not be backed up first";
       autosaveStatus.className = "";
       return;
     }
 
-    // Convert plain text to safe HTML for the contenteditable panel
-    const html = pulledText
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/\n/g, "<br>");
     setEditorContent(html);
 
     // Auto-grab ticket number from the same page if the field is empty
@@ -691,21 +940,26 @@
       return;
     }
 
-    // Strip HTML formatting — pushed as plain text with line breaks preserved
+    // Plain text with line breaks preserved, plus the formatted HTML when the
+    // site takes it
     const plainText = getEditorPlainText();
+    await loadRichLib();
+    const bodyHtml = richSyncEnabled() && richLib ? panelHtmlForPage() : null;
 
     // Suppress the live sync echo for this push: mark the text as already-pushed
     // so the watcher's input events don't trigger a pull-then-repush feedback loop.
     if (activeTabId) {
       const state = getSyncState(activeTabId);
       state.lastPushedText = plainText;
+      state.lastPushedHtml = bodyHtml;
       clearTimeout(state.pushTimer);
       clearTimeout(state.pullTimer);
     }
 
     try {
       await loadStripLib();
-      const result = await webview.executeJavaScript(site.notes.buildPushScript(wrapForPage(activeTabId, plainText)));
+      const result = await webview.executeJavaScript(site.notes.buildPushScript(
+        wrapForPage(activeTabId, plainText), wrapHtmlForPage(activeTabId, bodyHtml)));
       if (!result) {
         autosaveStatus.textContent = "No " + site.name + " notes field found — open a note or reply first";
         autosaveStatus.className = "";
@@ -755,8 +1009,12 @@
         panelFocused: false,
         lastPushedText: null,  // echo suppression: text we last wrote to FS
         lastPulledText: null,  // change detection: text we last read from FS
+        lastPulledHtml: null,  // change detection: notes HTML we last read (null when unknown)
         pageHeader: "",        // header cut from the page field's text (put back on push)
         pageFooter: "",        // footer cut from the page field's text
+        pageHeaderHtml: null,  // the same header as HTML, when the site sent the field's HTML
+        pageFooterHtml: null,  // the same footer as HTML
+        lastPushedHtml: null,  // notes HTML we last wrote (a formatting-only change still pushes)
         pushTimer: null,
         pullTimer: null,
         pushInFlight: false,
@@ -818,8 +1076,12 @@
         // so the next push isn't skipped as a duplicate of text sent to the old field.
         state.lastPushedText = null;
         state.lastPulledText = null;
+        state.lastPulledHtml = null;
         state.pageHeader = "";
         state.pageFooter = "";
+        state.pageHeaderHtml = null;
+        state.pageFooterHtml = null;
+        state.lastPushedHtml = null;
         if (state.fsFieldType) {
           const webview = getActiveWebview();
           if (webview) captureBoilerplate(tabId, webview, site);
@@ -834,7 +1096,7 @@
         if (!state.panelFocused && typeof msg.text === "string") {
           clearTimeout(state.pullTimer);
           state.pullTimer = setTimeout(function () {
-            executePull(tabId, normalizeSyncText(msg.text), msg.field, site);
+            executePull(tabId, normalizeSyncText(msg.text), msg.field, site, typeof msg.html === "string" ? msg.html : null);
           }, SYNC_PULL_DEBOUNCE);
         }
         break;
@@ -848,34 +1110,41 @@
     }
   }
 
-  async function executePull(tabId, pageText, field, site) {
+  async function executePull(tabId, pageText, field, site, pageHtml) {
     if (tabId !== activeTabId) return;
     const state = getSyncState(tabId);
     if (state.panelFocused) return;
-    const parts = await splitPageText(site, pageText);
+    const parts = await readPageParts(site, pageText, pageHtml);
     if (tabId !== activeTabId || state.panelFocused) return;
     rememberBoilerplate(tabId, parts);
     const text = parts.body;
-    if (text === state.lastPulledText) return;  // no change
-    if (text === state.lastPushedText) return;  // echo from our own push
+    const htmlKey = parts.bodyHtml;
+    // No change: same text, and same formatting when the HTML is known.
+    if (text === state.lastPulledText && (htmlKey === null || htmlKey === state.lastPulledHtml)) return;
+    if (sameSyncText(text, state.lastPushedText)) return;  // echo from our own push
     if (state.pullInFlight) return;             // previous pull not yet complete
 
     state.pullInFlight = true;
     const previousPulledText = state.lastPulledText;
+    const previousPulledHtml = state.lastPulledHtml;
     state.lastPulledText = text;
+    state.lastPulledHtml = htmlKey;
     try {
-      if (!(await snapshotBeforeBulkImport(text))) {
+      const webview = getActiveWebview();
+      const html = webview ? await panelHtmlFromParts(webview, parts) : textToPanelHtml(text);
+      if (tabId !== activeTabId || state.panelFocused) {
+        state.lastPulledText = previousPulledText;
+        state.lastPulledHtml = previousPulledHtml;
+        return;
+      }
+      if (!(await snapshotBeforeBulkImport(text, losesPictures(html)))) {
         // Keep the panel as it is rather than replace a note that has no backup.
         state.lastPulledText = previousPulledText;
+        state.lastPulledHtml = previousPulledHtml;
         autosaveStatus.textContent = "Not pulled: the current note could not be backed up first";
         autosaveStatus.className = "";
         return;
       }
-      const html = text
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/\n/g, "<br>");
       setEditorContent(html);
 
       if (syncStatus) {
@@ -920,9 +1189,12 @@
     const state = getSyncState(tabId);
     if (state.pushInFlight) return;
 
+    await loadRichLib();
+    if (tabId !== activeTabId || state.pushInFlight) return;
     const plainText = getEditorPlainText();
-    if (!plainText) return;
-    if (plainText === state.lastPushedText) return;
+    const bodyHtml = richSyncEnabled() && richLib ? panelHtmlForPage() : null;
+    if (!plainText && countImages(bodyHtml) === 0) return;
+    if (plainText === state.lastPushedText && bodyHtml === state.lastPushedHtml) return;
 
     const webview = getActiveWebview();
     if (!webview) return;
@@ -935,7 +1207,7 @@
     let pushScript;
     try {
       await loadStripLib();
-      pushScript = site.notes.buildPushScript(wrapForPage(tabId, plainText));
+      pushScript = site.notes.buildPushScript(wrapForPage(tabId, plainText), wrapHtmlForPage(tabId, bodyHtml));
     } catch (e) {
       console.error("[Notes Push] " + site.id + " buildPushScript:", e);
       state.pushInFlight = false;
@@ -946,6 +1218,7 @@
       const result = await webview.executeJavaScript(pushScript);
       if (result) {
         state.lastPushedText = plainText;
+        state.lastPushedHtml = bodyHtml;
         state.consecutivePushFailures = 0;
         if (syncStatus) {
           syncStatus.textContent = "⇅ Synced";
@@ -1050,24 +1323,24 @@
 
     const state = getSyncState(tabId);
     let pageNotes = "";
+    let pageParts = null;
     if (fsResult) {
-      const parts = await splitPageText(site, normalizeSyncText(fsResult.text));
+      pageParts = await readPageParts(site, normalizeSyncText(fsResult.text), fsResult.html);
       if (tabId !== activeTabId) return;
-      rememberBoilerplate(tabId, parts);
-      pageNotes = parts.body;
+      rememberBoilerplate(tabId, pageParts);
+      pageNotes = pageParts.body;
     }
-    if (fsResult && pageNotes.trim()) {
-      if (!(await snapshotBeforeBulkImport(pageNotes))) return;
+    if (fsResult && (pageNotes.trim() || countImages(pageParts.bodyHtml) > 0)) {
+      const html = await panelHtmlFromParts(tab.webview, pageParts);
       if (tabId !== activeTabId) return;
-      const html = pageNotes
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/\n/g, "<br>");
+      if (!(await snapshotBeforeBulkImport(pageNotes, losesPictures(html)))) return;
+      if (tabId !== activeTabId) return;
       setEditorContent(html);
       state.fsFieldType = fsResult.type;
       state.lastPulledText = pageNotes;
+      state.lastPulledHtml = pageParts.bodyHtml;
       state.lastPushedText = null;
+      state.lastPushedHtml = null;
     } else {
       const localHtml = await readLocalTicketContent(newTicket);
       if (tabId !== activeTabId) return;
@@ -1700,6 +1973,8 @@
       const cs = getSyncState(activeTabId);
       cs.lastPushedText = null;
       cs.lastPulledText = null;
+      cs.lastPushedHtml = null;
+      cs.lastPulledHtml = null;
     }
     autosaveStatus.textContent = "Cleared";
     autosaveStatus.className = "";
@@ -2135,6 +2410,8 @@
         navState.fsFieldType = null;
         navState.lastPushedText = null;
         navState.lastPulledText = null;
+        navState.lastPushedHtml = null;
+        navState.lastPulledHtml = null;
         navState.fsFocused = false;
         navState.siteId = null;
         navState.siteState = {};

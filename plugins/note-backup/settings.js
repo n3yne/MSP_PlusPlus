@@ -44,6 +44,17 @@
     Automatically load ticket notes when switching tabs and keep the Notes tab in sync
     with the open note editor of the site in the tab (such as Freshservice) as you type.
   </p>
+  <label class="settings-toggle">
+    <input type="checkbox" id="setting-rich-sync" />
+    <span class="settings-toggle-slider"></span>
+    <span class="settings-toggle-label">Keep Formatting and Pictures</span>
+  </label>
+  <p class="settings-description">
+    Pull and push notes with their formatting (bold, lists, links, tables) and pictures, and put
+    the site's signature back exactly as it was. Pictures from the page are copied into the note so
+    they stay in your backups. Needs a site plugin that sends formatting (Freshservice 0.8.12.1 or
+    later); other sites sync plain text. Turn off to sync plain text only.
+  </p>
 </div>
 
 <div class="settings-section">
@@ -181,6 +192,7 @@
 </div>`);
 
     const settingLiveSync = panel.querySelector("#setting-live-sync");
+    const settingRichSync = panel.querySelector("#setting-rich-sync");
     const settingStripEnabled = panel.querySelector("#setting-strip-enabled");
     const settingStripPatterns = panel.querySelector("#setting-strip-patterns");
     const stripPatternErrors = panel.querySelector("#strip-pattern-errors");
@@ -210,6 +222,7 @@
     function populate(s) {
       settings = s;
       settingLiveSync.checked = s.liveSyncEnabled !== false;
+      settingRichSync.checked = s.noteRichSyncEnabled !== false;
       settingStripEnabled.checked = s.noteStripEnabled !== false;
       if (document.activeElement !== settingStripPatterns) {
         settingStripPatterns.value = (Array.isArray(s.noteStripPatterns) ? s.noteStripPatterns : []).join("\n");
@@ -228,6 +241,10 @@
 
     settingLiveSync.addEventListener("change", function () {
       save({ liveSyncEnabled: settingLiveSync.checked });
+    });
+
+    settingRichSync.addEventListener("change", function () {
+      save({ noteRichSyncEnabled: settingRichSync.checked });
     });
 
     // ---- Header and footer ----

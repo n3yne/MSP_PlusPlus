@@ -64,14 +64,14 @@ describe("freshservice notes read script", () => {
 
   test("reads the visible editor and tidies the text like the Notes tab", () => {
     const page = makePage({ body: [froalaEditor({ text: " Called the user.\n\n\n\nWaiting on parts.\n" })] });
-    expect(page.run(notes.readScript)).toEqual({ type: "editor", text: "Called the user.\n\nWaiting on parts." });
+    expect(page.run(notes.readScript)).toEqual({ type: "editor", text: "Called the user.\n\nWaiting on parts.", html: "" });
   });
 
   test("skips editors that are hidden or not editable", () => {
     const hidden = el("div", { style: { display: "none" }, children: [froalaEditor({ text: "old reply" })] });
     const readOnly = el("div.fr-element", { attrs: { contenteditable: "false" }, text: "sent reply" });
     const page = makePage({ body: [hidden, readOnly, el("div.redactor-editor", { attrs: { contenteditable: "true" }, text: "legacy note" })] });
-    expect(page.run(notes.readScript)).toEqual({ type: "editor", text: "legacy note" });
+    expect(page.run(notes.readScript)).toEqual({ type: "editor", text: "legacy note", html: "" });
   });
 
   test("a textarea counts only when it is about notes and can be typed in", () => {
@@ -88,7 +88,7 @@ describe("freshservice notes read script", () => {
 
   test("an editor is preferred to a note textarea when neither has focus", () => {
     const page = makePage({ body: [noteTextarea({ value: "time note" }), froalaEditor({ text: "reply" })] });
-    expect(page.run(notes.readScript)).toEqual({ type: "editor", text: "reply" });
+    expect(page.run(notes.readScript)).toEqual({ type: "editor", text: "reply", html: "" });
   });
 
   test("the focused field wins, also when focus is on something inside the editor", () => {
@@ -98,7 +98,7 @@ describe("freshservice notes read script", () => {
     const page = makePage({ body: [froalaEditor({ text: "first editor" }), second, textarea] });
 
     page.document.activeElement = paragraph;
-    expect(page.run(notes.readScript)).toEqual({ type: "editor", text: "second editor" });
+    expect(page.run(notes.readScript)).toEqual({ type: "editor", text: "second editor", html: "" });
     textarea.focus();
     expect(page.run(notes.readScript)).toEqual({ type: "textarea", text: "time note" });
   });
@@ -112,9 +112,59 @@ describe("freshservice notes read script", () => {
     wrap.style.display = "none";
     expect(page.run(notes.readScript).text).toBe("reply box");
   });
+
+  test("the rich editor's HTML comes along for formatting and pictures; a textarea has none", () => {
+    const editor = froalaEditor({ text: "Bold note" });
+    editor.innerHTML = "<p><strong>Bold</strong> note</p><p><img src=\"/helpdesk/attachments/1\"></p>";
+    const page = makePage({ body: [editor] });
+    expect(page.run(notes.readScript)).toEqual({
+      type: "editor",
+      text: "Bold note",
+      html: "<p><strong>Bold</strong> note</p><p><img src=\"/helpdesk/attachments/1\"></p>",
+    });
+    const tPage = makePage({ body: [noteTextarea({ value: "time note" })] });
+    expect(tPage.run(notes.readScript).html).toBeUndefined();
+  });
+
+  test("very large HTML is left out (the text still comes)", () => {
+    const editor = froalaEditor({ text: "pasted picture" });
+    editor.innerHTML = "<img src=\"data:image/png;base64," + "A".repeat(8 * 1024 * 1024) + "\">";
+    const page = makePage({ body: [editor] });
+    const got = page.run(notes.readScript);
+    expect(got.text).toBe("pasted picture");
+    expect(got.html).toBeUndefined();
+  });
 });
 
 describe("freshservice notes push script", () => {
+  test("Note Backup's HTML goes to Froala as it is, keeping formatting and the signature", () => {
+    const editor = froalaEditor({ text: "old" });
+    const page = makePage({ body: [editor] });
+    const inst = froalaInstance(editor);
+    page.window.FroalaEditor = { INSTANCES: [inst] };
+    const html = "<p><b>Fixed</b> it</p><div class=\"sig\"><img src=\"https://x.test/logo.png\">Sean</div>";
+    expect(page.run(notes.buildPushScript("Fixed it\n\nSean", html))).toEqual({ type: "editor" });
+    expect(inst.html.set).toHaveBeenCalledWith(html);
+  });
+
+  test("a textarea always gets the plain text, even when HTML is given", () => {
+    const textarea = noteTextarea({ value: "old" });
+    const page = makePage({ body: [textarea] });
+    page.run(notes.buildPushScript("plain", "<p><b>rich</b></p>"));
+    expect(textarea.value).toBe("plain");
+  });
+
+  test("empty or missing HTML falls back to the plain-text paragraph", () => {
+    for (const html of ["", null, undefined, 42]) {
+      const editor = froalaEditor({ text: "old" });
+      const page = makePage({ body: [editor] });
+      const inst = froalaInstance(editor);
+      page.window.FroalaEditor = { INSTANCES: [inst] };
+      page.run(notes.buildPushScript("hi", html));
+      expect(inst.html.set).toHaveBeenCalledWith("<p>hi</p>");
+    }
+  });
+
   test("null when there is nowhere to write", () => {
     expect(makePage().run(notes.buildPushScript("hello"))).toBeNull();
   });
@@ -361,7 +411,7 @@ describe("freshservice notes watcher", () => {
     jest.advanceTimersByTime(149);
     expect(page.messages(PREFIX)).toEqual([]);
     jest.advanceTimersByTime(1);
-    expect(page.messages(PREFIX)).toEqual([{ kind: "input", field: "editor", text: "Called the user" }]);
+    expect(page.messages(PREFIX)).toEqual([{ kind: "input", field: "editor", text: "Called the user", html: "" }]);
   });
 
   test("an editor that opens or closes later is picked up after page changes settle", () => {

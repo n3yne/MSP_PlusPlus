@@ -40,7 +40,7 @@ export default [
 
   // Shared by the window (script tag) and the tests (require)
   {
-    files: ["src/shared/**/*.js", "plugins/tree-tabs/renderer.js", "plugins/note-backup/strip.js"],
+    files: ["src/shared/**/*.js", "plugins/tree-tabs/renderer.js", "plugins/note-backup/strip.js", "plugins/note-backup/rich.js"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",

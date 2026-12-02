@@ -81,8 +81,10 @@
   //
   // When several fields are visible, the focused one wins, then the one the user
   // last focused (tagged with data-fspp-sync by the watcher), then the first visible.
-  // Pushes are plain text and use the Froala API when available so the editor's
-  // model and Freshservice's form bindings see the change.
+  // Reads give the field's text and, for the rich editor, its HTML. Pushes write
+  // Note Backup's HTML to the rich editor when it sends some, else plain text,
+  // and use the Froala API when available so the editor's model and
+  // Freshservice's form bindings see the change.
 
   const FS_FIELD_HELPERS = `
     var FS_RICH_SELECTORS = [
@@ -153,13 +155,22 @@
     function fsReadField(el) {
       return fsNormalize(el.tagName === 'TEXTAREA' ? el.value : el.innerText);
     }
+
+    // The rich editor's HTML, so Note Backup can keep formatting and pictures.
+    // None for a textarea, or when it's longer than max characters (a picture
+    // pasted as data: that Freshservice hasn't uploaded yet can be huge).
+    function fsReadHtml(el, max) {
+      if (!el || el.tagName === 'TEXTAREA') return undefined;
+      var html = el.innerHTML;
+      return typeof html === 'string' && html.length <= max ? html : undefined;
+    }
   `;
 
   const FS_NOTES_READ_SCRIPT = `(function() {
     ${FS_FIELD_HELPERS}
     var el = fsFindField();
     if (!el) return null;
-    return { type: fsFieldType(el), text: fsReadField(el) };
+    return { type: fsFieldType(el), text: fsReadField(el), html: fsReadHtml(el, ${8 * 1024 * 1024}) };
   })()`;
 
   // Injected once per page load. Uses console.log as the outbound channel: the
@@ -221,7 +232,7 @@
       if (!field) return;
       clearTimeout(inputDebounce);
       inputDebounce = setTimeout(function() {
-        emit({ kind: 'input', field: fsFieldType(field), text: fsReadField(field) });
+        emit({ kind: 'input', field: fsFieldType(field), text: fsReadField(field), html: fsReadHtml(field, ${1024 * 1024}) });
       }, 150);
     }, true);
 
@@ -255,9 +266,13 @@
     return text ? [text] : [];
   }
 
-  function buildPushScript(plainText) {
+  // richHtml (optional, Note Backup 0.8.12.1+): the notes as HTML, header and
+  // footer included, already cleaned by Note Backup. Used for the rich editor;
+  // a textarea always gets the plain text.
+  function buildPushScript(plainText, richHtml) {
     return `(function() {
       var text = ${JSON.stringify(plainText)};
+      var richHtml = ${JSON.stringify(typeof richHtml === "string" && richHtml ? richHtml : null)};
       ${FS_FIELD_HELPERS}
 
       var el = fsFindField();
@@ -276,8 +291,9 @@
       }
 
       // Single paragraph with <br> line breaks: its innerText round-trips to the
-      // same plain text, so live-sync echo detection stays stable.
-      var html = '<p>' + (text
+      // same plain text, so live-sync echo detection stays stable. Note Backup's
+      // HTML, when given, keeps the formatting, pictures and signature instead.
+      var html = richHtml || '<p>' + (text
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')

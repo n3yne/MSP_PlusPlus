@@ -25,7 +25,20 @@ With **Live Sync** on, the Notes tab and the site's open note editor stay in ste
 - On [Freshservice](freshservice.md), the **Add note** / **Reply** editor or a note box such as the time-entry form.
 - On [ConnectWise Manage](connectwise-manage.md), the time-entry notes editor or the stopwatch notes.
 
-Text Freshservice puts into a reply by itself is kept out of the Notes tab: see [Header and footer](#header-and-footer).
+Text Freshservice puts into a reply by itself is kept out of the Notes tab: see [Header and footer](#header-and-footer). Formatting and pictures sync too: see [Formatting and pictures](#formatting-and-pictures).
+
+### Formatting and pictures
+
+*Note Backup 0.8.12.1 with Freshservice 0.8.12.1 or later.* With **Keep Formatting and Pictures** on, pulling, pushing and live sync keep the note's formatting (bold, italics, lists, links, tables, colours) and its pictures, both ways:
+
+- **Pictures from Freshservice** are copied into the note, so they show in the Notes tab and stay in your backups and snapshots after Freshservice's links stop working. The copy is made through the Freshservice page, which is signed in; a picture it can't read is downloaded directly when its link works without signing in. A picture that can't be copied either way keeps its link and may show as a broken picture in the Notes tab.
+- **Pushing** sends a picture copied from Freshservice back as its original link, so the reply doesn't grow. A picture you pasted into the Notes tab is sent inside the note.
+- **Your signature** (and anything else cut as a [header or footer](#header-and-footer)) is put back exactly as Freshservice wrote it, with its formatting, links and logo, instead of being flattened to plain text.
+- A note that's only a picture still counts as a note, and replacing the Notes tab with a version that has fewer pictures always saves a snapshot first.
+- A picture is copied up to about 5 MB. Notes still have to stay under 10 MB in total.
+- ConnectWise Manage, and the plain note boxes on Freshservice (such as the time-entry form), sync plain text as before.
+
+If something looks wrong in Freshservice after a push, turn **Keep Formatting and Pictures** off to go back to plain-text sync.
 
 The pill at the bottom shows the state: `⇅ Synced`, `⇅ Pushing…` or `⇅ No notes field` (open the site's editor first). **Pull from FS / CW** and **Push to FS / CW** copy by hand when live sync is off.
 
@@ -73,6 +86,7 @@ If the older ConnectWise Manage++ app was used on the same computer, its notes a
 | Setting | What it does | Default |
 |---|---|---|
 | Live Sync with Active Tab | Load the ticket's note when you switch tabs and keep it in sync with the site's note editor. | On |
+| Keep Formatting and Pictures | Pull and push notes with their formatting and pictures, and put the site's signature back as it was. Off syncs plain text only. See [Formatting and pictures](#formatting-and-pictures). | On |
 | Strip Header and Footer | Cut the text the site adds to a reply by itself (your signature, plus anything matching **Strip Patterns**) off the top and bottom of notes read from the page. See [Header and footer](#header-and-footer). | On |
 | Strip Patterns | Regular expressions, one per line, for header and footer text to cut. Lines starting with `#` are ignored. | none |
 | Backup Retention | Days to keep snapshots before automatic cleanup. `0` keeps them forever. | 7 days |
@@ -87,7 +101,7 @@ If the older ConnectWise Manage++ app was used on the same computer, its notes a
 In `note-backups\` in the [data folder](../data-files.md#the-data-folder):
 
 - `autosave.json` – the latest draft for each ticket
-- `<ticket>\<timestamp>.html` – snapshots, one folder per ticket (Freshservice by number, ConnectWise as `CW-<number>`)
+- `<ticket>\<timestamp>.html` – snapshots, one folder per ticket (Freshservice by number, ConnectWise as `CW-<number>`). Pictures are kept inside the note.
 - `editor-state.json`, `legacy-import.json` – housekeeping
 
 Details in [Files and folders → Note Backup](../data-files.md#note-backup-datanote-backups). Turning the plugin off removes the Notes tab; your saved notes stay on disk.
@@ -95,7 +109,11 @@ Details in [Files and folders → Note Backup](../data-files.md#note-backup-data
 ## Limits and known issues
 
 - Sync needs the site's editor to be open on the page.
-- Pushing writes plain text, so the signature's formatting (bold, links, images) is flattened in the site's editor. That happened before header and footer stripping too.
+- Formatting and pictures need Freshservice 0.8.12.1 or later. With an older Freshservice plugin, ConnectWise Manage, or **Keep Formatting and Pictures** off, pushing writes plain text, so the signature's formatting (bold, links, images) is flattened in the site's editor.
+- If the page's text and HTML don't line up (for example text hidden by the page's styling), that read falls back to plain text and the signature is pushed as plain text.
+- A formatting-only change made in Freshservice (bolding a word without typing) reaches the Notes tab with your next typed change there, not straight away after a push from the Notes tab.
+- Whether Freshservice keeps a picture pasted into the Notes tab when the reply is sent hasn't been tried yet. If it's missing, paste it in Freshservice's editor.
+- Untested against a live Freshservice yet.
 - If you change the header or footer in the site's editor so a pattern no longer matches it, that text shows up in the Notes tab again.
 - Notes saved before stripping was turned on aren't changed.
 - Notes are stored on this PC only. To move them, tick **Include saved notes** when you [export settings](../settings.md#move-settings-to-another-pc) (see [Moving notes to another PC](#moving-notes-to-another-pc)), or copy the `note-backups` folder.

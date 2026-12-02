@@ -34,7 +34,8 @@
         "snapshotThreshold": 5,
         "backupStorageWarningMb": 100,
         "noteStripEnabled": true,
-        "noteStripPatterns": []
+        "noteStripPatterns": [],
+        "noteRichSyncEnabled": true
       }
     },
     {

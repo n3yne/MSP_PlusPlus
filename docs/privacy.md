@@ -29,7 +29,7 @@ If you use **Import** in the [Bookmarks Bar](plugins/bookmarks-bar.md#import-fro
 
 MSP++ only connects to:
 
-- **Websites you open** in its tabs, such as your Freshservice or ConnectWise Manage site. They receive what any browser would send them. Their own privacy policies apply.
+- **Websites you open** in its tabs, such as your Freshservice or ConnectWise Manage site. They receive what any browser would send them. Their own privacy policies apply. When [Note Backup](plugins/note-backup.md#formatting-and-pictures) copies a picture from a note into its backup, it asks for that picture from the same address the page shows it from, without your sign-in cookies when the page itself couldn't copy it.
 - **Your ticketing system's API** (Freshservice, ConnectWise Manage), using the API key you provide, to show tickets and counts and to make changes you ask for.
 - **AI services you set up**, if you use an AI plugin: Hatz AI, OpenAI, Anthropic, Azure OpenAI, Microsoft 365 Copilot or the Copilot website. When you ask for a summary, a suggested note or a chat answer, the text you send and the ticket details needed for it go to that service under your own account. Nothing goes to an AI service until you set one up and use it. Their own privacy policies apply.
 - **Microsoft sign-in pages**, on Windows with **Use Windows Device Sign-On** on. MSP++ asks Windows for a short-lived proof that the PC is registered with your organisation and sends it only to Microsoft's sign-in pages, the same way Microsoft Edge does. You can turn this off in Settings → General.

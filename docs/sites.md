@@ -142,8 +142,8 @@ Lets the Notes tab pull from, push to and live-sync with the page's note field.
 
 ```js
 notes: {
-  readScript: "…",                 // page script → { type, text } | null
-  buildPushScript(text) { … },     // → page script that writes text, → { type } | null
+  readScript: "…",                 // page script → { type, text, html? } | null
+  buildPushScript(text, html) { … }, // → page script that writes the note, → { type } | null
   watcherScript: "…",              // page script installed once per page load
   watcherPrefix: "[XX-SYNC] ",     // console prefix the watcher writes with
   fieldTypes: ["editor", "textarea"],
@@ -155,14 +155,15 @@ notes: {
 ```
 
 - **`readScript`** returns the visible note field's type (one of `fieldTypes`) and its plain text, or `null` when there's no field. Normalise the text the same way the Notes tab does, so panel and page text compare equal: replace non-breaking spaces with spaces, trim, and collapse three or more newlines to two.
-- **`buildPushScript(text)`** returns a page script that writes `text` (plain text, `\n` line breaks) into the field and returns `{ type }`, or `null` when there's no field. Embed the text with `JSON.stringify(text)`. It may be async (return a Promise from the page script), for example to open and close a popup.
+  - Optional `html` (Note Backup 0.8.12.1+): the rich editor's `innerHTML`, so the Notes tab keeps formatting and pictures and puts the header and footer back as HTML. Leave it out for plain fields, or when it's very large (Freshservice sends up to 8 MB). Note Backup cuts it at the same places as the text, checking that the HTML's letters match the text; when they don't, it uses the text. Pictures in it are copied into the note through a script in the page (`fetch` with the page's cookies, else a canvas), so relative and signed-in links work.
+- **`buildPushScript(text, html)`** returns a page script that writes the note into the field and returns `{ type }`, or `null` when there's no field. `text` is plain text with `\n` line breaks. `html` (Note Backup 0.8.12.1+) is the same note as HTML, header and footer included, already cleaned, or `null`: write it to a rich editor when it's a non-empty string, else write `text`. Plain fields always get `text`. Embed both with `JSON.stringify`. It may be async (return a Promise from the page script), for example to open and close a popup.
 - **`watcherScript`** is installed after each page load in pages the site claims. It must guard against double installation (e.g. `if (window.__xxWatcher) return;`). It reports changes by writing `console.log(watcherPrefix + JSON.stringify(message))`. Messages:
 
   | Message | When |
   |---|---|
   | `{ kind: "fields", type }` | The target field changed. `type` is one of `fieldTypes`, or `null` for no field. |
   | `{ kind: "focus", focused }` | The page field gained or lost focus. |
-  | `{ kind: "input", field, text }` | The user typed in the page field. `text` is the normalised plain text. Debounce this (Freshservice waits 150 ms). |
+  | `{ kind: "input", field, text, html? }` | The user typed in the page field. `text` is the normalised plain text, `html` optionally the rich editor's HTML as in `readScript` (keep it small: Freshservice leaves it out over 1 MB). Debounce this (Freshservice waits 150 ms). |
   | anything else | Passed to `onWatcherMessage(msg, siteState)`. |
 
   Only messages from a tab whose current URL your adapter claims, starting with your exact prefix, are accepted, at most one every 50 ms per tab.

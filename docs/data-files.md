@@ -37,7 +37,7 @@ The folder is still called `note-backups` from before Note Backup became a plugi
 
 | File | Access | What it holds |
 |---|---|---|
-| `autosave.json` | R W | The latest draft for each ticket. |
+| `autosave.json` | R W | The latest draft for each ticket. Pictures copied from the site's note editor are stored inside the note. |
 | `<ticket>\<timestamp>.html` | R W D | Manual and automatic snapshots, one folder per ticket (Freshservice tickets by number, ConnectWise tickets as `CW-<number>`). Retention cleanup deletes old snapshots and removes ticket folders once they're empty. |
 | `editor-state.json` | R W | Whether the note editor was blank when the app closed. |
 | `legacy-import.json` | R W | Which ConnectWise Manage++ notes have already been imported. |

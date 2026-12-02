@@ -439,6 +439,38 @@ function createNoteStore(dir) {
   };
 }
 
+// Copies a picture from a site's note editor into a note as a data: address,
+// for pictures the page itself couldn't copy (renderer.js tries the signed-in
+// page first). No cookies are sent, so this only gets pictures anyone with the
+// link can load, such as signed attachment links. Only http(s), only common
+// bitmap formats (no SVG), at most MAX_IMAGE_BYTES.
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const IMAGE_TIMEOUT_MS = 15 * 1000;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"];
+
+async function fetchImageAsDataUrl(url, fetchImpl) {
+  let parsed;
+  try { parsed = new URL(String(url || "")); } catch { return { error: "not a link" }; }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return { error: "not a web link" };
+  const doFetch = fetchImpl || fetch;
+  let resp;
+  try {
+    resp = await doFetch(parsed.href, { redirect: "follow", credentials: "omit", signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS) });
+  } catch (err) {
+    return { error: "could not download: " + (err && err.message ? err.message : String(err)) };
+  }
+  if (!resp || !resp.ok) return { error: "download refused (" + (resp ? resp.status : "no answer") + ")" };
+  const type = String(resp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (!IMAGE_TYPES.includes(type)) return { error: "not a picture" };
+  const declared = Number(resp.headers.get("content-length"));
+  if (declared > MAX_IMAGE_BYTES) return { error: "picture too large" };
+  let buf;
+  try { buf = Buffer.from(await resp.arrayBuffer()); } catch { return { error: "download cut off" }; }
+  if (buf.length === 0) return { error: "empty picture" };
+  if (buf.length > MAX_IMAGE_BYTES) return { error: "picture too large" };
+  return { dataUrl: "data:" + type + ";base64," + buf.toString("base64") };
+}
+
 module.exports = {
 
   defaultSettings: {
@@ -452,6 +484,7 @@ module.exports = {
     backupStorageWarningMb: 100,
     noteStripEnabled: true,
     noteStripPatterns: [],
+    noteRichSyncEnabled: true,
   },
 
   validateSettings: function (s) {
@@ -466,6 +499,7 @@ module.exports = {
     if (s.backupStorageWarningMb !== undefined &&
       (typeof s.backupStorageWarningMb !== "number" || s.backupStorageWarningMb < 0 || s.backupStorageWarningMb > 100000)) return false;
     if (s.noteStripEnabled !== undefined && typeof s.noteStripEnabled !== "boolean") return false;
+    if (s.noteRichSyncEnabled !== undefined && typeof s.noteRichSyncEnabled !== "boolean") return false;
     if (s.noteStripPatterns !== undefined) {
       if (!Array.isArray(s.noteStripPatterns) || s.noteStripPatterns.length > 100) return false;
       if (s.noteStripPatterns.some((p) => typeof p !== "string" || p.length > 500)) return false;
@@ -483,6 +517,7 @@ module.exports = {
 
   sanitizeTicketId,
   createNoteStore,
+  fetchImageAsDataUrl,
 
   init: function (api) {
     const electron = require("electron");
@@ -503,6 +538,7 @@ module.exports = {
       try { return await store.getSize(); } catch (err) { return { error: err.message || String(err) }; }
     });
     api.handle("load-editor-state", () => store.loadEditorState());
+    api.handle("fetch-image", (url) => fetchImageAsDataUrl(url));
     api.handle("open-backup-folder", async function () {
       await fsp.mkdir(store.dir, { recursive: true });
       const err = await electron.shell.openPath(store.dir);

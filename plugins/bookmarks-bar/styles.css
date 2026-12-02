@@ -444,3 +444,15 @@ select.bm-dialog-input {
 .bm-settings-profiles {
   margin-bottom: 8px;
 }
+
+/* The sign-in profile letter on a bookmark tied to a profile (app 0.8.13+). */
+.bm-profile-badge {
+  width: 13px;
+  height: 13px;
+  font-size: 8px;
+  margin-left: -2px;
+}
+
+.bm-dialog-label[hidden] {
+  display: none;
+}

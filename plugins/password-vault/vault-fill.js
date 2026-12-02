@@ -217,9 +217,19 @@ function fillRank(res) {
 
 // Picks which matching entry the shortcut fills. Pressing it again on the same
 // page within CYCLE_MS moves on to the next match. lastUsed maps id → time.
+// profile: the tab's sign-in profile id ("" for Default). Logins for that
+// profile come first, then logins for any profile, then other profiles' logins.
 const CYCLE_MS = 10000;
-function orderMatches(matches, lastUsed) {
+function profileRank(entry, profile) {
+  const own = (entry && entry.profile) || "";
+  if (own === (profile || "")) return 0;
+  return own ? 2 : 1;
+}
+function orderMatches(matches, lastUsed, profile) {
   return matches.slice().sort(function (a, b) {
+    const pa = profileRank(a, profile);
+    const pb = profileRank(b, profile);
+    if (pa !== pb) return pa - pb;
     const ua = lastUsed.get(a.id) || 0;
     const ub = lastUsed.get(b.id) || 0;
     if (ua !== ub) return ub - ua;

@@ -6,6 +6,16 @@ const { validateSettings, defaultSettings, MAX_BOOKMARKS } = bookmarks;
 const ok = (over) => Object.assign({ id: "bm-1", title: "Example", url: "https://example.com/" }, over);
 
 describe("bookmarks-bar validateSettings", () => {
+  test("a bookmark may name the sign-in profile it opens in", () => {
+    const item = (profile) => ({ bookmarksBarItems: [{ id: "a", title: "A", url: "https://a.example/", profile }] });
+    expect(validateSettings(item("aaaa1111"))).toBe(true);
+    expect(validateSettings(item("temp"))).toBe(true);
+    expect(validateSettings(item(undefined))).toBe(true);
+    expect(validateSettings(item(""))).toBe(false);
+    expect(validateSettings(item("persist:profile-aaaa1111"))).toBe(false);
+    expect(validateSettings(item(7))).toBe(false);
+  });
+
   test("accepts the defaults and an empty object", () => {
     expect(validateSettings(defaultSettings)).toBe(true);
     expect(validateSettings({})).toBe(true);

@@ -57,6 +57,25 @@ describe("password-vault auto-fill matching", () => {
     expect(F.orderMatches(list, new Map()).map((e) => e.id)).toEqual(["b", "a", "c"]);
     expect(F.orderMatches(list, new Map([["c", 5], ["a", 2]])).map((e) => e.id)).toEqual(["c", "a", "b"]);
   });
+
+  test("logins for the tab's sign-in profile come first, other profiles' last", () => {
+    const list = [
+      { id: "any", name: "Any" },
+      { id: "con", name: "Contoso", profile: "aaaa1111" },
+      { id: "fab", name: "Fabrikam", profile: "bbbb2222" },
+    ];
+    expect(F.orderMatches(list, new Map(), "aaaa1111").map((e) => e.id)).toEqual(["con", "any", "fab"]);
+    expect(F.orderMatches(list, new Map(), "").map((e) => e.id)).toEqual(["any", "con", "fab"]);
+    // The profile counts before when a login was last used.
+    expect(F.orderMatches(list, new Map([["any", 9]]), "bbbb2222").map((e) => e.id)).toEqual(["fab", "any", "con"]);
+  });
+
+  test("an entry keeps a valid sign-in profile id", () => {
+    const now = "2026-12-02T00:00:00.000Z";
+    expect(V.sanitizeEntry({ name: "x", profile: "aaaa1111" }, now).profile).toBe("aaaa1111");
+    expect(V.sanitizeEntry({ name: "x", profile: "persist:x" }, now).profile).toBe("");
+    expect(V.sanitizeEntry({ name: "x" }, now).profile).toBe("");
+  });
 });
 
 // ---------- A small fake page for the fill script ----------

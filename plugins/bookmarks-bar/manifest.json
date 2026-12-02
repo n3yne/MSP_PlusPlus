@@ -1,7 +1,7 @@
 {
   "id": "bookmarks-bar",
   "name": "Bookmarks Bar",
-  "version": "0.8.12.0",
+  "version": "0.8.12.1",
   "distribution": "directory",
   "description": "A bar of bookmarked sites and folders under the address bar, with import from Chrome or Edge. Drag to reorder, middle-click for a new tab, right-click for more.",
   "category": "Tabs & Toolbars",

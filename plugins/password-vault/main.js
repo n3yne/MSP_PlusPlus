@@ -157,9 +157,14 @@ module.exports = {
 
     // The page in the active browser tab, as the tab last told us.
     let activeTabId = null;
+    // The active tab's sign-in profile id ("" for Default; app 0.8.13+), so
+    // logins for that profile are filled first.
+    let activeTabProfile = "";
+    const profileOf = (d) => (d && typeof d.profile === "string" && /^[a-z0-9]{8}$/.test(d.profile) ? d.profile : "");
     api.onMessage("active-tab", (d) => {
       const id = d && Number(d.webContentsId);
       activeTabId = Number.isInteger(id) && id > 0 ? id : null;
+      activeTabProfile = profileOf(d);
     });
     const lastUsed = new Map(); // entry id → when it was last filled (this run only)
     let lastShortcut = null;    // { tabId, url, ids, index, at } for cycling with Ctrl+Shift+F
@@ -233,10 +238,11 @@ module.exports = {
           // Not a tab (yet): just the address.
         }
       }
-      const list = Fill.orderMatches(matchesFor(urls), lastUsed);
+      const list = Fill.orderMatches(matchesFor(urls), lastUsed, profileOf(d));
       return {
         matches: list.map((e) => {
           const m = { id: e.id, name: e.name, username: e.username };
+          if (e.profile) m.profile = e.profile;
           if (!Fill.siteMatches(e.url, pageUrl, e.match)) {
             const inFrame = urls.find((u) => Fill.siteMatches(e.url, u, e.match));
             const site = inFrame && Fill.parseSite(inFrame);
@@ -291,7 +297,7 @@ module.exports = {
           pick = lastShortcut.order[lastShortcut.index];
           lastShortcut.at = now;
         } else {
-          const order = Fill.orderMatches(matches, lastUsed).map((e) => e.id);
+          const order = Fill.orderMatches(matches, lastUsed, activeTabProfile).map((e) => e.id);
           lastShortcut = { tabId: activeTabId, url: pageUrl, ids, order, index: 0, at: now };
           pick = order[0];
         }

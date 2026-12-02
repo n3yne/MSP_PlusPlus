@@ -1,7 +1,7 @@
 {
   "id": "ai-assistant",
   "name": "AI Assistant",
-  "version": "0.8.10.2",
+  "version": "0.8.12.0",
   "stage": "alpha",
   "distribution": "directory",
   "description": "An Assistant tab in the side panel: general AI chats, each in its own tab with closed ones kept in a history list, that read Freshservice tickets, requesters, agents, groups, assets, problems, changes and Solutions through the API to answer your questions. Read-only. Uses the AI provider set up in AI Features.",

@@ -12,6 +12,7 @@ A general AI chat in the side panel that can look things up in Freshservice to a
 - **Use the open ticket** – When ticked and a Freshservice ticket is open in the active tab, "this ticket" and "this requester" mean that ticket and its requester.
 - **Looked up** – Under every answer is a list of what was looked up, which is also exactly what was sent to the AI with your question. Items with a link open in a new tab; failed lookups are marked.
 - **Ticket links** – Ticket numbers in an answer (#1234) open the ticket in a new tab.
+- **Formatting and links** – Answers keep their bold, lists, headings, code, quotes and tables, and web links (http and https only) open in a new tab. On the Copilot website the reply's formatting and links are read from the page (AI Assistant 0.8.12.0 with AI Features 0.8.12.1). **➕ Add to note** keeps the links too.
 - **Copy** or **Add to note** puts the answer on the clipboard or into the [Notes tab](note-backup.md) (a snapshot is saved first).
 - **New chat** starts another conversation in a new tab. Within a chat, the last few questions and answers go with each new question.
 

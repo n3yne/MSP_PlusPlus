@@ -153,6 +153,41 @@ describe("ai-assistant prompts and rendering", () => {
     expect(html).toContain("<ul><li>one</li></ul>");
     expect(aa.answerToHtml("see #12", "")).not.toContain("data-ticket");
   });
+
+  test("turns Markdown and bare web addresses into links the panel opens", () => {
+    const html = aa.answerToHtml("See [the KB article](https://learn.microsoft.com/kb?a=1&b=2) or https://example.com/x.", "");
+    expect(html).toContain('<a href="#" class="aa-link" data-url="https://learn.microsoft.com/kb?a=1&amp;b=2"');
+    expect(html).toContain(">the KB article</a>");
+    expect(html).toContain('data-url="https://example.com/x"');
+    expect(html).toContain("example.com/x</a>.");
+  });
+
+  test("never links anything but http and https, and escapes link text", () => {
+    const html = aa.answerToHtml("[click](javascript:alert(1)) [x<img>](https://ok.example/\"onmouseover=1) <javascript:alert(1)>", "");
+    expect(html).not.toMatch(/href="javascript|data-url="javascript/);
+    expect(html).not.toContain("<img>");
+    expect(html).not.toMatch(/data-url="[^"]*"onmouseover/);
+  });
+
+  test("links for the note editor are real hrefs", () => {
+    const html = aa.answerToHtml("[Docs](https://example.com/docs)", "", true);
+    expect(html).toContain('<a href="https://example.com/docs" target="_blank" rel="noopener noreferrer">Docs</a>');
+  });
+
+  test("keeps code blocks, tables, quotes and rules", () => {
+    const html = aa.answerToHtml("```\nGet-Service <x> **y**\n```\n| A | B |\n|---|---|\n| 1 | [k](https://k.example) |\n> quoted\n\n---\n1. one\n2. two", "");
+    expect(html).toContain("<pre><code>Get-Service &lt;x&gt; **y**</code></pre>");
+    expect(html).toContain('<table class="aa-table"><tr><th>A</th><th>B</th></tr><tr><td>1</td><td><a href="#" class="aa-link"');
+    expect(html).toContain("<blockquote>quoted</blockquote>");
+    expect(html).toContain("<hr>");
+    expect(html).toContain("<ol><li>one</li><li>two</li></ol>");
+  });
+
+  test("ticket numbers in a link's text don't nest links, and code isn't formatted", () => {
+    const html = aa.answerToHtml("[Ticket #12](https://x.example/t/12) and `#13 **no**`", "https://x/a/tickets/");
+    expect(html).not.toContain('data-ticket="12"');
+    expect(html).toContain("<code>#13 **no**</code>");
+  });
 });
 
 // ===== AI Features tool calling =====

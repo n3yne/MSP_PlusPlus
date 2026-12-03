@@ -63,6 +63,31 @@ The org allows only Microsoft AI: Azure OpenAI, Microsoft 365 Copilot (Graph Cop
 
 AI Assistant replaces it. Core has a real `deprecated` stage (grey badge, ignores the update filter, `replacedBy`, hidden from Browse and the picker unless installed or "Show Deprecated Plugins" is on, one-click Switch). Delete the Solutions Chat source around 0.9.
 
+## Only Sean can do these
+
+Hand these to Sean with a clear ask and a link; do not try to work around them.
+
+- Publish GitHub releases and push tags (cloud agents get HTTP 403), and delete remote branches.
+- Run **Promote beta**, and delete Partner Center UI drafts that block Store submissions.
+- Azure/Entra admin steps (the app registration, consent) go through the Azure admin he works with.
+- Live testing on a real Windows PC with real Freshservice and ConnectWise accounts. Say plainly when something is untested live.
+- Say "merge". Nothing merges without it.
+
+## Sean's preferences
+
+- Show a proposal before changing settings or anything hard to undo; ask once, recommend an option, and keep working on that option meanwhile.
+- Short plain-language summaries: lead with the result, no jargon dumps.
+- Never merge until he says so. No screenshots unless he asks. Keep API calls on demand.
+- He is not a developer by trade (MSP technician); explain trade-offs simply.
+
+## Running things locally
+
+`npm install`, `npm start` (dev checkout loads every plugin in `plugins/`), `npm run lint`, `npm test`. Windows-only pieces (native modules, installer, Store package) are built and checked by CI: `.github/workflows/test.yml` runs lint, tests, a package check and `scripts/smoke-test.js` on Windows, so open a PR and read its checks. Re-run only failing tests while fixing. Packaging details: [docs/building.md](docs/building.md).
+
+## Claude-specific setup you won't have
+
+This project was built with Claude project threads: a coordinator chat, one thread per task, shared project memory and `.claude/skills/`. Another tool will have none of that. This file, [docs/project-history.md](docs/project-history.md) and [TODO.md](TODO.md) are the memory now. When you learn something a later agent would otherwise have to ask Sean again, record it in this file or the history log in the same PR.
+
 ## Current state (2026-12-03)
 
 - **Live app: v0.8.12.** `main` is at **0.8.13**, which is on the Store **beta flight** (0.8.13-beta.1) until Sean runs **Promote beta**. Don't bump the app again until that ships.

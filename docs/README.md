@@ -40,6 +40,7 @@ Start with the page that matches what you want to do.
 | [Site plugins](sites.md) | Adding support for another ticketing site |
 | [Example plugin](example-plugin/) | A small annotated plugin to copy |
 | [To-do list](../TODO.md) | Planned features and fixes, things to test, and ideas under consideration |
+| [Project history](project-history.md) | Log of past decisions and merged pull requests |
 
 ## How these pages fit together
 

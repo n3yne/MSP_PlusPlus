@@ -20,7 +20,9 @@
 // on that record in the site: starting or resuming starts it, pausing stops
 // it, and Log time finishes that same time entry. Opening a record where the
 // agent's site timer is running picks it up. All of it happens only when the
-// agent acts or opens a record, never on a schedule (API rate limits).
+// agent acts, opens a record, or has MSP++ focused with a ticket open (one
+// lookup every 30 seconds then, so a timer started in the ticket is noticed
+// without leaving the tab).
 //
 // The pure helpers at the top are exported for tests when loaded under Node.
 /* global module */
@@ -520,6 +522,16 @@
     const st = siteTimerOf(t, true);
     if (!st) { if (then) then(); return Promise.resolve(); }
     return queueRemote(t, async function () {
+      // Paused here but not linked to a site timer (it was started in the site
+      // after this one, and hasn't been noticed yet): look for the agent's
+      // running timer on the record, so Pause stops that one too.
+      if (!t.runningSince && !(t.remoteRunning && t.remoteEntryId) && syncOn() && typeof st.get === "function") {
+        const found = await callSite(function () { return st.get(remoteCtx(t)); });
+        if (found.ok && found.mine && found.mine.id && !t.runningSince) {
+          t.remoteEntryId = String(found.mine.id);
+          t.remoteRunning = true;
+        }
+      }
       // Started again before this ran: leave the site's timer running.
       if (t.remoteRunning && t.remoteEntryId && (!t.runningSince || then)) {
         const res = await callSite(function () { return st.stop(remoteCtx(t)); });
@@ -552,7 +564,10 @@
   const pickUpChecked = new Map(); // siteId|url|recordId → when
   let lastPickUpRecord = null;
   let othersRunning = null; // { siteId, key, count, name } for the open record
-  async function pickUp(rec) {
+  // opts.watch: a repeat look at the record that's still open (see watchOpenRecord),
+  // which also notices a site timer stopped or started since the last look.
+  async function pickUp(rec, opts) {
+    const watch = !!(opts && opts.watch);
     lastPickUpRecord = rec;
     if (!pickUpOn() || !rec.recordId) return;
     const site = api.sites.get(rec.siteId);
@@ -561,9 +576,10 @@
     const cacheKey = rec.siteId + "|" + hostOf(rec.url) + "|" + rec.recordId;
     const now = Date.now();
     for (const [k, at] of pickUpChecked) if (now - at > PICK_UP_CACHE_MS) pickUpChecked.delete(k);
-    if (pickUpChecked.has(cacheKey)) return;
+    if (!watch && pickUpChecked.has(cacheKey)) return;
     const existing = findTimer(rec);
-    if (existing && existing.runningSince && existing.remoteRunning) return; // nothing new to learn
+    if (existing && remoteQueue.has(existing.id)) return; // a start or stop is on its way to the site
+    if (!watch && existing && existing.runningSince && existing.remoteRunning) return; // nothing new to learn
     pickUpChecked.set(cacheKey, now);
     const res = await callSite(function () {
       return st.get({ url: rec.url, record: { ticket: rec.key, kind: rec.kind || "ticket", id: rec.recordId, label: rec.label } });
@@ -599,6 +615,32 @@
     scheduleSave();
     render();
   }
+
+  // Watches the ticket that's open: the agent can start the site timer there
+  // without leaving the tab, so look again now and then (and when MSP++ gets
+  // focus back) instead of only when the ticket is opened. One lookup per
+  // WATCH_MS, and only while MSP++ is the focused window and a ticket is open;
+  // each is a single Freshservice request (API rate limits).
+  const WATCH_MS = 30000;
+  let lastWatch = 0;
+  let watching = false;
+  async function watchOpenRecord(force) {
+    if (watching || !loaded || !pickUpOn() || !document.hasFocus()) return;
+    const now = Date.now();
+    if (!force && now - lastWatch < WATCH_MS) return;
+    watching = true;
+    try {
+      const active = api.browser.getActiveTab();
+      const rec = active ? await recordInWebview(active.webview) : null;
+      if (!rec || !rec.recordId) return;
+      lastWatch = Date.now();
+      await pickUp(rec, { watch: true });
+    } finally {
+      watching = false;
+    }
+  }
+  setInterval(function () { watchOpenRecord(false); }, WATCH_MS / 2);
+  window.addEventListener("focus", function () { watchOpenRecord(false); });
 
   // After a crash, or a close the site didn't hear about in time, a site
   // timer MSP++ started may still be running while this one is paused.

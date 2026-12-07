@@ -11,6 +11,24 @@ describe("time-tracker list order", () => {
   });
 });
 
+describe("time-tracker list filters", () => {
+  const mk = (id, key, run) => ({ id, siteId: "s", key, runningSince: run ? 5 : null });
+  const list = [mk("a", "1", false), mk("b", "2", true), mk("c", "1", true)];
+  const open = { siteId: "s", key: "1" };
+  const ids = (l) => l.map((t) => t.id);
+  test("no filters keeps everything", () => {
+    expect(ids(tt.filterTimers(list, {}, open))).toEqual(["a", "b", "c"]);
+  });
+  test("runningOnly, currentOnly and both", () => {
+    expect(ids(tt.filterTimers(list, { runningOnly: true }, open))).toEqual(["b", "c"]);
+    expect(ids(tt.filterTimers(list, { currentOnly: true }, open))).toEqual(["a", "c"]);
+    expect(ids(tt.filterTimers(list, { runningOnly: true, currentOnly: true }, open))).toEqual(["c"]);
+  });
+  test("currentOnly with no ticket open shows none", () => {
+    expect(tt.filterTimers(list, { currentOnly: true }, null)).toEqual([]);
+  });
+});
+
 describe("time-tracker clock helpers", () => {
   test("elapsedMs adds the running stretch", () => {
     expect(tt.elapsedMs({ accumulatedMs: 1000, runningSince: null }, 5000)).toBe(1000);

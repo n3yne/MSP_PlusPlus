@@ -112,6 +112,21 @@ a.tmr-row-label:hover {
   padding-bottom: 4px;
 }
 
+.tmr-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 0 12px 8px;
+  font-size: 12px;
+}
+
+.tmr-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
 .tmr-empty {
   padding: 0 12px 12px;
 }

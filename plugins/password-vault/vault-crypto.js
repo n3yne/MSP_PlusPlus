@@ -11,12 +11,26 @@
 // The file header (format, version, Argon2 settings and salt) is bound to both
 // ciphertexts as GCM additional data, with a different label for each, so
 // editing the header or swapping the two blobs makes decryption fail.
+//
+// Security-key (passkey) slots: file version 2 adds a "passkeys" list. Each slot
+// holds another wrapped copy of the same vault key, wrapped by a key made from a
+// secret only that security key (after its PIN) can produce (WebAuthn
+// hmac-secret). The slots sit beside the password's key wrap, outside the
+// encrypted data, so a key can open the vault when MSP++ starts. A file with no
+// slots stays version 1, so older plugin versions can still read it; one with
+// slots is version 2, which they refuse rather than drop the slots on a save.
 
 const crypto = require("crypto");
 const { argon2id } = require("./argon2.min.js");
 
 const FORMAT = "msp-pp-vault";
 const VERSION = 1;
+// The file version when passkey slots are present. The authenticated header
+// always uses VERSION, so adding or removing slots never changes what the
+// password's key wrap and the data are bound to.
+const VERSION_WITH_PASSKEYS = 2;
+const MAX_PASSKEYS = 8;
+const PASSKEY_SALT_BYTES = 32;
 const KEY_BYTES = 32;
 const SALT_BYTES = 16;
 const NONCE_BYTES = 12;
@@ -119,7 +133,7 @@ function open(key, box, aad) {
 // The header as it is authenticated: a fixed key order, so the bytes are stable.
 function headerAad(header, label) {
   const k = header.kdf;
-  return Buffer.from(JSON.stringify([label, header.format, header.version, k.alg, k.v, k.m, k.t, k.p, k.salt]), "utf8");
+  return Buffer.from(JSON.stringify([label, header.format, VERSION, k.alg, k.v, k.m, k.t, k.p, k.salt]), "utf8");
 }
 
 function newHeader(kdfOverrides) {
@@ -128,7 +142,35 @@ function newHeader(kdfOverrides) {
   return { format: FORMAT, version: VERSION, kdf };
 }
 
-// Parses and checks a vault file's text. Returns the header + the two boxes.
+// Checks the passkey slots of a file. Throws bad-file for anything malformed.
+function checkPasskeys(list) {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list) || list.length > MAX_PASSKEYS) throw new VaultError("bad-file", "Bad passkey list");
+  const seen = new Set();
+  return list.map((p) => {
+    if (!p || typeof p !== "object") throw new VaultError("bad-file", "Bad passkey");
+    if (typeof p.id !== "string" || !/^[a-z0-9]{8,32}$/.test(p.id) || seen.has(p.id)) throw new VaultError("bad-file", "Bad passkey id");
+    seen.add(p.id);
+    unb64(p.credentialId); // base64, length checked below
+    const credLen = Buffer.from(p.credentialId, "base64").length;
+    if (credLen < 16 || credLen > 1024) throw new VaultError("bad-file", "Bad credential id");
+    unb64(p.salt, PASSKEY_SALT_BYTES);
+    unb64(p.blob && p.blob.nonce, NONCE_BYTES);
+    unb64(p.blob && p.blob.ct);
+    const t = typeof p.added === "string" && p.added.length <= 40 ? Date.parse(p.added) : NaN;
+    return {
+      id: p.id,
+      name: typeof p.name === "string" ? p.name.substring(0, 100) : "",
+      credentialId: p.credentialId,
+      salt: p.salt,
+      added: Number.isFinite(t) ? new Date(t).toISOString() : "",
+      blob: { nonce: p.blob.nonce, ct: p.blob.ct },
+    };
+  });
+}
+
+// Parses and checks a vault file's text. Returns the header + the two boxes
+// (+ the passkey slots, an empty list when there are none).
 function parseFile(text) {
   let obj;
   try {
@@ -137,23 +179,29 @@ function parseFile(text) {
     throw new VaultError("bad-file", "Not a vault file");
   }
   if (!obj || obj.format !== FORMAT) throw new VaultError("bad-file", "Not a vault file");
-  if (obj.version !== VERSION) throw new VaultError("bad-version", "Made by a newer version of the plugin");
+  if (obj.version !== VERSION && obj.version !== VERSION_WITH_PASSKEYS) throw new VaultError("bad-version", "Made by a newer version of the plugin");
   checkKdf(obj.kdf);
+  // Slots only belong in a version 2 file; a version 1 file claiming some is not ours.
+  if (obj.version === VERSION && obj.passkeys !== undefined) throw new VaultError("bad-file", "Unexpected passkeys");
   return {
-    header: { format: obj.format, version: obj.version, kdf: { alg: obj.kdf.alg, v: obj.kdf.v, m: obj.kdf.m, t: obj.kdf.t, p: obj.kdf.p, salt: obj.kdf.salt } },
+    header: { format: obj.format, version: VERSION, kdf: { alg: obj.kdf.alg, v: obj.kdf.v, m: obj.kdf.m, t: obj.kdf.t, p: obj.kdf.p, salt: obj.kdf.salt } },
     keyWrap: obj.keyWrap,
+    passkeys: checkPasskeys(obj.passkeys),
     data: obj.data,
   };
 }
 
 function serializeFile(file) {
-  return JSON.stringify({
+  const passkeys = file.passkeys && file.passkeys.length ? file.passkeys : null;
+  const out = {
     format: file.header.format,
-    version: file.header.version,
+    version: passkeys ? VERSION_WITH_PASSKEYS : VERSION,
     kdf: file.header.kdf,
     keyWrap: file.keyWrap,
-    data: file.data,
-  }, null, 1);
+  };
+  if (passkeys) out.passkeys = passkeys;
+  out.data = file.data;
+  return JSON.stringify(out, null, 1);
 }
 
 function wrapVaultKey(masterKey, vaultKey, header) {
@@ -210,9 +258,38 @@ function unwrapWithHelloKey(helloKey, box) {
   return k;
 }
 
+// Security key: the 32-byte hmac-secret output (the salt is the slot's own) is
+// turned into a wrapping key with HKDF.
+function passkeyKeyFromSecret(secret, salt) {
+  if (!Buffer.isBuffer(secret) || secret.length !== KEY_BYTES) throw new VaultError("passkey-failed", "Bad secret");
+  if (!Buffer.isBuffer(salt) || salt.length !== PASSKEY_SALT_BYTES) throw new VaultError("passkey-failed", "Bad salt");
+  return Buffer.from(crypto.hkdfSync("sha256", secret, salt, "msp-pp vault passkey v1", KEY_BYTES));
+}
+
+// What a slot's wrap is bound to: its own id, credential and salt.
+function passkeyAad(slot) {
+  return Buffer.from(JSON.stringify(["passkey", slot.id, slot.credentialId, slot.salt]), "utf8");
+}
+
+function wrapWithPasskeyKey(passkeyKey, vaultKey, slot) {
+  return seal(passkeyKey, vaultKey, passkeyAad(slot));
+}
+
+function unwrapWithPasskeyKey(passkeyKey, slot) {
+  const k = open(passkeyKey, slot.blob, passkeyAad(slot));
+  if (k.length !== KEY_BYTES) {
+    k.fill(0);
+    throw new VaultError("decrypt-failed");
+  }
+  return k;
+}
+
 module.exports = {
   FORMAT,
   VERSION,
+  VERSION_WITH_PASSKEYS,
+  MAX_PASSKEYS,
+  PASSKEY_SALT_BYTES,
   KEY_BYTES,
   DEFAULT_KDF,
   KDF_LIMITS,
@@ -235,4 +312,8 @@ module.exports = {
   helloKeyFromSignature,
   wrapWithHelloKey,
   unwrapWithHelloKey,
+  checkPasskeys,
+  passkeyKeyFromSecret,
+  wrapWithPasskeyKey,
+  unwrapWithPasskeyKey,
 };

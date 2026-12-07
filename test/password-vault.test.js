@@ -201,7 +201,7 @@ describe("password-vault file", () => {
     expect(() => C.parseFile("{}")).toThrow(expect.objectContaining({ code: "bad-file" }));
     expect(() => C.parseFile("nope")).toThrow(expect.objectContaining({ code: "bad-file" }));
     const h = C.newHeader(FAST_KDF);
-    expect(() => C.parseFile(JSON.stringify({ format: C.FORMAT, version: 2, kdf: h.kdf }))).toThrow(expect.objectContaining({ code: "bad-version" }));
+    expect(() => C.parseFile(JSON.stringify({ format: C.FORMAT, version: 3, kdf: h.kdf }))).toThrow(expect.objectContaining({ code: "bad-version" }));
   });
 
   test("each save keeps the previous file as .bak", async () => {

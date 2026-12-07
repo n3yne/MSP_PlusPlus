@@ -1,10 +1,10 @@
 {
   "id": "password-vault",
   "name": "Password Vault",
-  "version": "0.8.12.2",
+  "version": "0.8.12.3",
   "stage": "alpha",
   "distribution": "directory",
-  "description": "A Vault tab in the side panel for your passwords, encrypted on this PC with a master password (Argon2id and AES-256). Asks for the master password every time MSP++ starts, then again after a time you choose; Windows Hello can answer in between. Fills sign-in pages when you ask (Fill or Ctrl+Shift+F), imports logins from Bitwarden, KeePass, Chrome, Edge or Firefox CSV exports, and copied passwords are cleared from the clipboard.",
+  "description": "A Vault tab in the side panel for your passwords, encrypted on this PC with a master password (Argon2id and AES-256). Opens with the master password or a registered FIDO2 security key (such as a YubiKey, with its PIN) every time MSP++ starts, then asks again after a time you choose; Windows Hello can answer in between. Fills sign-in pages when you ask (Fill or Ctrl+Shift+F), imports logins from Bitwarden, KeePass, Chrome, Edge or Firefox CSV exports, and copied passwords are cleared from the clipboard.",
   "category": "Security",
   "main": "main.js",
   "renderer": "renderer.js",

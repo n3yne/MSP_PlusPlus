@@ -13,6 +13,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] Copilot website **Send Automatically** (AI Features 0.8.7.1, hands-off mode through DevTools input). Earlier attempts failed live.
 - [ ] Password Vault auto-fill (0.8.8.1), including Microsoft's two-step sign-in (email page, then password page).
 - [ ] Password Vault **Windows Hello** unlock, and what happens after a Windows Hello PIN reset.
+- [ ] Password Vault **security key (YubiKey)** unlock: add two keys, unlock at app start with the key and PIN only, re-prompt with a key, remove a key, change master password (keys are removed), and a key from another vendor. Needs a real FIDO2 key with `hmac-secret`.
 - [ ] Windows device sign-on (the Copilot error 53000 fix). Sign-in has worked once; check it still works after a restart and on a second PC.
 - [ ] Installer: "just me" and "all users" installs, then an automatic update from one version to the next.
 - [ ] Passkey sign-in and the account chooser.

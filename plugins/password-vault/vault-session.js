@@ -14,6 +14,12 @@
 // The Hello-wrapped copy is stored inside the encrypted vault data, so it can
 // only be read after the master password has opened the vault: Windows Hello
 // can never open the vault after a restart, by construction.
+//
+// Security keys (passkeys) are different: each registered key has a slot in the
+// vault file's header (outside the encrypted data) holding the vault key wrapped
+// by a secret only that key, after its PIN, can produce. So the master password
+// or a security key can open the vault from locked, and either also answers a
+// re-prompt. Adding a key needs the master password.
 
 const fs = require("fs");
 const fsp = fs.promises;
@@ -158,11 +164,15 @@ async function writeAtomic(file, text) {
 }
 
 class VaultSession {
-  // opts: { filePath, hello?, now?, kdf? (test overrides) }
+  // opts: { filePath, hello?, passkey?, now?, kdf? (test overrides) }
   // hello: { sign(challenge: Buffer, { create }): Promise<Buffer> } or null
+  // passkey: { create({ name, exclude }): Promise<{ credentialId }>,
+  //            getSecret([{ id, salt }]): Promise<{ credentialId, secret }> } or null
   constructor(opts) {
     this.filePath = opts.filePath;
     this.hello = opts.hello || null;
+    this.passkey = opts.passkey || null;
+    this._slots = []; // the file's passkey slots (not secret), kept while locked so the unlock screen can offer them
     this.now = opts.now || Date.now;
     this.kdfOverrides = opts.kdf || null;
     this.state = "locked";
@@ -191,6 +201,14 @@ class VaultSession {
     } catch {
       this.state = "none";
     }
+    if (this.state === "locked") {
+      // Which security keys can open it. A file that can't be read now is reported on unlock.
+      try {
+        this._slots = (await this._readFile()).passkeys;
+      } catch {
+        this._slots = [];
+      }
+    }
     return this.status();
   }
 
@@ -199,11 +217,13 @@ class VaultSession {
     const s = {
       state: this.state,
       helloReady: this.state === "reprompt" && !!this._helloMem && !!this.hello,
+      passkeyReady: (this.state === "locked" || this.state === "reprompt") && !!this.passkey && this._slots.length > 0,
       retryInMs: Math.max(0, this._retryAt - this.now()),
     };
     if (this.state === "unlocked") {
       s.settings = Object.assign({}, this._payload.settings);
       s.helloEnabled = !!this._payload.hello;
+      s.passkeys = this._slots.map((p) => ({ id: p.id, name: p.name, added: p.added }));
       s.repromptAt = this._repromptAt();
       s.count = this._payload.entries.length;
     }
@@ -292,6 +312,7 @@ class VaultSession {
     const payload = sanitizePayload(C.decryptPayload(vaultKey, file.data, file.header), new Date(this.now()).toISOString());
     this._vaultKey = vaultKey;
     this._file = file;
+    this._slots = file.passkeys || [];
     this._payload = payload;
     this._helloMem = null;
     this._unlockedAt = this.now();
@@ -303,6 +324,7 @@ class VaultSession {
     const file = {
       header: this._file.header,
       keyWrap: this._file.keyWrap,
+      passkeys: this._slots,
       data: C.encryptPayload(this._vaultKey, this._payload, this._file.header),
     };
     const text = C.serializeFile(file);
@@ -324,11 +346,13 @@ class VaultSession {
         const file = {
           header,
           keyWrap: C.wrapVaultKey(masterKey, vaultKey, header),
+          passkeys: [],
           data: C.encryptPayload(vaultKey, payload, header),
         };
         await writeAtomic(this.filePath, C.serializeFile(file));
         this._vaultKey = vaultKey;
         this._file = file;
+        this._slots = [];
         this._payload = payload;
         this._unlockedAt = this.now();
         this.state = "unlocked";
@@ -409,6 +433,53 @@ class VaultSession {
         vaultKey.fill(0);
         this.lock();
         throw e;
+      }
+      return this.status();
+    });
+  }
+
+  // A registered security key, from locked or re-prompt. Windows asks for the
+  // key and its PIN (always required: the PIN is part of the secret's request,
+  // so a stolen key alone gets nothing). The password's retry delays don't
+  // apply: the key limits its own PIN tries.
+  unlockWithPasskey() {
+    return this._serial(async () => {
+      if (this.state === "unlocked") return this.status();
+      if (this.state === "none") throw new VaultError("no-vault");
+      if (!this.passkey) throw new VaultError("passkey-unavailable");
+      const file = await this._readFile();
+      this._slots = file.passkeys;
+      if (!file.passkeys.length) throw new VaultError("passkey-none");
+      const res = await this.passkey.getSecret(file.passkeys.map((p) => ({
+        id: C.unb64(p.credentialId),
+        salt: C.unb64(p.salt, C.PASSKEY_SALT_BYTES),
+      }))); // throws passkey-* errors
+      const secret = res.secret;
+      try {
+        // A timer, Lock or sleep may have run while the prompt was open.
+        if (this.state === "unlocked") return this.status();
+        if (this.state === "none") throw new VaultError("locked");
+        const credId = Buffer.from(res.credentialId).toString("base64");
+        const slot = file.passkeys.find((p) => p.credentialId === credId);
+        if (!slot) throw new VaultError("passkey-mismatch");
+        const key = C.passkeyKeyFromSecret(secret, C.unb64(slot.salt, C.PASSKEY_SALT_BYTES));
+        let vaultKey;
+        try {
+          vaultKey = C.unwrapWithPasskeyKey(key, slot);
+        } catch (e) {
+          if (e.code === "decrypt-failed") throw new VaultError("passkey-mismatch");
+          throw e;
+        } finally {
+          key.fill(0);
+        }
+        try {
+          this._open(vaultKey, file);
+        } catch (e) {
+          vaultKey.fill(0);
+          throw e;
+        }
+      } finally {
+        secret.fill(0);
       }
       return this.status();
     });
@@ -572,6 +643,70 @@ class VaultSession {
     });
   }
 
+  // Registers a security key: needs the master password. Windows asks twice,
+  // once to make the credential on the key and once to read its secret, each
+  // with the key's PIN.
+  addPasskey(password, name) {
+    return this._serial(async () => {
+      this._requireUnlocked();
+      if (!this.passkey) throw new VaultError("passkey-unavailable");
+      if (this._slots.length >= C.MAX_PASSKEYS) throw new VaultError("too-many-passkeys");
+      await this._verifyPassword(password);
+      const label = str(name, 100).trim() || "Security key";
+      const made = await this.passkey.create({
+        name: label,
+        exclude: this._slots.map((p) => C.unb64(p.credentialId)),
+      });
+      const slot = {
+        id: crypto.randomBytes(8).toString("hex"),
+        name: label,
+        credentialId: Buffer.from(made.credentialId).toString("base64"),
+        salt: C.b64(C.randomBytes(C.PASSKEY_SALT_BYTES)),
+        added: new Date(this.now()).toISOString(),
+        blob: null,
+      };
+      const res = await this.passkey.getSecret([{ id: made.credentialId, salt: C.unb64(slot.salt, C.PASSKEY_SALT_BYTES) }]);
+      const secret = res.secret;
+      try {
+        if (Buffer.from(res.credentialId).toString("base64") !== slot.credentialId) throw new VaultError("passkey-mismatch");
+        if (this.state !== "unlocked") throw new VaultError("locked");
+        const key = C.passkeyKeyFromSecret(secret, C.unb64(slot.salt, C.PASSKEY_SALT_BYTES));
+        try {
+          slot.blob = C.wrapWithPasskeyKey(key, this._vaultKey, slot);
+        } finally {
+          key.fill(0);
+        }
+      } finally {
+        secret.fill(0);
+      }
+      const before = this._slots;
+      this._slots = before.concat([slot]);
+      try {
+        await this._persist();
+      } catch (e) {
+        this._slots = before;
+        throw e;
+      }
+      return this.status();
+    });
+  }
+
+  removePasskey(id) {
+    return this._serial(async () => {
+      this._requireUnlocked();
+      const before = this._slots;
+      if (!before.some((p) => p.id === id)) throw new VaultError("not-found");
+      this._slots = before.filter((p) => p.id !== id);
+      try {
+        await this._persist();
+      } catch (e) {
+        this._slots = before;
+        throw e;
+      }
+      return this.status();
+    });
+  }
+
   // A new salt and a new vault key: the entries are encrypted again, so the old
   // master password (and any old copy of the file it opens) can't open the new
   // file. Windows Hello wrapped the old key, so it is turned off; the .bak is
@@ -596,8 +731,10 @@ class VaultSession {
         throw new VaultError("locked");
       }
       const hadHello = !!this._payload.hello;
+      const hadPasskeys = this._slots.length;
       const payload = Object.assign({}, this._payload, { hello: null });
-      const file = { header, keyWrap, data: C.encryptPayload(newKey, payload, header) };
+      // The security keys' slots wrapped the old vault key, so they go too.
+      const file = { header, keyWrap, passkeys: [], data: C.encryptPayload(newKey, payload, header) };
       const text = C.serializeFile(file);
       try {
         await writeAtomic(this.filePath, text);
@@ -609,16 +746,18 @@ class VaultSession {
         // Locked while writing: the new file is in place and opens with the new password.
         newKey.fill(0);
         await writeAtomic(this.filePath + ".bak", text).catch(() => fsp.unlink(this.filePath + ".bak").catch(() => {}));
-        return Object.assign(this.status(), { helloTurnedOff: hadHello });
+        this._slots = [];
+        return Object.assign(this.status(), { helloTurnedOff: hadHello, passkeysRemoved: hadPasskeys });
       }
       this._vaultKey.fill(0);
       this._vaultKey = newKey;
       this._file = file;
+      this._slots = [];
       this._payload = payload;
       // The .bak held the old file (old password, old key): replace it, or
       // remove it if it can't be written.
       await writeAtomic(this.filePath + ".bak", text).catch(() => fsp.unlink(this.filePath + ".bak").catch(() => {}));
-      return Object.assign(this.status(), { helloTurnedOff: hadHello });
+      return Object.assign(this.status(), { helloTurnedOff: hadHello, passkeysRemoved: hadPasskeys });
     });
   }
 
@@ -639,6 +778,7 @@ class VaultSession {
       this.lock();
       await fsp.unlink(this.filePath).catch(() => {});
       await fsp.unlink(this.filePath + ".bak").catch(() => {});
+      this._slots = [];
       this.state = "none";
       return this.status();
     });

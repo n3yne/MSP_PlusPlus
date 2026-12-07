@@ -7,8 +7,8 @@
 //
 // Locking:
 //   - every app start: locked (nothing is kept between runs)
-//   - re-prompt timer, Windows lock or sleep: re-prompt (Windows Hello or the
-//     master password), or locked when Windows Hello is off
+//   - re-prompt timer, Windows lock or sleep: re-prompt (Windows Hello, a
+//     security key or the master password), or locked when neither is set up
 //   - Lock now, Ctrl+Shift+L, closing the app: locked
 //
 // Import (vault-import.js) reads a CSV export from another password manager.
@@ -36,13 +36,16 @@ const KNOWN_ERRORS = new Set([
   "password-required", "bad-entry", "too-many", "not-found", "bad-field", "bad-file", "bad-version",
   "decrypt-failed", "hello-unavailable", "hello-cancelled", "hello-not-set-up", "hello-locked-out",
   "hello-busy", "hello-failed", "hello-mismatch",
+  "passkey-unavailable", "passkey-cancelled", "passkey-not-found", "passkey-not-supported",
+  "passkey-already-registered", "passkey-busy", "passkey-failed", "passkey-mismatch", "passkey-none",
+  "too-many-passkeys",
   "fill-no-tab", "fill-wrong-site", "fill-not-https", "fill-no-fields",
   "import-bad-file", "import-too-big", "import-expired",
 ]);
 
 function errorResult(err, log) {
   const code = err && KNOWN_ERRORS.has(err.code) ? err.code : "failed";
-  if (code === "failed" || code === "hello-failed") log("Password Vault:", err && err.message ? err.message : err);
+  if (code === "failed" || code === "hello-failed" || code === "passkey-failed") log("Password Vault:", err && err.message ? err.message : err);
   const res = { ok: false, error: code };
   if (err && err.retryInMs) res.retryInMs = err.retryInMs;
   return res;
@@ -64,9 +67,14 @@ module.exports = {
     // Windows Hello comes from the app (api.windowsHello, app 0.8.5+), which
     // keeps a Windows Hello key just for this plugin. Older apps: no Hello.
     const hello = api.windowsHello && process.platform === "win32" ? api.windowsHello : null;
+    // Security-key passkeys come from the app too (api.windowsPasskey, the app
+    // release after 0.8.13): a secret from a FIDO2 key such as a YubiKey, after
+    // its PIN. Older apps: no security keys.
+    const passkey = api.windowsPasskey && process.platform === "win32" ? api.windowsPasskey : null;
     const session = new VaultSession({
       filePath: path.join(api.getDataPath(), "vault.json"),
       hello,
+      passkey,
     });
     // Copies go through the app's private clipboard (app 0.8.9+), which keeps
     // them out of Windows clipboard history (Win+V) and cloud clipboard sync.
@@ -78,14 +86,24 @@ module.exports = {
         else clipboard.writeText(t);
       },
     });
-    const ready = session.init().catch((e) => api.log("Password Vault: couldn't check for a vault:", e.message));
+    const initDone = session.init().catch((e) => api.log("Password Vault: couldn't check for a vault:", e.message));
     let helloSupported = false;
     if (hello) hello.isSupported().then((v) => { helloSupported = v; }).catch(() => {});
+    // Whether this Windows can ask a security key for its secret (can't change while running).
+    let passkeySupported = false;
+    const passkeyChecked = passkey
+      ? passkey.isSupported().then((v) => { passkeySupported = v; }).catch(() => {})
+      : Promise.resolve();
+    // Requests wait for both, so the first screen already knows about security keys.
+    const ready = Promise.all([initDone, passkeyChecked]);
 
     function status() {
       const s = session.status();
       s.ok = true;
       s.helloSupported = helloSupported;
+      s.passkeySupported = passkeySupported;
+      // Without Windows support the unlock screen shouldn't offer a key that can't answer.
+      if (!passkeySupported) s.passkeyReady = false;
       return s;
     }
 
@@ -117,6 +135,7 @@ module.exports = {
     handle("create", async (d) => { await session.create(d.password); return status(); });
     handle("unlock", async (d) => { await session.unlock(d.password); return status(); });
     handle("unlock-hello", async () => { await session.unlockWithHello(); return status(); });
+    handle("unlock-passkey", async () => { await session.unlockWithPasskey(); return status(); });
     handle("lock", async () => { session.lock(); onLockedOrReprompt(); return status(); });
     // "Re-prompt immediately": the tab calls this when it's hidden or the window is minimised.
     handle("reprompt-now", async () => {
@@ -321,11 +340,20 @@ module.exports = {
       if (hello) hello.remove();
       return status();
     });
+    handle("add-passkey", async (d) => {
+      if (!passkeySupported) throw new VaultError("passkey-unavailable");
+      await session.addPasskey(d.password, d.name);
+      return status();
+    });
+    handle("remove-passkey", async (d) => { await session.removePasskey(d.id); return status(); });
     handle("change-password", async (d) => {
       const res = await session.changePassword(d.current, d.next);
       // Windows Hello wrapped the old vault key, so it was turned off: drop its key too.
       if (res && res.helloTurnedOff && hello) hello.remove();
-      return Object.assign(status(), { helloTurnedOff: !!(res && res.helloTurnedOff) });
+      return Object.assign(status(), {
+        helloTurnedOff: !!(res && res.helloTurnedOff),
+        passkeysRemoved: (res && res.passkeysRemoved) || 0,
+      });
     });
     handle("backup", async () => {
       session.listEntries(); // throws when locked, before any dialog

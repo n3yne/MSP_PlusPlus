@@ -4,12 +4,12 @@
 
 **Stage:** [Alpha](../plugin-release-stages.md) · **Category:** Security · **Side panel tab:** 🔑 Vault · **Needs:** nothing
 
-Keep passwords in an encrypted vault on this PC, opened with a master password. You need the master password every time MSP++ starts, and again after a time you choose. Windows Hello can answer those later prompts. It can also fill in sign-in pages for you when you ask.
+Keep passwords in an encrypted vault on this PC, opened with a master password. You unlock it with the master password or, if you've registered one, a security key such as a YubiKey (with its PIN) every time MSP++ starts, and again after a time you choose. Windows Hello can answer those later prompts. It can also fill in sign-in pages for you when you ask.
 
 ## Using it
 
 - **Set up** – Open the 🔑 Vault tab and choose a master password of at least 12 characters, typed twice. There is **no way to recover the vault** if you forget it, so pick something you'll remember (a few unrelated words work well).
-- **Unlock** – Type the master password. After 3 wrong tries in a row, each further try waits longer (2, 4, 8, 16, then 30 seconds).
+- **Unlock** – Type the master password, or press **Use security key** if you've [registered one](#security-keys-yubikey). After 3 wrong master passwords in a row, each further try waits longer (2, 4, 8, 16, then 30 seconds).
 - **Add an entry** – **+ New**: name, username, password, website, folder and notes. The website is what auto-fill matches (see below). **Generate** makes a password: 8 to 64 characters with the character types you pick, or a passphrase of 3 to 10 words.
 - **Bring logins from another password manager** – See [Import from CSV](#import-from-csv).
 - **Find one** – Type in the search box (searches name, username, website and folder), or pick a folder.
@@ -70,11 +70,11 @@ The file is read by MSP++'s main process. The side panel only sees the count and
 
 | What happens | Result |
 |---|---|
-| MSP++ starts | Locked: only the master password opens it |
-| The re-prompt time passes (counted from when you last unlocked) | Asks again: Windows Hello or the master password, or only the master password if Windows Hello is off |
+| MSP++ starts | Locked: only the master password or a registered security key opens it |
+| The re-prompt time passes (counted from when you last unlocked) | Asks again: Windows Hello, a security key or the master password, whichever are set up |
 | Windows locks or the PC sleeps (if that setting is on) | Asks again, as above |
-| **Lock now** or `Ctrl+Shift+L` | Locked: only the master password opens it |
-| 5 wrong master passwords when it asks again | Locked: only the master password opens it |
+| **Lock now** or `Ctrl+Shift+L` | Locked: only the master password or a registered security key opens it |
+| 5 wrong master passwords when it asks again | Locked: only the master password or a registered security key opens it |
 | MSP++ closes | Locked, and the key is wiped from memory |
 
 While it's asking again, the vault's key and entries are wiped from memory, not just hidden.
@@ -91,7 +91,8 @@ In the Vault tab, behind the **⚙** button (the vault must be unlocked). They'r
 | Ask again when Windows locks or the PC sleeps | Asks again on Windows lock (`Win+L`) and sleep. | On |
 | Clear a copied password from the clipboard after | 10 seconds, 30 seconds, 1 minute, 2 minutes or never. | 30 seconds |
 | Windows Hello | Lets your face, fingerprint or PIN answer when the vault asks again. Turning it on needs the master password. Only shown on Windows PCs with Windows Hello set up. | Off |
-| Change master password | Needs the current one. Entries stay, but the vault is encrypted again with a new key and its `.bak` copy is replaced, so the old password no longer opens it (or any later save). Windows Hello is turned off, because it held the old key: turn it on again afterwards. Encrypted copies saved earlier still open with the old password. | – |
+| Security keys | Register FIDO2 security keys (such as a YubiKey) that can open the vault instead of the master password, at start and on every re-prompt. Adding one needs the master password; removing one doesn't. Up to 8. Only shown on Windows 11 22H2 or later with a newer MSP++ (see below). See [Security keys](#security-keys-yubikey). | None |
+| Change master password | Needs the current one. Entries stay, but the vault is encrypted again with a new key and its `.bak` copy is replaced, so the old password no longer opens it (or any later save). Windows Hello and the security keys are turned off, because they held the old key: turn them on again afterwards (each key needs adding again). Encrypted copies saved earlier still open with the old password. | – |
 | Import from CSV… | Adds logins from another password manager's CSV export. See [Import from CSV](#import-from-csv). | – |
 | Save an encrypted copy… | Saves the vault file, still encrypted, wherever you choose. It opens with the master password you had when you saved it. | – |
 | Delete the vault | Needs the master password. Removes the vault and its `.bak` copy from this PC. | – |
@@ -106,9 +107,20 @@ MSP++ talks to Windows Hello through a small built-in Windows module (Windows' o
 
 That copy is kept inside the encrypted vault, so it can only be read after the master password has opened the vault once. That's why Windows Hello can never open the vault when MSP++ starts.
 
+### Security keys (YubiKey)
+
+Needs a MSP++ release newer than 0.8.13 beta 1 (the one that adds `api.windowsPasskey`) and Windows 11 22H2 or later. In **⚙ → Security keys**, enter the master password, give the key a name and press **Add a security key**. Windows asks twice: touch the key and enter its PIN to register it, then once more to set it up. After that, **Use security key** on the unlock screen opens the vault with just the key and its PIN. This works when MSP++ starts and on every re-prompt, so with a key registered, the rule is: **the master password OR a registered security key opens the vault**.
+
+- **The key's PIN is always required**, as well as touching the key. A lost key without its PIN opens nothing, and the key locks itself after 8 wrong PINs. Set a PIN on the key first if it has none (Windows offers to).
+- **Register two keys** (a daily one and a spare). The master password always still works, so losing a key never locks you out; remove the lost one in settings.
+- **It takes a key that supports `hmac-secret`.** YubiKey 5 series and other recent FIDO2 keys do. Windows Hello's own passkeys and phone passkeys are not used, because they don't give the app a secret.
+- **How it works:** the key makes a credential just for the vault (stored on the key, not as a sign-in account, so it doesn't use one of the key's limited passkey slots). To unlock, Windows asks the key for a 32-byte secret that only that key can produce for a salt stored with it. The vault's key is encrypted by a key made from that secret, kept in the vault file next to the master password's copy. Either copy opens the same vault, so nothing is encrypted again.
+- **Because of that, a registered key lets someone who has your PC, the key and its PIN open the vault without the master password.** That's the trade for convenience (the same as unlocking Bitwarden with a security key). Don't register a key you keep with the PC, or use a short PIN.
+- Windows brings its security key prompt in front of MSP++; if you don't see it, check behind the MSP++ window.
+
 ## Data
 
-`plugins\password-vault\vault.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id), and `vault.json.bak`, the version before the last save. Both are fully encrypted: entry names, usernames, websites, notes, folders and the vault's settings included. Only the format version and the Argon2 settings are readable.
+`plugins\password-vault\vault.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id), and `vault.json.bak`, the version before the last save. Both are fully encrypted: entry names, usernames, websites, notes, folders and the vault's settings included. Only the format version, the Argon2 settings and, if you've registered security keys, each key's name, date and credential id (not secrets) are readable.
 
 The vault is never included in **Settings → General → Move Settings to Another PC**. To move it, copy `vault.json` (or an encrypted copy) to the same place on the other PC; it opens with the same master password. Removing the plugin keeps the file unless you tick **Also delete its saved data**.
 
@@ -120,6 +132,7 @@ The vault is never included in **Settings → General → Move Settings to Anoth
 | Vault key | 32 random bytes, stored only encrypted by the master password's key. Changing the master password re-encrypts just this. |
 | Vault data | The whole vault as one block, AES-256-GCM with the vault key and a fresh random nonce on every save. Any change to the file, including its header, stops it opening. |
 | Windows Hello | The key is derived (HKDF-SHA-256) from Windows Hello's signature over a random challenge. |
+| Security key | The key is derived (HKDF-SHA-256) from the 32-byte hmac-secret a FIDO2 key returns for a random 32-byte salt, with the key's PIN required. Each registered key has its own slot, a copy of the vault key encrypted with that key, in the vault file's header. A file with slots is format version 2 (older plugin versions refuse it rather than lose the slots on a save). |
 | Memory | The keys are held only in MSP++'s main process, never in web pages or the side panel, and are zeroed when the vault locks. |
 
 Argon2id comes from [hash-wasm](https://github.com/Daninet/hash-wasm) (MIT, included in the plugin). AES-GCM, HKDF and random numbers come from Electron's built-in crypto.
@@ -128,6 +141,7 @@ Argon2id comes from [hash-wasm](https://github.com/Daninet/hash-wasm) (MIT, incl
 
 - **Not tested on a Windows PC yet.** It has been tested on Linux, with automated tests, and by building and loading the Windows Hello module on a Windows build server (which has no Windows Hello), and nobody has reviewed it for security professionally.
 - **Windows Hello** needs MSP++ 0.8.5 or later; on older versions the option doesn't show and the master password works as usual. MSP++ brings the Windows Hello prompt to the front, but if you don't see it, check behind the MSP++ window.
+- **Security keys** need a MSP++ release newer than 0.8.13 beta 1 and Windows 11 22H2 or later; on older versions the option doesn't show and the master password works as usual. They have **not been tested on a real YubiKey yet**. If a key was reset (which erases its credentials), it can't open the vault any more: use the master password, remove it in settings and add it again.
 - If Windows Hello's key for MSP++ is removed or reset (for example after a Windows Hello PIN reset), Windows Hello can't open the vault any more. Use the master password, then turn Windows Hello off and on again.
 - **Malware on the PC** can read the vault while it's unlocked. No password manager can stop that; short re-prompt times and locking on sleep keep the window small.
 - **Other plugins** run with full access inside MSP++, so a harmful plugin could reach the vault. Only install plugins from the MSP++ plugin directory.

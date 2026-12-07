@@ -77,7 +77,7 @@ Output goes to `dist/`. Building the Windows installer on Linux needs wine. The 
 
 Two small C++ Node-API modules, used by plugins through the plugin API:
 
-- `native/windows-hello` – over Windows' KeyCredentialManager, for [`api.windowsHello`](plugins.md#apiwindowshello).
+- `native/windows-hello` – over Windows' KeyCredentialManager, for [`api.windowsHello`](plugins.md#apiwindowshello), and over Windows' passkey API (`webauthn.dll`, loaded at run time; Microsoft's `webauthn.h` is kept beside the source), for [`api.windowsPasskey`](plugins.md#apiwindowspasskey).
 - `native/windows-sso` – over Windows' `IProofOfPossessionCookieInfoManager`, which gives the device sign-on proofs Edge sends to Microsoft sign-in, for [`api.windowsSso`](plugins.md#apiwindowssso).
 
 `npm run build` (and the portable and installer scripts) build them first with `npm run build-native`. On Windows that needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the **Desktop development with C++** workload (it includes the Windows SDK) and Python. Elsewhere they're skipped. Without them, `npm start` still works; Windows Hello and device sign-on just aren't offered.

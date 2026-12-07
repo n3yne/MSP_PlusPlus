@@ -63,6 +63,16 @@
     "hello-busy": "Windows Hello is already open. Check behind the MSP++ window.",
     "hello-failed": "Windows Hello didn't work. Use your master password.",
     "hello-mismatch": "Windows Hello's key has changed, so it can't open this vault. Use your master password, then turn Windows Hello off and on again.",
+    "passkey-unavailable": "Security keys aren't available here. Use your master password.",
+    "passkey-cancelled": "The security key prompt was cancelled or timed out.",
+    "passkey-not-found": "Windows didn't find a registered security key. Plug it in and try again, or use your master password.",
+    "passkey-not-supported": "This security key (or this version of Windows) can't be used to unlock the vault: it needs the hmac-secret feature and Windows 11 22H2 or later. Use your master password.",
+    "passkey-already-registered": "That security key is already registered for this vault.",
+    "passkey-busy": "A security key prompt is already open. Check behind the MSP++ window.",
+    "passkey-failed": "The security key didn't work. Use your master password.",
+    "passkey-mismatch": "That security key isn't registered for this vault, or has changed. Use your master password.",
+    "passkey-none": "No security key is registered for this vault. Use your master password.",
+    "too-many-passkeys": "You can register up to 8 security keys. Remove one first.",
     "wait": "Too many wrong tries. Wait a moment and try again.",
     "fill-no-tab": "Open the sign-in page in a tab first.",
     "fill-not-https": "Auto-fill only works on https:// pages.",
@@ -467,8 +477,15 @@
         type: "button", className: "btn btn-primary pv-hello", disabled: busy,
         onclick: function () { act("unlock-hello"); },
       }, ["Use Windows Hello"]));
-      children.push(h("div", { className: "pv-or" }, ["or"]));
     }
+    if (status.passkeyReady) {
+      children.push(h("button", {
+        type: "button", className: "btn " + (status.helloReady ? "btn-secondary" : "btn-primary") + " pv-passkey", disabled: busy,
+        onclick: function () { act("unlock-passkey"); },
+      }, ["Use security key"]));
+      if (busy) children.push(h("p", { className: "pv-muted" }, ["Waiting for your security key. Touch it and enter its PIN. If you don't see a prompt, check behind the MSP++ window."]));
+    }
+    if (status.helloReady || status.passkeyReady) children.push(h("div", { className: "pv-or" }, ["or"]));
     children.push(pw, unlock);
     if (status.retryInMs > 0) children.push(h("p", { className: "pv-muted" }, [messageFor({ error: "wait", retryInMs: status.retryInMs })]));
     const form = h("form", {
@@ -481,7 +498,7 @@
         act("unlock", { password: value });
       },
     }, children);
-    setTimeout(function () { if (!status.helloReady) pw.focus(); }, 0);
+    setTimeout(function () { if (!status.helloReady && !status.passkeyReady) pw.focus(); }, 0);
     return form;
   }
 
@@ -819,6 +836,47 @@
       ]));
     }
 
+    // --- Security keys (YubiKey and other FIDO2 keys) ---
+    const keys = status.passkeys || [];
+    if (status.passkeySupported || keys.length) {
+      const keyName = h("input", { type: "text", className: "pv-input", placeholder: "Name for this key, such as YubiKey (blue)", maxlength: "100", "aria-label": "Security key name" });
+      const keyPw = passwordInput("pv-key-pw", "Master password", "current-password");
+      const list = keys.map(function (k) {
+        return h("div", { className: "pv-keyrow" }, [
+          h("span", { className: "pv-keyname" }, [k.name || "Security key"]),
+          h("span", { className: "pv-muted" }, [k.added ? " added " + k.added.slice(0, 10) : ""]),
+          h("span", { className: "pv-spacer" }),
+          button("Remove", async function () {
+            const ok = await api.ui.confirm("Remove " + (k.name || "this security key") + "? It will no longer open the vault.");
+            if (!ok) return;
+            act("remove-passkey", { id: k.id }, function () { flash("Security key removed.", "ok"); });
+          }, "pv-link"),
+        ]);
+      });
+      children.push(h("form", {
+        className: "pv-form pv-section",
+        onsubmit: function (ev) {
+          ev.preventDefault();
+          if (!status.passkeySupported) return;
+          const value = keyPw.value;
+          keyPw.value = "";
+          act("add-passkey", { password: value, name: keyName.value }, function () { flash("Security key added.", "ok"); });
+        },
+      }, [
+        h("h4", { className: "pv-subtitle" }, ["Security keys"]),
+        h("p", { className: "pv-muted" }, [keys.length
+          ? "A registered key and its PIN can open the vault instead of the master password, when MSP++ starts and when the vault asks again."
+          : "Let a FIDO2 security key such as a YubiKey open the vault instead of the master password, when MSP++ starts and when the vault asks again. The key's PIN is always required. Register at least two keys, so losing one never locks you out (the master password always works too)."]),
+        list.length ? h("div", { className: "pv-keylist" }, list) : null,
+        status.passkeySupported ? keyName : null,
+        status.passkeySupported ? keyPw : null,
+        status.passkeySupported
+          ? h("div", { className: "pv-actions" }, [h("button", { type: "submit", className: "btn btn-primary", disabled: busy || keys.length >= 8 }, ["Add a security key"])])
+          : h("p", { className: "pv-muted" }, ["Security keys can't be used on this PC: they need Windows 11 22H2 or later."]),
+        busy && status.passkeySupported ? h("p", { className: "pv-muted" }, ["Windows asks twice: touch the key and enter its PIN to register it, then once more to set it up. If you don't see a prompt, check behind the MSP++ window."]) : null,
+      ]));
+    }
+
     // --- Change master password ---
     const cur = passwordInput("pv-cur", "Current master password", "current-password");
     const next = passwordInput("pv-next", "New master password (at least " + MIN_PASSWORD + " characters)", "new-password");
@@ -832,6 +890,7 @@
           cur.value = next.value = next2.value = "";
           flash("Master password changed, and the vault was encrypted again with a new key, so the old password no longer opens it. " +
             (res && res.helloTurnedOff ? "Windows Hello was turned off: turn it on again below. " : "") +
+            (res && res.passkeysRemoved ? "Your security keys were removed, because they opened the old key: add them again below. " : "") +
             "Encrypted copies you saved before still open with the old password.", "ok");
         });
       },

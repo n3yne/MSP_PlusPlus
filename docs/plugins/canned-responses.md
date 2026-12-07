@@ -13,6 +13,17 @@ Saved replies you can drop into a ticket in one click, with placeholders for the
 - **Copy** – Puts the filled-in reply on the clipboard, for sites without reply box support.
 - Replies are grouped by category.
 
+### Text expander
+
+Give a reply a **trigger**, such as `;vpn`, in Settings. Then type the trigger at the end of a word in a text box (a reply or note editor, a search box, a notes field) and it is replaced by the reply, with the placeholders filled in. The side panel notes what it expanded and any placeholders you still need to fill in.
+
+- A trigger is 2 to 30 characters with no spaces. Starting it with a symbol like `;` or `/` keeps it from firing in ordinary words. It isn't case sensitive.
+- It expands the moment the last character is typed, so no trigger can be the start of another (`;vpn` and `;vpn2` can't both exist). Settings tells you if they clash.
+- It only works when the trigger follows a space, a line start or the start of the field, and never in password boxes.
+- By default it only watches tabs on a [site plugin](README.md#sites) (Freshservice, ConnectWise Manage). Turn on **Expand in any web page** to use it everywhere.
+- Undo (`Ctrl+Z`) in the page steps back through the expansion as it would for typed text.
+- It is all local. A small script in the page only looks for your triggers; what you type is never stored or sent anywhere. There is no polling, and the Freshservice API is only used for `{{requester}}` and `{{subject}}` as before.
+
 ### Placeholders
 
 | Placeholder | Filled with |
@@ -33,7 +44,9 @@ On Freshservice the requester and subject come from [the API](freshservice.md#th
 | Setting | What it does | Default |
 |---|---|---|
 | Your name | Used for `{{agent}}` and `{{agent_first}}`. | empty |
-| Replies | Add, edit, delete and reorder replies. Each has a name, an optional category and the text. | none |
+| Expand triggers as I type | Turns the text expander on or off. | on |
+| Expand in any web page | Also expand on tabs that aren't on a site plugin. | off |
+| Replies | Add, edit, delete and reorder replies. Each has a name, an optional category, an optional trigger and the text. | none |
 
 ## Data
 
@@ -44,6 +57,9 @@ Replies are stored in `settings.json`, so [Export Settings](../settings.md#move-
 - Up to 200 replies, each up to 10,000 characters.
 - Replies are plain text with placeholders; there's no rich formatting.
 - Inserting needs the site's reply box to be open on the page.
+- The expander types into the field you're in, and only plain text goes in. In a rich editor, blank lines come out as the editor's own line breaks. It hasn't been tried on a live Freshservice or ConnectWise page yet.
+- Triggers are matched on text typed in one go within a line, so a trigger split by formatting (for example half bold) doesn't expand.
+- A page can see the reply once it is typed into one of its fields, as with any typing, so leave **Expand in any web page** off for sites you don't trust.
 
 ## See also
 

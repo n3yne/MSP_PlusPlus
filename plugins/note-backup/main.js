@@ -334,7 +334,7 @@ function createNoteStore(dir) {
     return [...byTicket.values()]
       .sort((a, b) => b.ms - a.ms)
       .slice(0, MAX_SEARCH_RESULTS)
-      .map(({ ms, ...r }) => r);
+      .map((r) => ({ ticketId: r.ticketId, kind: r.kind, filename: r.filename, preview: r.preview, updatedAt: r.updatedAt, matches: r.matches }));
   }
 
   // Total size of the folder and its ticket subfolders.

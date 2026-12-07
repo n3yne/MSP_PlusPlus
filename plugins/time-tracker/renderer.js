@@ -187,6 +187,12 @@
     return timer;
   }
 
+  // Running timers first; every other timer keeps its saved order.
+  function runningFirst(list) {
+    return list.filter(function (t) { return t.runningSince; })
+      .concat(list.filter(function (t) { return !t.runningSince; }));
+  }
+
   // The timers that were running before and aren't now (one at a time paused
   // them), so their site timers can be stopped too.
   function newlyPaused(before, timers) {
@@ -313,7 +319,7 @@
       weekStart, csvCell, buildCsv,
       elapsedMs, roundMinutes, formatClock, formatHM, decimalHours, parseDuration,
       buildCopyText, timerName, sameRecord, pauseTimer, startTimer, adjustTimer, pruneTimers, resumeAfterCrash,
-      hostOf, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused,
+      hostOf, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused, runningFirst,
       dayKey, shiftDay, makeLogEntry, summarizeDay, buildSummaryText,
     };
     return;
@@ -1257,13 +1263,14 @@
     panel.appendChild(renderSummary());
 
     const list = h("div", { className: "tmr-list" });
+    const runningCount = timers.filter(function (t) { return t.runningSince; }).length;
     const hasLogged = timers.some(function (t) { return t.loggedAt && !t.runningSince && !t.accumulatedMs; });
     list.appendChild(h("div", { className: "tmr-list-header" }, [
-      h("span", null, ["Timers"]),
+      h("span", null, ["Timers", runningCount ? h("span", { className: "tmr-running-count", title: "Timers running now" }, [" · " + runningCount + " running"]) : null]),
       hasLogged ? button("Clear logged", "btn-secondary", "Remove timers that are logged and have no new time", clearLogged) : null,
     ]));
     if (!timers.length) list.appendChild(h("div", { className: "tmr-muted tmr-empty" }, ["No timers yet."]));
-    timers.forEach(function (t) { list.appendChild(renderRow(t)); });
+    runningFirst(timers).forEach(function (t) { list.appendChild(renderRow(t)); });
     panel.appendChild(list);
 
     // Put the cursor back where it was if a re-render replaced the focused field.

@@ -1698,6 +1698,17 @@ body[data-theme="light"] .command-palette-overlay {
   gap: 4px;
 }
 
+.notif-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.notif-footer[hidden] {
+  display: none;
+}
+
 /* ===== Download Manager ===== */
 #btn-downloads {
   position: relative;

@@ -2,7 +2,7 @@
 
 [Docs home](README.md) › Updates and notifications
 
-The bell in the tab bar shows a badge when there are unread notifications. Click it to see them.
+The bell in the tab bar shows a badge when there are unread notifications. Click it to see them. **Dismiss** removes one notification and leaves the list open; **Dismiss all** at the bottom clears every notification. Dismissing an update notice this way is the same as **Don't remind me** for that version.
 
 ## Updates
 

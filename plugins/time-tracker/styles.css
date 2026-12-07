@@ -134,6 +134,11 @@ a.tmr-row-label:hover {
   border-left: 3px solid var(--success);
 }
 
+.tmr-running-count {
+  color: var(--success);
+  font-weight: 600;
+}
+
 .tmr-row-main {
   display: flex;
   align-items: flex-start;

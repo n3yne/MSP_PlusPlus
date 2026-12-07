@@ -3,6 +3,14 @@
 const tt = require("../plugins/time-tracker/renderer");
 const ttMain = require("../plugins/time-tracker/main");
 
+describe("time-tracker list order", () => {
+  test("runningFirst puts running timers on top and keeps the rest in order", () => {
+    const a = { id: "a", runningSince: null }, b = { id: "b", runningSince: 5 }, c = { id: "c", runningSince: null }, d = { id: "d", runningSince: 9 };
+    expect(tt.runningFirst([a, b, c, d]).map((t) => t.id)).toEqual(["b", "d", "a", "c"]);
+    expect(tt.runningFirst([])).toEqual([]);
+  });
+});
+
 describe("time-tracker clock helpers", () => {
   test("elapsedMs adds the running stretch", () => {
     expect(tt.elapsedMs({ accumulatedMs: 1000, runningSince: null }, 5000)).toBe(1000);

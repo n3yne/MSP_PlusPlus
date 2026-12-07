@@ -193,6 +193,16 @@
       .concat(list.filter(function (t) { return !t.runningSince; }));
   }
 
+  // The running timer that was started (or resumed) last, or null when none runs.
+  // The bar strip shows this one.
+  function latestRunning(list) {
+    let best = null;
+    (list || []).forEach(function (t) {
+      if (t && t.runningSince && (!best || t.runningSince > best.runningSince)) best = t;
+    });
+    return best;
+  }
+
   // The list filters: runningOnly hides timers that aren't running, currentOnly hides
   // timers for any record other than rec (the open ticket; none open shows none).
   function filterTimers(list, opts, rec) {
@@ -330,7 +340,7 @@
       weekStart, csvCell, buildCsv,
       elapsedMs, roundMinutes, formatClock, formatHM, decimalHours, parseDuration,
       buildCopyText, timerName, sameRecord, pauseTimer, startTimer, adjustTimer, pruneTimers, resumeAfterCrash,
-      hostOf, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused, runningFirst, filterTimers,
+      hostOf, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused, runningFirst, latestRunning, filterTimers,
       dayKey, shiftDay, makeLogEntry, summarizeDay, buildSummaryText,
     };
     return;
@@ -1277,7 +1287,56 @@
     return row;
   }
 
+  // ===================== Bar strip =====================
+  //
+  // With "Show the running timer in the bar" on, the most recently started
+  // running timer shows in the bar above the tabs, beside the Metrics Bar. It
+  // reads Date.now() against the timer's start, so nothing is polled; the clock
+  // ticks once a second only while the slot shows.
+
+  const stripSlot = typeof api.ui.addStripSlot === "function"
+    ? api.ui.addStripSlot({ id: "time-tracker", label: "Running timer", order: 20, minWidth: 200, defaultWeight: 1 })
+    : null;
+  let stripClock = null;
+  let stripTimer = null;
+
+  function barOn() { return settings.timeTrackerShowInBar === true; }
+
+  // Switches to the tab that has the timer's ticket open, or opens it.
+  function openTimerTab(t) {
+    const open = api.browser.getTabs().find(function (x) { return t.url && x.url === t.url; });
+    if (open && api.browser.activateTab(open.id)) return;
+    if (t.url) api.browser.newTab(t.url);
+  }
+
+  function renderStrip() {
+    if (!stripSlot) return;
+    const t = loaded && barOn() ? latestRunning(timers) : null;
+    stripClock = null;
+    stripTimer = t;
+    stripSlot.element.textContent = "";
+    if (!t) { stripSlot.setVisible(false); return; }
+    const others = timers.filter(function (x) { return x.runningSince && x !== t; }).length;
+    stripClock = h("span", { className: "tmr-strip-clock tmr-clock" }, [formatClock(elapsedMs(t, Date.now()))]);
+    const label = t.url
+      ? h("a", { href: "#", className: "tmr-strip-label", title: "Go to " + timerName(t), onclick: function (e) { e.preventDefault(); openTimerTab(t); } }, [timerName(t)])
+      : h("span", { className: "tmr-strip-label" }, [timerName(t)]);
+    stripSlot.element.appendChild(h("div", { className: "tmr-strip" }, [
+      h("span", { className: "tmr-strip-icon", "aria-hidden": "true" }, ["⏱"]),
+      label,
+      stripClock,
+      others ? h("span", { className: "tmr-muted", title: others + " other timer" + (others === 1 ? "" : "s") + " running" }, ["+" + others]) : null,
+      button("Pause", "btn-secondary tmr-strip-pause", "Pause this timer", function () { pause(t); }),
+    ]));
+    stripSlot.setVisible(true);
+  }
+
+  setInterval(function () {
+    if (stripClock && stripTimer && stripTimer.runningSince) stripClock.textContent = formatClock(elapsedMs(stripTimer, Date.now()));
+  }, 1000);
+
   function render() {
+    renderStrip();
     if (!loaded) return;
     const focused = document.activeElement;
     const focusClass = focused && panel.contains(focused) ? focused.className : null;

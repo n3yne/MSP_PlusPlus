@@ -45,6 +45,7 @@
       "    Freshservice is only asked when you start, pause or log a timer, or open a ticket, never in the background." +
       "  </p>" +
       toggle("plugin-tmr-pickup", "Pick up a Freshservice timer when I open a ticket") +
+      toggle("plugin-tmr-bar", "Show the running timer in the bar above the tabs (beside the Metrics Bar)") +
       '  <p class="settings-description">' +
       "    Running timers are paused when MSP++ closes. The time is only rounded when you log it; the timer keeps the exact time." +
       "  </p>" +
@@ -56,6 +57,7 @@
     const elBillable = panel.querySelector("#plugin-tmr-billable");
     const elSync = panel.querySelector("#plugin-tmr-sync");
     const elPickUp = panel.querySelector("#plugin-tmr-pickup");
+    const elBar = panel.querySelector("#plugin-tmr-bar");
 
     function populate(s) {
       elRound.value = String(s.timeTrackerRoundTo || 1);
@@ -65,6 +67,7 @@
       elSync.checked = s.timeTrackerSiteTimers === true;
       elPickUp.checked = s.timeTrackerPickUpSiteTimers !== false;
       elPickUp.disabled = !elSync.checked;
+      elBar.checked = s.timeTrackerShowInBar === true;
     }
     populate(settingsAPI.getSettings());
     settingsAPI.onSettingsChanged(populate);
@@ -79,6 +82,7 @@
       elPickUp.disabled = !elSync.checked;
       settingsAPI.saveSettings({ timeTrackerSiteTimers: elSync.checked });
     });
+    elBar.addEventListener("change", function () { settingsAPI.saveSettings({ timeTrackerShowInBar: elBar.checked }); });
     elPickUp.addEventListener("change", function () { settingsAPI.saveSettings({ timeTrackerPickUpSiteTimers: elPickUp.checked }); });
   });
 })();

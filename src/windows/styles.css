@@ -58,6 +58,55 @@ body {
   flex-direction: column;
 }
 
+/* ===== Bar strip (above the tab bar; plugins fill its slots) ===== */
+.bar-strip {
+  display: flex;
+  align-items: stretch;
+  background: var(--tab-bar-bg);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  min-height: 40px;
+}
+
+.bar-strip[hidden] {
+  display: none;
+}
+
+.bar-strip-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.bar-strip-slot[hidden] {
+  display: none;
+}
+
+.bar-strip-divider {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: var(--border);
+  opacity: 0.6;
+  transition: background 0.2s, opacity 0.2s;
+}
+
+.bar-strip-divider:hover,
+.bar-strip-divider.dragging,
+.bar-strip-divider:focus-visible {
+  background: var(--primary);
+  opacity: 1;
+  outline: none;
+}
+
+body.bar-strip-dragging,
+body.bar-strip-dragging * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
 /* ===== Tab Bar ===== */
 #tab-bar {
   display: flex;

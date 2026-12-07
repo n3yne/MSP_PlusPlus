@@ -74,6 +74,7 @@ document.addEventListener("DOMContentLoaded", function () {
     sidePanelBottomTabs: [],
     sidePanelBottomTab: "",
     sidePanelSplit: 0.5,
+    barStripWeights: {},
     defaultUrl: "about:blank",
     theme: "dark",
     dismissedReleaseVersion: "",

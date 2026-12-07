@@ -1,7 +1,7 @@
 {
   "id": "metrics-bar",
   "name": "Metrics Bar",
-  "version": "0.8.2.1",
+  "version": "0.8.12.0",
   "distribution": "directory",
   "description": "Live stats bar displaying values scraped from BrightGauge and other dashboards.",
   "category": "Tabs & Toolbars",

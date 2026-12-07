@@ -8,8 +8,8 @@ Adds **✨ Suggest** and **📋 Summarize** to the [Notes tab](note-backup.md). 
 
 ## Using it
 
-- **✨ Suggest** – Sends your current note to the AI and shows an improved version in a review box. Nothing changes until you **Apply**. To adjust it, type an instruction in **Refine** ("make it shorter", "write it for the client") and click **↺ Refine**.
-- **📋 Summarize** – Reads the ticket's description, replies and notes and asks the AI for a short bullet-point summary. **Insert** adds it to your note (a snapshot is saved first).
+- **✨ Suggest** – Sends your current note to the AI and shows an improved version in a review box, with the AI's Markdown (bold, lists, headings, links, code) turned into real formatting. Nothing changes until you **Apply**. To adjust it, type an instruction in **Refine** ("make it shorter", "write it for the client") and click **↺ Refine**.
+- **📋 Summarize** – Reads the ticket's description, replies and notes and asks the AI for a short bullet-point summary. **Insert** adds it to your note (a snapshot is saved first), with the same formatting. With [Note Backup's formatting sync](note-backup.md#formatting-and-pictures) on, that formatting reaches the Freshservice editor too.
 
 Where the ticket text comes from:
 

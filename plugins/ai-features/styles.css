@@ -89,7 +89,7 @@
 }
 
 .ai-result {
-  white-space: pre-wrap;
+  white-space: normal;
 }
 
 .ai-instructions-row {

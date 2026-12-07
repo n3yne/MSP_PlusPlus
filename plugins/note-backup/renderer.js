@@ -248,7 +248,7 @@
       type="text"
       id="note-search-input"
       class="note-search-input"
-      placeholder="Search notes…"
+      placeholder="Search all notes (every word)…"
       autocomplete="off"
       spellcheck="false"
     />
@@ -1503,6 +1503,8 @@
         return;
       }
 
+      const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+
       results.forEach(function (r) {
         const item = document.createElement("div");
         item.className = "search-result-item";
@@ -1511,15 +1513,24 @@
         ticketEl.className = "search-result-ticket";
         ticketEl.textContent = r.ticketId;
 
+        const metaEl = document.createElement("span");
+        metaEl.className = "search-result-meta";
+        const when = r.updatedAt ? new Date(r.updatedAt).toLocaleDateString() : "";
+        metaEl.textContent =
+          (r.kind === "snapshot" ? "Snapshot" : "Draft") + (when ? " · " + when : "") +
+          (r.matches > 1 ? " · " + r.matches + " matches" : "");
+        ticketEl.appendChild(metaEl);
+
         const previewEl = document.createElement("div");
         previewEl.className = "search-result-preview";
-        previewEl.textContent = r.preview;
+        appendHighlighted(previewEl, r.preview, terms);
 
         item.appendChild(ticketEl);
         item.appendChild(previewEl);
 
         item.addEventListener("click", function () {
-          loadAutosaveForTicket(r.ticketId);
+          if (r.kind === "snapshot" && r.filename) openSearchSnapshot(r.ticketId, r.filename);
+          else loadAutosaveForTicket(r.ticketId);
           noteSearchInput.value = "";
           noteSearchResults.innerHTML = "";
           noteSearchResults.style.display = "none";
@@ -1531,6 +1542,51 @@
       noteSearchResults.style.display = "block";
     } catch (err) {
       console.error("[Search] Error:", err);
+    }
+  }
+
+  // Adds text to an element with the searched words wrapped in <mark>.
+  function appendHighlighted(el, text, terms) {
+    const lower = text.toLowerCase();
+    const spans = [];
+    terms.forEach(function (t) {
+      let from = 0;
+      let idx;
+      while ((idx = lower.indexOf(t, from)) !== -1) {
+        spans.push([idx, idx + t.length]);
+        from = idx + t.length;
+      }
+    });
+    spans.sort(function (a, b) { return a[0] - b[0]; });
+    let pos = 0;
+    spans.forEach(function (sp) {
+      if (sp[1] <= pos) return;
+      const start = Math.max(sp[0], pos);
+      if (start > pos) el.appendChild(document.createTextNode(text.slice(pos, start)));
+      const mark = document.createElement("mark");
+      mark.textContent = text.slice(start, sp[1]);
+      el.appendChild(mark);
+      pos = sp[1];
+    });
+    if (pos < text.length) el.appendChild(document.createTextNode(text.slice(pos)));
+  }
+
+  // Opens a snapshot found by search in the same compare-and-restore view as History.
+  async function openSearchSnapshot(ticketId, filename) {
+    try {
+      const items = await store.getHistory(ticketId);
+      const item = items.find(function (i) { return i.filename === filename; });
+      if (!item) return;
+      showDiffOverlay(filename.replace(".html", "").replace(".txt", ""), item.content, function () {
+        setEditorContent(item.content);
+        ticketIdInput.value = ticketId;
+        lastSavedTicketId = ticketId;
+        ticketSelect.value = ticketId;
+        autosaveStatus.textContent = "Restored from snapshot";
+        autosaveStatus.className = "saved";
+      });
+    } catch (err) {
+      console.error("[Search] Error opening snapshot:", err);
     }
   }
 

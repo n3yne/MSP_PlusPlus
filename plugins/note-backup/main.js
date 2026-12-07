@@ -27,15 +27,39 @@ function sanitizeTicketId(raw) {
   return (raw || "no-ticket").replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
+const HTML_ENTITIES = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
+
 function stripHtml(html) {
-  return String(html || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return String(html || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (m) => HTML_ENTITIES[m])
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-function contentPreview(text, q) {
-  const idx = text.toLowerCase().indexOf(q);
-  if (idx === -1) return null;
-  const start = Math.max(0, idx - 25);
-  const end = Math.min(text.length, idx + q.length + 50);
+const MAX_SEARCH_RESULTS = 50;
+
+// Splits a search into lowercase words. Every word has to be found for a note to match.
+function searchTerms(query) {
+  return [...new Set(String(query || "").toLowerCase().split(/\s+/).filter(Boolean))].slice(0, 10);
+}
+
+// The text around the first word found in the note, or null when a word is missing.
+// A ticket ID match counts for every word the ID contains.
+function termPreview(text, terms, idLower) {
+  const lower = text.toLowerCase();
+  let first = -1;
+  for (const t of terms) {
+    const idx = lower.indexOf(t);
+    if (idx === -1) {
+      if (!idLower.includes(t)) return null;
+    } else if (first === -1 || idx < first) {
+      first = idx;
+    }
+  }
+  if (first === -1) return shortPreview(text);
+  const start = Math.max(0, first - 25);
+  const end = Math.min(text.length, first + 80);
   return (start > 0 ? "…" : "") + text.substring(start, end) + (end < text.length ? "…" : "");
 }
 
@@ -259,69 +283,58 @@ function createNoteStore(dir) {
     return { success: true };
   }
 
-  // Searches drafts and snapshots for a ticket ID or text.
+  // Searches every draft and snapshot for the words in the query (all of them, in any
+  // order, in the note text or the ticket ID). Gives one result per ticket: its newest
+  // matching version, how many versions matched, newest ticket first.
   async function searchNotes(query) {
-    if (!query || typeof query !== "string") return [];
-    const q = query.toLowerCase().trim();
-    if (!q) return [];
+    const terms = searchTerms(query);
+    if (terms.length === 0) return [];
 
-    const results = [];
-    const seen = new Set();
+    const byTicket = new Map();
+    function add(safeId, kind, preview, updatedAt, filename) {
+      const ms = Date.parse(updatedAt) || 0;
+      const cur = byTicket.get(safeId);
+      if (!cur) {
+        byTicket.set(safeId, { ticketId: safeId, kind, filename: filename || null, preview, updatedAt: updatedAt || null, matches: 1, ms });
+        return;
+      }
+      cur.matches++;
+      if (ms > cur.ms) Object.assign(cur, { kind, filename: filename || null, preview, updatedAt: updatedAt || null, ms });
+    }
 
     // 1. Drafts. Wait for any in-flight write to settle before reading.
     await autosaveQueue.catch(() => {});
     for (const [ticketId, info] of Object.entries(await readAutosave())) {
       const safeId = sanitizeTicketId(ticketId);
-      if (seen.has(safeId)) continue;
-      const text = stripHtml(info.content);
-      const preview = safeId.toLowerCase().includes(q) ? shortPreview(text) : contentPreview(text, q);
-      if (preview !== null) {
-        results.push({ ticketId: safeId, preview, updatedAt: info.updatedAt });
-        seen.add(safeId);
-      }
+      const preview = termPreview(stripHtml(info.content), terms, safeId.toLowerCase());
+      if (preview !== null) add(safeId, "draft", preview, info.updatedAt);
     }
 
-    // 2. Snapshot files, newest first.
+    // 2. Every snapshot file.
     try {
       const dirs = (await fsp.readdir(dir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
       for (const name of dirs) {
         const safeId = sanitizeTicketId(name);
-        if (seen.has(safeId)) continue;
         const ticketDir = path.join(dir, name);
-        const idMatches = safeId.toLowerCase().includes(q);
-        let matchPreview = null;
-        let matchTime = null;
-
         try {
-          const files = (await fsp.readdir(ticketDir)).filter(isSnapshotFile).sort().reverse();
+          const files = (await fsp.readdir(ticketDir)).filter(isSnapshotFile);
           for (const file of files) {
             try {
               const text = stripHtml(await fsp.readFile(path.join(ticketDir, file), "utf-8"));
+              const preview = termPreview(text, terms, safeId.toLowerCase());
+              if (preview === null) continue;
               const fileTime = new Date((await fsp.stat(path.join(ticketDir, file))).mtimeMs).toISOString();
-              if (idMatches && matchPreview === null) {
-                matchPreview = shortPreview(text);
-                matchTime = fileTime;
-              }
-              // A content match takes priority over an ID-only match.
-              const cp = contentPreview(text, q);
-              if (cp !== null) {
-                matchPreview = cp;
-                matchTime = fileTime;
-                break;
-              }
+              add(safeId, "snapshot", preview, fileTime, file);
             } catch { /* skip unreadable file */ }
           }
         } catch { /* folder unreadable */ }
-
-        if (matchPreview === null && idMatches) matchPreview = "";
-        if (matchPreview !== null) {
-          results.push({ ticketId: safeId, preview: matchPreview, updatedAt: matchTime });
-          seen.add(safeId);
-        }
       }
     } catch { /* folder missing */ }
 
-    return results;
+    return [...byTicket.values()]
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, MAX_SEARCH_RESULTS)
+      .map(({ ms, ...r }) => r);
   }
 
   // Total size of the folder and its ticket subfolders.

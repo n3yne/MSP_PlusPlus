@@ -208,6 +208,30 @@ describe("note-backup note store", () => {
     expect(results.map((r) => r.ticketId)).toContain("SR-9");
   });
 
+  test("search matches every word in any order, across all of a ticket's versions", async () => {
+    await store.saveNote({ ticketId: "10", noteContent: "<p>Reset the VPN token for Sam</p>", isManual: true });
+    await store.saveNote({ ticketId: "10", noteContent: "<p>Token reset &amp; VPN profile re-issued</p>", isManual: false });
+    await store.saveNote({ ticketId: "11", noteContent: "<p>VPN down at site</p>", isManual: true });
+    const results = await store.searchNotes("token  VPN");
+    expect(results.map((r) => r.ticketId)).toEqual(["10"]);
+    expect(results[0].matches).toBe(2);
+    expect(results[0].kind).toBe("draft");
+    expect((await store.searchNotes("vpn profile"))[0].preview).toContain("VPN profile");
+    expect(await store.searchNotes("token missingword")).toEqual([]);
+    expect(await store.searchNotes("   ")).toEqual([]);
+    expect((await store.searchNotes("re-issued &"))[0].ticketId).toBe("10");
+  });
+
+  test("search finds a snapshot that the draft no longer has", async () => {
+    await store.saveNote({ ticketId: "20", noteContent: "<p>old fix: clear the cache</p>", isManual: true });
+    await store.saveNote({ ticketId: "20", noteContent: "<p>something else</p>", isManual: false });
+    const [hit] = await store.searchNotes("cache");
+    expect(hit.ticketId).toBe("20");
+    expect(hit.kind).toBe("snapshot");
+    expect(hit.filename).toMatch(/\.(html|txt)$/);
+    expect(hit.updatedAt).toBeTruthy();
+  });
+
   test("sanitizes ticket IDs used as folder names", async () => {
     const res = await store.saveNote({ ticketId: "../evil", noteContent: "x", isManual: true });
     expect(res.ticketId).not.toContain("..");

@@ -13,10 +13,20 @@ A Notes tab for drafting ticket notes, so nothing is lost if the site logs you o
 - **Autosave** – About 1.5 seconds after you stop typing. Typing that hasn't been saved yet is saved when the window closes.
 - **Snapshots** – **💾 Save Snapshot** (`Ctrl+Shift+S`) saves a timestamped copy. One is also saved automatically on tab switch or sync pull when the note changed by more than the [snapshot threshold](#settings).
 - **History** – Browse every snapshot for the ticket and click one to restore it.
-- **Search** – Full-text search across all saved notes and drafts.
+- **Search** – The box above the editor searches every draft and snapshot of every ticket. See [Searching your notes](#searching-your-notes).
 - **Copy** – Copies the note to the clipboard.
 - **Templates and signature** – Insert a saved template from the toolbar, or your signature at the end of the note. Set them up in [Settings](#settings).
 - **📁 Open Folder** – Opens the backup folder.
+
+### Searching your notes
+
+*Note Backup 0.8.12.2.* Type in **Search all notes** to find a note you wrote earlier, such as "that VPN fix from last month". Everything is searched on this PC from the saved files, and nothing is sent anywhere.
+
+- **Every word has to be there**, in any order and any case: `vpn token` finds a note with both words, not just the exact phrase. A ticket ID counts too, so `4521 vpn` finds notes on ticket 4521 that mention VPN.
+- **One result per ticket**, newest first, showing the most recent note on that ticket that matches. It says whether it's the **Draft** or a **Snapshot**, its date, and how many saved versions of the ticket matched. The matching words are highlighted in a short excerpt.
+- **Click a result.** A draft opens in the editor. A snapshot opens in the same compare view as [History](#using-it), where you can restore it.
+- Up to 50 tickets are shown. Search more words to narrow it down.
+- Search only covers what is still saved, so snapshots removed by **Backup Retention** can't be found.
 
 ### Live sync
 

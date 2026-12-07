@@ -339,7 +339,7 @@
 
 .signature-editor {
   min-height: 70px;
-  max-height: 160px;
+  max-height: 240px;
   padding: 10px;
   background: var(--input-bg);
   border: 1px solid var(--input-border);
@@ -469,6 +469,19 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--primary);
+}
+
+.search-result-meta {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--text-muted);
+  margin-left: 6px;
+}
+
+.search-result-preview mark {
+  background: rgba(255, 200, 0, 0.35);
+  color: inherit;
+  border-radius: 2px;
 }
 
 .search-result-preview {

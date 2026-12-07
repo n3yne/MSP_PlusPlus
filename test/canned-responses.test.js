@@ -234,3 +234,146 @@ describe("freshservice reply insert", () => {
     expect(fsApi.ticketFields({})).toEqual({ subject: "", requester: "", requesterFirstName: "" });
   });
 });
+
+// ---- Text expander ----
+
+describe("canned-responses text expander", () => {
+  const { MIN_TRIGGER, MAX_TRIGGER, triggersConflict, validateSettings } = crMain;
+
+  test("triggers must be 2 to 30 characters without spaces", () => {
+    expect(validateSettings({ cannedResponses: [ok({ trigger: ";vpn" })] })).toBe(true);
+    expect(validateSettings({ cannedResponses: [ok({ trigger: "x".repeat(MIN_TRIGGER - 1) })] })).toBe(false);
+    expect(validateSettings({ cannedResponses: [ok({ trigger: "x".repeat(MAX_TRIGGER + 1) })] })).toBe(false);
+    expect(validateSettings({ cannedResponses: [ok({ trigger: ";a b" })] })).toBe(false);
+    expect(validateSettings({ cannedResponses: [ok({ trigger: 4 })] })).toBe(false);
+  });
+
+  test("rejects a trigger that is the same as, or the start of, another", () => {
+    expect(triggersConflict([ok({ trigger: ";vpn" }), ok({ id: "b", trigger: ";VPN" })])).toBe(true);
+    expect(triggersConflict([ok({ trigger: ";vpn" }), ok({ id: "b", trigger: ";vpn2" })])).toBe(true);
+    expect(triggersConflict([ok({ trigger: ";vpn" }), ok({ id: "b", trigger: ";pw" }), ok({ id: "c" })])).toBe(false);
+    expect(validateSettings({ cannedResponses: [ok({ trigger: ";vpn" }), ok({ id: "b", trigger: ";vpn2" })] })).toBe(false);
+  });
+
+  test("the on and off settings must be booleans and default sensibly", () => {
+    expect(crMain.defaultSettings.cannedResponsesExpander).toBe(true);
+    expect(crMain.defaultSettings.cannedResponsesExpandAnywhere).toBe(false);
+    expect(validateSettings({ cannedResponsesExpander: "yes" })).toBe(false);
+    expect(validateSettings({ cannedResponsesExpandAnywhere: 1 })).toBe(false);
+  });
+
+  test("buildTriggerMap lowercases, skips blanks and keeps the first of a repeat", () => {
+    expect(cr.buildTriggerMap([
+      ok({ id: "a", trigger: ";VPN" }), ok({ id: "b", trigger: ";vpn" }), ok({ id: "c", trigger: "" }), ok({ id: "d" }), ok({ id: "e", trigger: "x" }),
+    ])).toEqual({ ";vpn": "a" });
+  });
+
+  test("sanitize keeps the trigger and search finds it", () => {
+    const list = cr.sanitize([ok({ trigger: " ;vpn " })]);
+    expect(list[0].trigger).toBe(";vpn");
+    expect(cr.filterAndGroup(list, ";vpn")).toHaveLength(1);
+  });
+
+  test("page scripts parse, even with quotes in the data", () => {
+    for (const src of [
+      cr.buildWatcherScript({ ";a`b${c}": "id'1" }, "tok\"en"),
+      cr.buildRemoveTriggerScript(";a`b${c}\"'"),
+      cr.buildTypeTextScript("a `b` ${c} 'd' \"e\"\nline"),
+    ]) expect(() => new vm.Script(src)).not.toThrow();
+  });
+
+  test("parseExpandMessage only accepts this session's token", () => {
+    const msg = cr.EXPAND_PREFIX + "tok:" + JSON.stringify({ trigger: ";VPN" });
+    expect(cr.parseExpandMessage(msg, "tok")).toBe(";vpn");
+    expect(cr.parseExpandMessage(msg, "other")).toBeNull();
+    expect(cr.parseExpandMessage("hello", "tok")).toBeNull();
+    expect(cr.parseExpandMessage(cr.EXPAND_PREFIX + "tok:{nope", "tok")).toBeNull();
+    expect(cr.parseExpandMessage(cr.EXPAND_PREFIX + "tok:" + JSON.stringify({ trigger: 5 }), "tok")).toBeNull();
+  });
+
+  // A page with one focused textarea, enough for the scripts' field path.
+  function fieldPage(value, caret) {
+    const listeners = [];
+    const logs = [];
+    const el = {
+      nodeType: 1, tagName: "TEXTAREA", type: "textarea", value, selectionStart: caret, selectionEnd: caret,
+      isContentEditable: false,
+      setRangeText(text, s, e) {
+        this.value = this.value.slice(0, s) + text + this.value.slice(e);
+        this.selectionStart = this.selectionEnd = s + text.length;
+      },
+      dispatchEvent() {},
+    };
+    const document = { activeElement: el, addEventListener: (type, fn) => listeners.push({ type, fn }) };
+    const g = {
+      document, window: { getSelection: () => null }, Event: class { constructor(t) { this.type = t; } },
+      console: { debug: (m) => logs.push(m) },
+    };
+    return { el, listeners, logs, g };
+  }
+
+  function typeInto(page, ch, over) {
+    const { el } = page;
+    el.value = el.value.slice(0, el.selectionStart) + ch + el.value.slice(el.selectionEnd);
+    el.selectionStart = el.selectionEnd = el.selectionStart + ch.length;
+    page.listeners.forEach((l) => l.fn(Object.assign({ isTrusted: true, inputType: "insertText", target: el }, over)));
+  }
+
+  test("watcher reports a trigger typed after a space or at the start, and nothing else", () => {
+    const page = fieldPage("Hi ;vp", 6);
+    vm.runInNewContext(cr.buildWatcherScript({ ";vpn": "a" }, "tok"), page.g);
+    typeInto(page, "n");
+    expect(page.logs).toHaveLength(1);
+    expect(cr.parseExpandMessage(page.logs[0], "tok")).toBe(";vpn");
+
+    const glued = fieldPage("abc;vp", 6);
+    vm.runInNewContext(cr.buildWatcherScript({ ";vpn": "a" }, "tok"), glued.g);
+    typeInto(glued, "n");
+    expect(glued.logs).toHaveLength(0);
+
+    const bare = fieldPage(";vp", 3);
+    vm.runInNewContext(cr.buildWatcherScript({ ";vpn": "a" }, "tok"), bare.g);
+    typeInto(bare, "N");
+    expect(cr.parseExpandMessage(bare.logs[0], "tok")).toBe(";vpn");
+  });
+
+  test("watcher ignores pasted, scripted, deleted and password input", () => {
+    const page = fieldPage(";vp", 3);
+    vm.runInNewContext(cr.buildWatcherScript({ ";vpn": "a" }, "tok"), page.g);
+    typeInto(page, "n", { inputType: "insertFromPaste" });
+    page.el.value = ";vp"; page.el.selectionStart = page.el.selectionEnd = 3;
+    typeInto(page, "n", { isTrusted: false });
+    page.el.value = ";vp"; page.el.selectionStart = page.el.selectionEnd = 3;
+    page.el.tagName = "INPUT"; page.el.type = "password";
+    typeInto(page, "n");
+    expect(page.logs).toHaveLength(0);
+  });
+
+  test("a second injection swaps the trigger map without a second listener", () => {
+    const page = fieldPage("x ;pw", 5);
+    vm.runInNewContext(cr.buildWatcherScript({ ";vpn": "a" }, "t1"), page.g);
+    vm.runInNewContext(cr.buildWatcherScript({ ";pw": "b" }, "t2"), page.g);
+    expect(page.g.window.__mspCannedExpander).toMatchObject({ token: "t2", map: { ";pw": "b" } });
+    expect(page.listeners).toHaveLength(1);
+    typeInto(page, "x");
+    expect(page.logs).toHaveLength(0);
+  });
+
+  test("remove then type replaces the trigger and keeps the text around it", () => {
+    const page = fieldPage("Hi ;vpn", 7);
+    page.el.value = "Hi ;vpn there";
+    expect(vm.runInNewContext(cr.buildRemoveTriggerScript(";vpn"), page.g)).toEqual({ kind: "field" });
+    expect(page.el.value).toBe("Hi  there");
+    expect(vm.runInNewContext(cr.buildTypeTextScript("Restart it."), page.g)).toBe(true);
+    expect(page.el.value).toBe("Hi Restart it. there");
+  });
+
+  test("remove does nothing if the trigger is no longer before the caret", () => {
+    const page = fieldPage("Hi ;vpnx", 8);
+    expect(vm.runInNewContext(cr.buildRemoveTriggerScript(";vpn"), page.g)).toBeNull();
+    expect(page.el.value).toBe("Hi ;vpnx");
+    const none = fieldPage("", 0);
+    none.g.document.activeElement = null;
+    expect(vm.runInNewContext(cr.buildTypeTextScript("x"), none.g)).toBe(false);
+  });
+});

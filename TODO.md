@@ -65,7 +65,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [x] **separate sign-in profiles per tab** (core). Done in app 0.8.13: named, coloured profiles in Settings → General → Sign-In Profiles plus a built-in Temporary profile (`Ctrl+Shift+N`), picked per tab from the **▾** beside **+** or a tab's **Reopen in Profile…**; links, popups and pop-outs stay in their tab's profile, and device sign-on can be turned off per profile ([Sign-in profiles](docs/browser.md#sign-in-profiles)).
 - [ ] **Ticket Watchlist plugin.** Pin any ticket (not just ones assigned to you) and get alerted when it changes; useful for escalations, tickets you've handed over, and ones a customer is chasing.
 - [ ] **Customer Context plugin.** A side panel tab showing the requester's company, other open tickets from the same company, and their assets, so the history is in view without searching.
-- [ ] **Canned Responses text expander.** Type a short trigger like `;vpn` in any text box to insert a reply, instead of only inserting into an open reply box.
+- [x] **Canned Responses text expander.** Done in Canned Responses 0.8.12.0: give a reply a trigger such as `;vpn` and typing it in a text box on a ticket site (or any page, if turned on) swaps it for the reply, placeholders filled ([Text expander](docs/plugins/canned-responses.md#text-expander)). Untested live yet.
 - [ ] **Screenshot to note.** Capture the page or a region and paste it into the ticket note in one step, for evidence and handover notes.
 - [ ] **search across saved notes.** Note Backup keeps every ticket's notes, but there's no way to find "that fix I wrote last month".
 - [x] **timesheet export from Time Tracker.** A CSV of the daily or weekly summary for timesheets and billing checks.

@@ -10,6 +10,8 @@
   const MAX_BODY = 10000;
   const MAX_CATEGORY = 50;
   const MAX_NAME = 100;
+  const MIN_TRIGGER = 2;
+  const MAX_TRIGGER = 30;
 
   const PLACEHOLDER_HELP = [
     ["{{requester}}", "requester's name"],
@@ -30,6 +32,7 @@
     }).map(function (r) {
       const out = { id: r.id, title: r.title, body: r.body };
       if (typeof r.category === "string" && r.category.trim()) out.category = r.category.trim();
+      if (typeof r.trigger === "string" && r.trigger.trim()) out.trigger = r.trigger.trim();
       return out;
     });
   }
@@ -49,13 +52,26 @@
       '  <p class="settings-description">' +
       "    Replies you send often. Open the <strong>💬 Replies</strong> tab in the side panel and click one to insert it at the cursor " +
       "    in the ticket's reply box (Freshservice reply or note editor, ConnectWise Manage notes editor). Type in the search box and " +
-      "    press <strong>Enter</strong> to insert the top match. <strong>Copy</strong> puts it on the clipboard for anywhere else." +
+      "    press <strong>Enter</strong> to insert the top match. <strong>Copy</strong> puts it on the clipboard for anywhere else. " +
+      "    Give a reply a <strong>trigger</strong> such as <code>;vpn</code> and typing it in a text box expands it in place." +
       "  </p>" +
       '  <div class="settings-field">' +
       '    <label class="settings-field-label" for="plugin-cr-agent">Your name</label>' +
       '    <input type="text" id="plugin-cr-agent" class="settings-text-input" maxlength="' + MAX_NAME + '" placeholder="e.g. Sam Taylor" autocomplete="off" />' +
       "  </div>" +
       '  <p class="settings-description settings-description-field">Used for <code>{{agent}}</code> and <code>{{agent_first}}</code>.</p>' +
+      '  <label class="settings-toggle settings-toggle-spaced">' +
+      '    <input type="checkbox" id="plugin-cr-expander" />' +
+      '    <span class="settings-toggle-slider"></span>' +
+      '    <span class="settings-toggle-label">Expand triggers as I type</span>' +
+      "  </label>" +
+      '  <label class="settings-toggle settings-toggle-spaced">' +
+      '    <input type="checkbox" id="plugin-cr-anywhere" />' +
+      '    <span class="settings-toggle-slider"></span>' +
+      '    <span class="settings-toggle-label">Expand in any web page, not just ticket sites</span>' +
+      "  </label>" +
+      '  <p class="settings-description settings-description-field">Typing a trigger at the end of a word swaps it for the reply. ' +
+      "    It only watches the tab for triggers and never keeps what you type. Off-site expansion is off by default.</p>" +
       "</div>" +
       '<div class="settings-section">' +
       '  <h3 class="settings-section-title">Placeholders</h3>' +
@@ -74,6 +90,7 @@
       '    <input type="text" id="plugin-cr-title" class="settings-text-input" placeholder="Name, e.g. Password reset done" maxlength="' + MAX_TITLE + '" autocomplete="off" />' +
       '    <input type="text" id="plugin-cr-category" class="settings-text-input" placeholder="Category (optional), e.g. Accounts" maxlength="' + MAX_CATEGORY + '" list="plugin-cr-categories" autocomplete="off" />' +
       '    <datalist id="plugin-cr-categories"></datalist>' +
+      '    <input type="text" id="plugin-cr-trigger" class="settings-text-input" placeholder="Trigger (optional), e.g. ;vpn" maxlength="' + MAX_TRIGGER + '" autocomplete="off" spellcheck="false" />' +
       '    <textarea id="plugin-cr-body" class="cr-settings-body" rows="8" maxlength="' + MAX_BODY + '" ' +
       '      placeholder="Hi {{requester_first}},&#10;&#10;I\'ve reset your password…&#10;&#10;Thanks,&#10;{{agent_first}}"></textarea>' +
       '    <div class="cr-settings-form-buttons">' +
@@ -92,6 +109,9 @@
     const titleInput = panel.querySelector("#plugin-cr-title");
     const categoryInput = panel.querySelector("#plugin-cr-category");
     const categoryList = panel.querySelector("#plugin-cr-categories");
+    const triggerInput = panel.querySelector("#plugin-cr-trigger");
+    const expanderBox = panel.querySelector("#plugin-cr-expander");
+    const anywhereBox = panel.querySelector("#plugin-cr-anywhere");
     const bodyInput = panel.querySelector("#plugin-cr-body");
     const saveBtn = panel.querySelector("#plugin-cr-save");
     const cancelBtn = panel.querySelector("#plugin-cr-cancel");
@@ -146,6 +166,7 @@
       confirmingId = null;
       titleInput.value = r ? r.title : "";
       categoryInput.value = r && r.category ? r.category : "";
+      triggerInput.value = r && r.trigger ? r.trigger : "";
       bodyInput.value = r ? r.body : "";
       titleInput.classList.remove("invalid");
       form.hidden = false;
@@ -180,6 +201,12 @@
         t.className = "cr-settings-title";
         t.textContent = r.title;
         text.appendChild(t);
+        if (r.trigger) {
+          const g = document.createElement("code");
+          g.className = "cr-settings-trigger";
+          g.textContent = r.trigger;
+          text.appendChild(g);
+        }
         if (r.category) {
           const c = document.createElement("span");
           c.className = "cr-settings-category";
@@ -231,6 +258,28 @@
       const entry = { id: editingId || newId(), title: title, body: bodyInput.value.slice(0, MAX_BODY) };
       const category = categoryInput.value.trim().slice(0, MAX_CATEGORY);
       if (category) entry.category = category;
+      const trigger = triggerInput.value.trim();
+      if (trigger) {
+        const lower = trigger.toLowerCase();
+        let problem = "";
+        if (trigger.length < MIN_TRIGGER) problem = "A trigger needs at least " + MIN_TRIGGER + " characters.";
+        else if (/\s/.test(trigger)) problem = "A trigger can't contain spaces.";
+        else {
+          const clash = items.find(function (x) {
+            if (x.id === entry.id || !x.trigger) return false;
+            const o = x.trigger.toLowerCase();
+            return o.startsWith(lower) || lower.startsWith(o);
+          });
+          if (clash) problem = "“" + clash.trigger + "” (" + clash.title + ") already starts the same way. A trigger can't be the start of another.";
+        }
+        if (problem) {
+          triggerInput.classList.add("invalid");
+          setStatus(problem, true);
+          triggerInput.focus();
+          return;
+        }
+        entry.trigger = trigger;
+      }
       let next;
       if (editingId && items.some(function (x) { return x.id === editingId; })) {
         next = items.map(function (x) { return x.id === editingId ? entry : x; });
@@ -245,6 +294,13 @@
     });
 
     titleInput.addEventListener("input", function () { titleInput.classList.remove("invalid"); });
+    triggerInput.addEventListener("input", function () { triggerInput.classList.remove("invalid"); });
+    expanderBox.addEventListener("change", function () {
+      settingsAPI.saveSettings({ cannedResponsesExpander: expanderBox.checked });
+    });
+    anywhereBox.addEventListener("change", function () {
+      settingsAPI.saveSettings({ cannedResponsesExpandAnywhere: anywhereBox.checked });
+    });
 
     let agentTimer = null;
     agentInput.addEventListener("input", function () {
@@ -257,6 +313,9 @@
     function populate(s) {
       items = sanitize(s.cannedResponses);
       if (document.activeElement !== agentInput) agentInput.value = s.cannedResponsesAgentName || "";
+      expanderBox.checked = s.cannedResponsesExpander !== false;
+      anywhereBox.checked = s.cannedResponsesExpandAnywhere === true;
+      anywhereBox.disabled = !expanderBox.checked;
       if (editingId && !items.some(function (x) { return x.id === editingId; })) closeForm();
       else render();
     }

@@ -127,7 +127,9 @@
       "name": "Canned Responses",
       "settings": {
         "cannedResponses": [],
-        "cannedResponsesAgentName": ""
+        "cannedResponsesAgentName": "",
+        "cannedResponsesExpander": true,
+        "cannedResponsesExpandAnywhere": false
       }
     },
     {

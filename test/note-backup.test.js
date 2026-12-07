@@ -212,6 +212,13 @@ describe("note-backup note store", () => {
     await store.saveNote({ ticketId: "10", noteContent: "<p>Reset the VPN token for Sam</p>", isManual: true });
     await store.saveNote({ ticketId: "10", noteContent: "<p>Token reset &amp; VPN profile re-issued</p>", isManual: false });
     await store.saveNote({ ticketId: "11", noteContent: "<p>VPN down at site</p>", isManual: true });
+    // Search ranks a ticket's hits by time, and the draft's time is a Date.now()
+    // stamp while a snapshot's is its file mtime. The two clocks can disagree by
+    // a few ms (coarse on Windows), so pin the snapshots clearly in the past.
+    const past = new Date(Date.now() - 60 * 60 * 1000);
+    for (const id of ["10", "11"]) {
+      for (const f of fs.readdirSync(path.join(dir, id))) fs.utimesSync(path.join(dir, id, f), past, past);
+    }
     const results = await store.searchNotes("token  VPN");
     expect(results.map((r) => r.ticketId)).toEqual(["10"]);
     expect(results[0].matches).toBe(2);

@@ -24,6 +24,8 @@ document.addEventListener("DOMContentLoaded", function () {
   const notificationsPanel = document.getElementById("notifications-panel");
   const notificationsList = document.getElementById("notifications-list");
   const btnCloseNotifications = document.getElementById("btn-close-notifications");
+  const notificationsFooter = document.getElementById("notifications-footer");
+  const btnDismissAllNotifications = document.getElementById("btn-dismiss-all-notifications");
 
   // --- Tab Management Elements ---
   const tabList = document.getElementById("tab-list");
@@ -432,6 +434,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function renderNotifications() {
+    notificationsFooter.hidden = pendingNotifications.length === 0;
     if (pendingNotifications.length === 0) {
       notificationsList.innerHTML = '<div class="downloads-empty">No notifications</div>';
       return;
@@ -515,17 +518,29 @@ document.addEventListener("DOMContentLoaded", function () {
 
     if (dismissBtn) {
       const id = parseInt(dismissBtn.dataset.notifId, 10);
-      const notif = pendingNotifications.find((n) => n.id === id);
-      if (notif?.type === "plugin-updates") dismissedPluginUpdates = notif.key;
-      if (notif?.type === "update" && !notif.ready) {
-        appSettings.dismissedReleaseVersion = notif.version;
-        window.backupAPI.saveSettings({ dismissedReleaseVersion: notif.version });
-      }
-      const idx = pendingNotifications.findIndex((n) => n.id === id);
-      if (idx !== -1) pendingNotifications.splice(idx, 1);
+      dismissNotification(pendingNotifications.find((n) => n.id === id));
       renderNotifications();
       updateNotificationsBadge();
     }
+  });
+
+  // Remembers what the notification needs remembered, then removes it. The
+  // caller re-renders.
+  function dismissNotification(notif) {
+    if (!notif) return;
+    if (notif.type === "plugin-updates") dismissedPluginUpdates = notif.key;
+    if (notif.type === "update" && !notif.ready) {
+      appSettings.dismissedReleaseVersion = notif.version;
+      window.backupAPI.saveSettings({ dismissedReleaseVersion: notif.version });
+    }
+    const idx = pendingNotifications.indexOf(notif);
+    if (idx !== -1) pendingNotifications.splice(idx, 1);
+  }
+
+  btnDismissAllNotifications.addEventListener("click", function () {
+    pendingNotifications.slice().forEach(dismissNotification);
+    renderNotifications();
+    updateNotificationsBadge();
   });
 
   // ==================== App Updates ====================
@@ -2499,7 +2514,9 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!e.target.closest("#downloads-panel") && !e.target.closest("#btn-downloads")) {
       closeDownloadsPanel();
     }
-    if (!e.target.closest("#notifications-panel") && !e.target.closest("#btn-notifications")) {
+    // A click on a Dismiss button re-renders the list, so its target is already
+    // detached by now and closest() can't find the panel. Ignore those.
+    if (e.target.isConnected !== false && !e.target.closest("#notifications-panel") && !e.target.closest("#btn-notifications")) {
       closeNotificationsPanel();
     }
   });

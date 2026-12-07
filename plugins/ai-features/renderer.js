@@ -2,6 +2,18 @@
   const api = window.pluginAPI;
   if (!api) return;
 
+  // markdown.js (next to this file) turns the model's Markdown into HTML.
+  let mdLib = window.AiMarkdown || null;
+  try {
+    if (!mdLib) {
+      const el = document.createElement("script");
+      el.src = new URL("markdown.js", document.currentScript.src).href;
+      el.onload = function () { mdLib = window.AiMarkdown || null; };
+      el.onerror = function () { console.error("[AI] markdown.js could not be loaded; AI text shows as plain text"); };
+      document.head.appendChild(el);
+    }
+  } catch { /* falls back to plain text */ }
+
   // Plain page text, for tabs that no site plugin claims.
   const GENERIC_SCRAPE_SCRIPT = "(function() {" +
     "var main = document.querySelector('main, [role=main], #main-content, .page-content') || document.body;" +
@@ -45,24 +57,8 @@
   }
 
   function markdownToHtml(text) {
-    function inlineMarkdown(str) {
-      return str
-        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-        .replace(/\*(.+?)\*/g, "<em>$1</em>");
-    }
-    const lines = text.split("\n");
-    const parts = [];
-    for (let i = 0; i < lines.length; i++) {
-      const trimmed = lines[i].trim();
-      if (!trimmed) { parts.push("<br>"); continue; }
-      const header = trimmed.match(/^#{1,3}\s+(.+)/);
-      if (header) { parts.push("<strong>" + inlineMarkdown(header[1]) + "</strong><br>"); continue; }
-      const bullet = trimmed.match(/^[-*•]\s+(.*)/);
-      if (bullet) { parts.push("&nbsp;&nbsp;• " + inlineMarkdown(bullet[1]) + "<br>"); continue; }
-      parts.push(inlineMarkdown(trimmed) + "<br>");
-    }
-    return parts.join("").replace(/(<br>)+$/, "");
+    if (mdLib) return mdLib.toHtml(text);
+    return escapeText(text).replace(/\n/g, "<br>");
   }
 
   // --- Build #ai-buttons div ---
@@ -213,9 +209,7 @@
       const trimmed = resultText.trimEnd();
       if (trimmed.endsWith(sigPlain)) resultText = trimmed.slice(0, -sigPlain.length).trimEnd();
     }
-    const escaped = resultText
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-      .replace(/\n/g, "<br>");
+    const escaped = markdownToHtml(resultText);
     aiDialogBody.innerHTML = '<div class="ai-result">' + escaped + "</div>";
     aiApplyCallback = (function (text, esc, sig) {
       return async function () {

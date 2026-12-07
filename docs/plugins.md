@@ -261,6 +261,18 @@ Encrypts a secret with the operating system's credential storage (Electron `safe
 
 `sign()` rejects with an error whose `code` is `hello-unavailable`, `hello-cancelled`, `hello-not-set-up` (your key is gone), `hello-locked-out`, `hello-busy` (a prompt is already open) or `hello-failed`. See `plugins/password-vault/` for a full example.
 
+#### `api.windowsPasskey`
+
+*The first release after 0.8.13 beta 1 (0.8.13 itself, unless it was cut before this landed), Windows 11 22H2 or later.* A secret from a FIDO2 security key such as a YubiKey, after its PIN, using the key's `hmac-secret` feature through Windows' own passkey API. The same key gives the same 32 bytes for the same salt every time, so you can derive an encryption key only that key can recreate. Your plugin gets its own relying party (`<plugin id>.msp-plusplus.local`), so it can only use credentials it registered itself; credentials are not discoverable, so they use none of the key's limited passkey slots. The PIN is always required, and only security keys are used (not Windows Hello's own passkeys). Check that `api.windowsPasskey` exists, and `await api.windowsPasskey.isSupported()`, before using it.
+
+| Method | What it does |
+|---|---|
+| `isSupported()` | Resolves `true` when the app's Windows module loaded and this Windows can ask a key for a secret. |
+| `create({ name, exclude })` | Registers a key: Windows asks for a touch and the PIN. `name` labels the credential (shown by Windows); `exclude` is an array of credential id Buffers this plugin already has, so one key isn't registered twice. Resolves to `{ credentialId: Buffer, hmacSecret: boolean }`. It returns no secret: call `getSecret()` right after to set up. |
+| `getSecret(credentials)` | `credentials` is an array of 1-32 `{ id: Buffer, salt: Buffer }` (a salt of 16-64 bytes that you keep). Any one of the plugged-in keys may answer, after a touch and the PIN. Resolves to `{ credentialId: Buffer, secret: Buffer }` (32 bytes; wipe it when done). |
+
+Both reject with an error whose `code` is `passkey-unavailable`, `passkey-cancelled`, `passkey-not-found` (no matching key plugged in), `passkey-not-supported` (Windows or the key can't do `hmac-secret`), `passkey-already-registered`, `passkey-busy` (a prompt is already open) or `passkey-failed`. See `plugins/password-vault/` for a full example.
+
 #### `api.windowsSso`
 
 *App 0.8.6 and later, Windows only.* Windows device sign-on for Microsoft sign-in pages in one of your plugin's own `persist:` sessions, the way Edge does it. On a PC registered with Microsoft Entra ID, MSP++ asks Windows for short-lived signed proofs (`x-ms-RefreshTokenCredential`, `x-ms-DeviceCredential`) and adds them to page loads on `https://login.microsoftonline.com` and `https://login.microsoft.com` only, so Conditional Access sees a known, compliant device. Your plugin never sees the proofs. Check that `api.windowsSso` exists before using it, for older apps. From app 0.8.9 the app's own tabs and pop-outs get the proofs too, and the user's **Use Windows Device Sign-On** switch is in General settings (`windowsDeviceSignOn` in `getSettings()`, a boolean; `undefined` on older apps): respect it when you turn this on.
@@ -771,6 +783,7 @@ api.setSiteHosts(list: string[]): void   // app 0.8.3+
 api.encryptCredential(plaintext: string): string | null
 api.decryptCredential(encrypted: string): string | null
 api.windowsHello?: { isSupported(): Promise<boolean>, sign(challenge: Buffer, opts?: { create?: boolean }): Promise<Buffer>, remove(): Promise<void> }   // app 0.8.5+, Windows
+api.windowsPasskey?: { isSupported(): Promise<boolean>, create(opts?: { name?: string, exclude?: Buffer[] }): Promise<{ credentialId: Buffer, hmacSecret: boolean }>, getSecret(credentials: Array<{ id: Buffer, salt: Buffer }>): Promise<{ credentialId: Buffer, secret: Buffer }> }   // the release after 0.8.13 beta 1, Windows 11 22H2+
 api.windowsSso?: { isAvailable(): Promise<boolean>, setForPartition(partition: string, on: boolean): boolean }   // app 0.8.6+, Windows
 api.clipboard?: { writePrivate(text: string): boolean, isSupported(): boolean }   // app 0.8.9+
 api.registerTransferData(opts: { label: string, exportData: () => any, importData: (data: any) => string | Promise<string> }): void   // app 0.8.13+

@@ -13,6 +13,7 @@ const PluginCategories = require("../shared/plugin-categories");
 const PluginStages = require("../shared/plugin-stages");
 const safeFile = require("../main/safe-file");
 const WindowsHello = require("../main/windows-hello");
+const WindowsPasskey = require("../main/windows-passkey");
 const WindowsSso = require("../main/windows-sso");
 const PrivateClipboard = require("../main/private-clipboard");
 const Logger = require("../main/logger");
@@ -391,6 +392,10 @@ function buildPluginApi(pluginId, ipcMain) {
     // Windows Hello (app 0.8.5+): sign a challenge with this plugin's own
     // Windows Hello key after face, fingerprint or PIN. See windows-hello.js.
     windowsHello: WindowsHello.getShared().forPlugin(pluginId),
+
+    // Security-key passkeys (next app release after 0.8.13): a secret from a
+    // FIDO2 key such as a YubiKey, after its PIN. See windows-passkey.js.
+    windowsPasskey: WindowsPasskey.getShared().forPlugin(pluginId),
 
     // Windows device sign-on (app 0.8.6+): sends Windows' proof that this PC is
     // registered with Entra ID to Microsoft sign-in pages in one of the plugin's

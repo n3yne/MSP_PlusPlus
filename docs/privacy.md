@@ -17,7 +17,7 @@ MSP++ keeps its data in your user profile on your PC (see [Files and folders](da
 - **Plugin data** that you create, such as note backups, time entries, reminders and recent tickets. These can contain ticket details from your ticketing system.
 - **API keys and sign-ins** that you enter for Freshservice or AI services. These are encrypted with Windows' own protection (DPAPI) or the macOS keychain.
 - **A log file** of warnings and errors from MSP++, its plugins and the sites you open (0.8.13 and later), kept to about 4 MB. API keys, passwords and tokens are removed before it's written. It never leaves your PC unless you copy it yourself with **Copy Diagnostics**, which only puts it on your clipboard.
-- **Password Vault** entries, if you use that plugin. The vault is encrypted with your master password and, on Windows, can be unlocked with Windows Hello. Your Windows Hello biometrics never reach MSP++.
+- **Password Vault** entries, if you use that plugin. The vault is encrypted with your master password and, on Windows, can be unlocked with Windows Hello or a FIDO2 security key such as a YubiKey. Your Windows Hello biometrics and your security key's PIN never reach MSP++.
 
 You can delete this data at any time by deleting the data folder or uninstalling MSP++. Uninstalling the Microsoft Store version also deletes the files it created.
 

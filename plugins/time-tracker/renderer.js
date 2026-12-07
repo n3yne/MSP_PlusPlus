@@ -193,6 +193,17 @@
       .concat(list.filter(function (t) { return !t.runningSince; }));
   }
 
+  // The list filters: runningOnly hides timers that aren't running, currentOnly hides
+  // timers for any record other than rec (the open ticket; none open shows none).
+  function filterTimers(list, opts, rec) {
+    const o = opts || {};
+    return list.filter(function (t) {
+      if (o.runningOnly && !t.runningSince) return false;
+      if (o.currentOnly && !sameRecord(t, rec)) return false;
+      return true;
+    });
+  }
+
   // The timers that were running before and aren't now (one at a time paused
   // them), so their site timers can be stopped too.
   function newlyPaused(before, timers) {
@@ -319,7 +330,7 @@
       weekStart, csvCell, buildCsv,
       elapsedMs, roundMinutes, formatClock, formatHM, decimalHours, parseDuration,
       buildCopyText, timerName, sameRecord, pauseTimer, startTimer, adjustTimer, pruneTimers, resumeAfterCrash,
-      hostOf, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused, runningFirst,
+      hostOf, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused, runningFirst, filterTimers,
       dayKey, shiftDay, makeLogEntry, summarizeDay, buildSummaryText,
     };
     return;
@@ -1212,6 +1223,27 @@
     return box;
   }
 
+  const FILTER_KEY = "msp-time-tracker-list-filters";
+  const listFilters = { runningOnly: false, currentOnly: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(FILTER_KEY) || "{}");
+    listFilters.runningOnly = saved.runningOnly === true;
+    listFilters.currentOnly = saved.currentOnly === true;
+  } catch { /* nothing saved */ }
+
+  function setListFilter(key, on) {
+    listFilters[key] = !!on;
+    try { localStorage.setItem(FILTER_KEY, JSON.stringify(listFilters)); } catch { /* storage unavailable */ }
+    render();
+  }
+
+  function filterBox(key, text, title) {
+    return h("label", { className: "tmr-filter", title: title }, [
+      h("input", { type: "checkbox", className: "tmr-filter-" + key, checked: listFilters[key], onchange: function (e) { setListFilter(key, e.target.checked); } }),
+      " " + text,
+    ]);
+  }
+
   function renderRow(t) {
     const running = !!t.runningSince;
     const ms = elapsedMs(t, Date.now());
@@ -1269,8 +1301,16 @@
       h("span", null, ["Timers", runningCount ? h("span", { className: "tmr-running-count", title: "Timers running now" }, [" · " + runningCount + " running"]) : null]),
       hasLogged ? button("Clear logged", "btn-secondary", "Remove timers that are logged and have no new time", clearLogged) : null,
     ]));
+    if (timers.length) {
+      list.appendChild(h("div", { className: "tmr-filters" }, [
+        filterBox("runningOnly", "Running only", "Hide timers that aren't running"),
+        filterBox("currentOnly", "This ticket only", "Hide timers for any ticket other than the one that's open"),
+      ]));
+    }
+    const shown = filterTimers(timers, listFilters, current);
     if (!timers.length) list.appendChild(h("div", { className: "tmr-muted tmr-empty" }, ["No timers yet."]));
-    runningFirst(timers).forEach(function (t) { list.appendChild(renderRow(t)); });
+    else if (!shown.length) list.appendChild(h("div", { className: "tmr-muted tmr-empty" }, ["No timers match. Untick a box above to see the rest."]));
+    runningFirst(shown).forEach(function (t) { list.appendChild(renderRow(t)); });
     panel.appendChild(list);
 
     // Put the cursor back where it was if a re-render replaced the focused field.

@@ -21,13 +21,14 @@ A timer per ticket. When you're done, it logs the time as a time entry on the ti
 
 Turn on **Sync timers with Freshservice timers** to run the timer on the Freshservice ticket along with the one in MSP++. It needs [the Freshservice API](freshservice.md#the-freshservice-api), and the timer is the API key's agent's. Works on tickets, changes, problems and releases.
 
-- **Start, Pause, Resume** – Starting a timer starts your timer on the ticket in Freshservice (a time entry with its timer running). If you already have one running there, that one is used instead of adding another. Pausing stops it, and resuming starts the same entry again. With **Run one timer at a time**, starting a timer stops the Freshservice timer of the one it pauses. The ⏱ Time list shows **⟳ Freshservice timer running** on a timer whose Freshservice timer is running.
+- **Start, Pause, Resume** – Starting a timer starts your timer on the ticket in Freshservice (a time entry with its timer running). If you already have one running there, that one is used instead of adding another. Pausing stops it (if you started the Freshservice timer in the ticket after the MSP++ one and it hasn't been noticed yet, Pause looks for it and stops that one too), and resuming starts the same entry again. With **Run one timer at a time**, starting a timer stops the Freshservice timer of the one it pauses. The ⏱ Time list shows **⟳ Freshservice timer running** on a timer whose Freshservice timer is running.
 - **Log in Freshservice** – Finishes that time entry: stops its timer and sets the time to what you log (rounded, with any −5/+5), with your note and **Billable**. No second entry is added. If the entry was deleted in Freshservice, a new one is added. **Mark logged** stops the Freshservice timer and leaves the entry as it is.
 - **Opening a ticket** – With **Pick up a Freshservice timer when I open a ticket**, opening a ticket where your Freshservice timer is running starts the MSP++ timer for it, at the Freshservice time if that's more than the MSP++ timer has. If the MSP++ timer still thinks a Freshservice timer it started is running but Freshservice says it isn't, it forgets it. The panel also says when other agents have a timer running on the ticket; theirs are never touched.
+- **While a ticket is open** – With pick-up on, MSP++ looks again every 30 seconds while it is the focused window and a ticket is open, and when you switch back to it. A timer you start in the ticket's own timer starts the MSP++ timer within about 30 seconds, and one you stop there pauses it. You don't have to leave the tab.
 - **Closing MSP++** – Your Freshservice timers are stopped when MSP++ closes. If MSP++ quits before Freshservice answers, or crashes, they're stopped the next time it starts.
 - **If Freshservice says no** – The MSP++ timer keeps running, and the panel says the Freshservice timer didn't start (or may still be running) and why.
 
-Freshservice is only asked when you start, pause, log or delete a timer, or open a ticket, never on a schedule. Opening a ticket is one request, and the same ticket isn't asked about again for a minute (or at all while its timers are running in both places). The first start on a ticket is two requests: one to look for a running timer and one to add it.
+Freshservice is only asked when you start, pause, log or delete a timer, open a ticket, or (with pick-up on) once every 30 seconds for the ticket that's open while MSP++ is focused. Opening a ticket is one request, and the same ticket isn't asked about again for a minute (or at all while its timers are running in both places). The first start on a ticket is two requests: one to look for a running timer and one to add it.
 
 ## Settings
 
@@ -52,7 +53,7 @@ Freshservice is only asked when you start, pause, log or delete a timer, or open
 - On ConnectWise Manage without the API, the plugin fills in the hours but doesn't save the time entry.
 - Timers and the daily summary are on this PC only.
 - Timer sync hasn't been tried against a live Freshservice yet. It assumes Freshservice starts and stops a timer when a time entry's `timer_running` is changed, and adds the running time to the entry when it stops.
-- A Freshservice timer you start on another ticket, outside MSP++, is only noticed when you open that ticket. The MSP++ timer leaves out time the computer was asleep, but the Freshservice timer doesn't; logging sets the entry to the MSP++ time.
+- A Freshservice timer you start on another ticket, outside MSP++, is only noticed when you open that ticket (only the open ticket is watched). The MSP++ timer leaves out time the computer was asleep, but the Freshservice timer doesn't; logging sets the entry to the MSP++ time.
 - Picking up looks at the first 100 time entries on a ticket.
 
 ## See also

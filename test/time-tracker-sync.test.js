@@ -77,9 +77,12 @@ function load(opts) {
       confirm: async () => true,
     },
   };
+  let focused = !!o.focused;
+  page.document.hasFocus = () => focused;
   const window = { pluginAPI: api, addEventListener: (name, fn) => { windowListeners[name] = fn; } };
   new Function("window", "document", "navigator", "module", SOURCE)(window, page.document, { clipboard: { writeText: async () => {} } }, undefined);
   return {
+    setFocus: (v) => { focused = v; },
     api, page, panel: panelEl, timer, logFn, calls, saves, sent, listeners, windowListeners,
     activate: (i) => { active = tabs[i]; listeners["tab:activated"](); },
     lastSave: () => saves[saves.length - 1],
@@ -264,5 +267,55 @@ describe("time-tracker site timer sync", () => {
     expect(action).toBe("save-sync");
     // Kept, so the next start stops it if this request didn't get there.
     expect(data.timers[0]).toMatchObject({ runningSince: null, remoteRunning: true });
+  });
+
+  describe("watching the open ticket", () => {
+    test("picks up a site timer started in the ticket without leaving the tab", async () => {
+      let mine = null;
+      const t = load({ focused: true, timer: { get: async () => ({ ok: true, mine, others: 0 }) } });
+      await settle(1000);
+      t.activate(0);
+      await settle(6000);
+      expect(t.saves.length ? t.lastSave().timers.length : 0).toBe(0);
+      mine = { id: "777", elapsedMs: 120000 };
+      await settle(31000);
+      const saved = t.lastSave().timers[0];
+      expect(saved).toMatchObject({ key: "INC-42", remoteEntryId: "777", remoteRunning: true });
+      expect(saved.runningSince).toBeTruthy();
+    });
+
+    test("pauses when the site timer is stopped in the ticket", async () => {
+      let mine = { id: "777", elapsedMs: 0 };
+      const t = load({ focused: true, timer: { get: async () => ({ ok: true, mine, others: 0 }) } });
+      await settle(1000);
+      t.activate(0);
+      await settle(6000);
+      mine = null;
+      await settle(31000);
+      expect(t.lastSave().timers[0]).toMatchObject({ runningSince: null, remoteRunning: false });
+    });
+
+    test("does not look while MSP++ is not focused", async () => {
+      const t = load({ focused: false });
+      await settle(1000);
+      t.activate(0);
+      await settle(90000);
+      // Only the look when the ticket was opened.
+      expect(t.calls.filter((c) => c[0] === "get").length).toBe(1);
+    });
+  });
+
+  test("Pause stops a site timer that was started in the ticket after the MSP++ timer", async () => {
+    let mine = null;
+    const t = load({ timer: { get: async () => ({ ok: true, mine, others: 0 }), start: async () => ({ ok: false, error: "x" }) } });
+    await settle();
+    t.activate(0);
+    await settle();
+    t.button("Start").dispatchEvent(new Event("click"));
+    await settle();
+    mine = { id: "555", elapsedMs: 0 };
+    t.button("Pause").dispatchEvent(new Event("click"));
+    await settle();
+    expect(t.calls).toContainEqual(["stop", "42", "555"]);
   });
 });

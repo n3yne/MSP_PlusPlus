@@ -200,6 +200,22 @@ module.exports = {
       return { ok: true, count: store.timers.length };
     });
 
+    // Saves a CSV of logged time where the user picks (nothing is sent anywhere).
+    api.handle("save-csv", async function (data) {
+      const csv = data && typeof data.csv === "string" ? data.csv : "";
+      if (!csv || csv.length > 5000000) throw new Error("Nothing to save.");
+      const name = String((data && data.name) || "time.csv").replace(/[^\w.-]/g, "_").substring(0, 60);
+      const { app, dialog, BrowserWindow } = require("electron");
+      const res = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow(), {
+        title: "Save logged time as CSV",
+        defaultPath: path.join(app.getPath("documents"), name),
+        filters: [{ name: "CSV file", extensions: ["csv"] }],
+      });
+      if (res.canceled || !res.filePath) return { saved: false };
+      await fsp.writeFile(res.filePath, "\ufeff" + csv, "utf-8"); // BOM so Excel reads UTF-8
+      return { saved: true, path: res.filePath };
+    });
+
     // Sent while the window closes, when an awaited reply may never arrive.
     api.onMessage("save-sync", function (data) {
       saveGen++; // any save still in flight is older than this one

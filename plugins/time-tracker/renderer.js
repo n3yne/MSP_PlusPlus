@@ -269,8 +269,48 @@
     return lines.join("\n");
   }
 
+  // ---- CSV export (for timesheets and billing checks) ----
+
+  // The Monday of the week that holds the day.
+  function weekStart(key) {
+    const p = String(key).split("-").map(Number);
+    const dow = new Date(p[0], p[1] - 1, p[2]).getDay(); // 0 = Sunday
+    return shiftDay(key, -((dow + 6) % 7));
+  }
+
+  // One cell. Text starting with = + - @ (or a tab/CR) gets a ' in front so a
+  // spreadsheet doesn't run it as a formula.
+  function csvCell(v) {
+    let t = String(v == null ? "" : v);
+    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+    return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  }
+
+  // Every log entry from the day fromKey to the day toKey (both included), one
+  // row each, oldest first, with a header row. Lines end in CRLF.
+  function buildCsv(log, fromKey, toKey) {
+    const rows = [["Date", "Time", "Site", "Ticket", "Title", "Time (h:mm)", "Hours", "Logged", "Note", "Link"]];
+    (log || []).filter(function (e) {
+      if (!e) return false;
+      const k = dayKey(e.at);
+      return k >= fromKey && k <= toKey;
+    }).sort(function (a, b) { return Date.parse(a.at) - Date.parse(b.at); }).forEach(function (e) {
+      const d = new Date(e.at);
+      rows.push([
+        dayKey(d),
+        String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"),
+        e.siteName || "", e.label || e.key || "", e.title || "",
+        formatHM(e.minutes), decimalHours(e.minutes),
+        e.how === "site" ? "Sent to the site" : "Marked logged",
+        String(e.note || "").replace(/\s*\n\s*/g, " "), e.url || "",
+      ]);
+    });
+    return rows.map(function (r) { return r.map(csvCell).join(","); }).join("\r\n") + "\r\n";
+  }
+
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+      weekStart, csvCell, buildCsv,
       elapsedMs, roundMinutes, formatClock, formatHM, decimalHours, parseDuration,
       buildCopyText, timerName, sameRecord, pauseTimer, startTimer, adjustTimer, pruneTimers, resumeAfterCrash,
       hostOf, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused,
@@ -1068,6 +1108,21 @@
     render();
   }
 
+  // Saves the day's or the week's (Monday to Sunday) log entries as a CSV file.
+  async function exportCsv(key, week) {
+    const from = week ? weekStart(key) : key;
+    const to = week ? shiftDay(from, 6) : key;
+    const csv = buildCsv(log, from, to);
+    if (csv.split("\r\n").length <= 2) { flash("Nothing was logged " + (week ? "that week." : "that day."), "error"); render(); return; }
+    try {
+      const res = await api.invoke(PLUGIN_ID, "save-csv", { csv: csv, name: "time-" + (week ? "week-of-" + from : key) + ".csv" });
+      if (res && res.saved) flash("Saved " + res.path, "ok");
+    } catch (err) {
+      flash("Couldn't save the file: " + (err && err.message || err), "error");
+    }
+    render();
+  }
+
   async function removeLogEntry(e) {
     const ok = await api.ui.confirm("Take " + formatHM(e.minutes) + " on " + timerName(e) + " out of the summary? " +
       "This only changes MSP++'s summary, not the time entry on the site.");
@@ -1105,6 +1160,8 @@
       key !== today ? button("Today", "btn-secondary", "Back to today", function () { summaryDay = null; expandedTickets.clear(); render(); }) : null,
       h("span", { className: "tmr-spacer" }),
       button("📋 Copy", "btn-secondary", "Copy the summary: the time per ticket, with the notes", function () { copySummary(summary, label); }, !summary.tickets.length),
+      button("⬇ Day CSV", "btn-secondary", "Save this day's entries as a CSV file", function () { exportCsv(key, false); }, !summary.tickets.length),
+      button("⬇ Week CSV", "btn-secondary", "Save the entries of this day's week (Monday to Sunday) as a CSV file", function () { exportCsv(key, true); }),
     ]));
 
     if (!summary.tickets.length) {

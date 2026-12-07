@@ -335,3 +335,25 @@ describe("time-tracker site timer helpers", () => {
     expect(tt.newlyPaused(before, [a, b, c])).toEqual([a, b]);
   });
 });
+
+describe("CSV export", () => {
+  const e = (o) => Object.assign({ id: "l", at: new Date(2026, 10, 12, 9, 5).toISOString(), siteName: "Freshservice", key: "INC-1", label: "INC-1", title: "Printer, jammed", minutes: 45, how: "site", note: "say \"hi\"\nline2", url: "https://x/1" }, o);
+  test("weekStart gives the Monday", () => {
+    expect(tt.weekStart("2026-11-12")).toBe("2026-11-09");
+    expect(tt.weekStart("2026-11-15")).toBe("2026-11-09");
+    expect(tt.weekStart("2026-11-09")).toBe("2026-11-09");
+  });
+  test("csvCell quotes and defuses formulas", () => {
+    expect(tt.csvCell('a,b')).toBe('"a,b"');
+    expect(tt.csvCell("=1+1")).toBe("'=1+1");
+    expect(tt.csvCell(null)).toBe("");
+  });
+  test("buildCsv covers the range, oldest first", () => {
+    const log = [e({}), e({ at: new Date(2026, 10, 13, 8, 0).toISOString(), note: "" }), e({ at: new Date(2026, 10, 20, 8, 0).toISOString() })];
+    const lines = tt.buildCsv(log, "2026-11-09", "2026-11-15").split("\r\n");
+    expect(lines[0]).toBe("Date,Time,Site,Ticket,Title,Time (h:mm),Hours,Logged,Note,Link");
+    expect(lines[1]).toBe('2026-11-12,09:05,Freshservice,INC-1,"Printer, jammed",0:45,0.75,Sent to the site,"say ""hi"" line2",https://x/1');
+    expect(lines.length).toBe(4); // header, 2 rows, trailing empty
+    expect(tt.buildCsv(log, "2026-11-12", "2026-11-12").split("\r\n").length).toBe(3);
+  });
+});

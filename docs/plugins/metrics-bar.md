@@ -27,6 +27,7 @@ This page covers the basics. Two pages go deeper:
 - Each card shows a value with its label underneath. Hover for details, such as how far along you should be this week and whether the value came from the dashboard or the API.
 - **Click a card** to open its dashboard in a new tab.
 - The **refresh** button reads everything again now.
+- From MSP++ 0.8.14 the bar lives in the **bar strip**, the row above the tabs, and shares it with other plugins. With the [Time Tracker](time-tracker.md)'s **Show the running timer in the bar** on, the running timer shows on the right of the bar. **Drag the divider** between them to change the widths, or double-click it to reset them. On an older app the bar sits above the tabs on its own, as before.
 - If a refresh fails, the card keeps its last value with a `⚠`. Hover it to see when it was last updated.
 
 ## Settings

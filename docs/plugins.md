@@ -456,6 +456,30 @@ tab.element.innerHTML = '<div style="padding:12px">Hello from my plugin</div>';
 tab.onShow(function () { console.log("my tab is showing"); });
 ```
 
+#### `window.pluginAPI.ui.addStripSlot(opts)`
+
+*MSP++ 0.8.14 and later.* Adds a slot to the **bar strip**, the row above the tab bar. Plugins fill it side by side: the Metrics Bar takes the left, the Time Tracker's running timer the right. The strip is hidden until at least one slot is visible. Visible slots share the width in proportion to their weights, with a draggable divider between neighbours (double-click it to reset the two to their defaults, or focus it and press the left and right arrow keys). The user's widths are saved in the `barStripWeights` setting.
+
+| Option | Description |
+|---|---|
+| `id` | Required. Unique slot id, `/^[a-z0-9][a-z0-9_-]{0,62}$/`. Saved with the user's widths. |
+| `label` | Optional name for the slot. |
+| `order` | Optional number; lower comes first (left). The Metrics Bar uses `10`, the Time Tracker `20`, the default is `100`. Slots are sorted by `order`, then by the order they were added. |
+| `minWidth` | Optional pixels the divider can't squeeze the slot below. Default `120`. |
+| `defaultWeight` | Optional share of the row before the user drags anything, relative to the other slots. Default `1`. |
+
+The handle:
+
+| Member | Description |
+|---|---|
+| `element` | The slot's content `<div>`. Draw your UI in it, and keep it to one line if you can: the strip is a thin row. |
+| `setVisible(bool)` | Shows or hides the slot. A slot starts **hidden**, so call `setVisible(true)` once it has something to show, and hide it again when it doesn't. |
+| `isVisible()` | Whether the slot is showing. |
+| `onResize(fn)` | Called with the slot's width in pixels when it changes size. |
+| `remove()` | Takes the slot away. |
+
+Check `typeof pluginAPI.ui.addStripSlot === "function"` first and fall back to your old behaviour on an older app, and set `minAppVersion` to `0.8.14` if your plugin is only useful with it. Don't poll to keep a slot current: draw from data you already have, as the Time Tracker does (it works out the clock from the timer's start time once a second, only while the slot shows).
+
 #### `window.pluginAPI.ui.addTabMenuItem(opts)`
 
 Adds an item to the menu that opens when you right-click a tab. Plugin items appear after **Pin Tab**, below a separator. Returns `{ remove() }`.
@@ -791,6 +815,11 @@ pluginAPI.ui.addSidePanelTab(opts: {
   id: string, label: string, icon?: string, title?: string, order?: number,
 }): { id: string, element: HTMLElement, activate(): void, isActive(): boolean,
       onShow(fn: () => void): void, onHide(fn: () => void): void }
+
+pluginAPI.ui.addStripSlot(opts: {
+  id: string, label?: string, order?: number, minWidth?: number, defaultWeight?: number,
+}): { element: HTMLElement, setVisible(on: boolean): void, isVisible(): boolean,
+      onResize(fn: (widthPx: number) => void): void, remove(): void }
 
 pluginAPI.ui.addTabMenuItem(opts: {
   id: string, label: string, icon?: string, title?: string,

@@ -1,7 +1,7 @@
 {
   "id": "time-tracker",
   "name": "Time Tracker",
-  "version": "0.8.12.5",
+  "version": "0.8.12.6",
   "stage": "beta",
   "distribution": "directory",
   "description": "A Time tab in the side panel with a timer per ticket. When you're done, it logs the time as a time entry on the ticket (Freshservice, through its API) (ConnectWise Manage too, with API keys, or by filling in the open time entry), or copies it for anywhere else. Can also run your Freshservice timer on the ticket along with it.",
@@ -9,5 +9,5 @@
   "main": "main.js",
   "renderer": "renderer.js",
   "settings": "settings.js",
-  "minAppVersion": "0.8.7"
+  "minAppVersion": "0.8.14"
 }

@@ -92,6 +92,12 @@ document.addEventListener("DOMContentLoaded", function () {
     profiles: [],
   };
 
+  // The bar strip's slots (see "Bar Strip" below); declared here because
+  // applySettings can run before that section does.
+  const barStripEl = document.getElementById("bar-strip");
+  let barStripDragging = null;
+  const barSlots = []; // { id, label, order, minWidth, defaultWeight, el, visible, resizeListeners }
+
   function applySettings(settings) {
     const previous = appSettings;
     appSettings = settings;
@@ -102,6 +108,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!unreadBadgesEnabled()) tabs.forEach(function (t) { setTabUnread(t, false); });
     refreshTabSiteColors();
     applyProfileSettings(previous);
+    if (previous.barStripWeights !== settings.barStripWeights) layoutBarStrip();
   }
 
   // ==================== Sign-in Profiles ====================
@@ -1054,6 +1061,183 @@ document.addEventListener("DOMContentLoaded", function () {
     e.preventDefault();
   });
 
+  // ==================== Bar Strip ====================
+  //
+  // The row above the tab bar. Plugins ask for a slot with
+  // pluginAPI.ui.addStripSlot() and draw into its element (the Metrics Bar, the
+  // Time Tracker's running timer). Visible slots share the width by weight; a
+  // draggable divider sits between neighbours, and the weights are saved
+  // (barStripWeights). The strip is hidden while no slot is visible. The rules
+  // are in src/shared/bar-strip.js.
+
+  function visibleBarSlots() {
+    return window.BarStrip.orderSlots(barSlots).filter(function (s) { return s.visible; });
+  }
+
+  function layoutBarStrip() {
+    const visible = visibleBarSlots();
+    barStripEl.hidden = visible.length === 0;
+    const weights = appSettings.barStripWeights || {};
+    // Lay the children out in order: slot, divider, slot, ... (hidden slots stay in the row, unseen).
+    const nodes = [];
+    window.BarStrip.orderSlots(barSlots).forEach(function (s) {
+      s.el.hidden = !s.visible;
+      s.el.style.flexGrow = String(window.BarStrip.weightOf(weights, s));
+      s.el.style.minWidth = s.minWidth + "px";
+      if (s.visible) {
+        if (nodes.some(function (n) { return n.classList.contains("bar-strip-slot") && !n.hidden; })) nodes.push(makeBarDivider());
+      }
+      nodes.push(s.el);
+    });
+    barStripEl.textContent = "";
+    nodes.forEach(function (n) { barStripEl.appendChild(n); });
+    barSlots.forEach(function (s) {
+      s.resizeListeners.forEach(function (fn) { try { fn(s.el.clientWidth); } catch (e) { console.error("[BarStrip]", e); } });
+    });
+  }
+
+  function makeBarDivider() {
+    const d = document.createElement("div");
+    d.className = "bar-strip-divider";
+    d.setAttribute("role", "separator");
+    d.setAttribute("aria-orientation", "vertical");
+    d.setAttribute("aria-label", "Resize bar strip sections");
+    d.tabIndex = 0;
+    d.title = "Drag to resize (double-click to reset)";
+    return d;
+  }
+
+  // The visible slots on either side of a divider.
+  function slotsAround(divider) {
+    const a = divider.previousElementSibling;
+    const b = divider.nextElementSibling;
+    const find = function (el) { return barSlots.find(function (s) { return s.el === el; }); };
+    return a && b ? { a: find(a), b: find(b) } : null;
+  }
+
+  function saveBarWeights(weights) {
+    appSettings.barStripWeights = weights;
+    window.backupAPI.saveSettings({ barStripWeights: weights });
+  }
+
+  function moveBarDivider(divider, deltaPx, save) {
+    const pair = slotsAround(divider);
+    if (!pair || !pair.a || !pair.b) return;
+    const weights = Object.assign({}, appSettings.barStripWeights);
+    const moved = window.BarStrip.movePair(
+      window.BarStrip.weightOf(weights, pair.a), window.BarStrip.weightOf(weights, pair.b),
+      pair.a.el.getBoundingClientRect().width, pair.b.el.getBoundingClientRect().width,
+      deltaPx, pair.a.minWidth, pair.b.minWidth);
+    weights[pair.a.id] = moved.a;
+    weights[pair.b.id] = moved.b;
+    if (save) saveBarWeights(weights);
+    else { pair.a.el.style.flexGrow = String(moved.a); pair.b.el.style.flexGrow = String(moved.b); }
+  }
+
+  barStripEl.addEventListener("mousedown", function (e) {
+    const d = e.target.closest && e.target.closest(".bar-strip-divider");
+    if (!d || e.button !== 0) return;
+    barStripDragging = { divider: d, startX: e.clientX };
+    d.classList.add("dragging");
+    document.body.classList.add("bar-strip-dragging");
+    tabs.forEach(function (t) { t.webview.style.pointerEvents = "none"; });
+    e.preventDefault();
+  });
+
+  document.addEventListener("mousemove", function (e) {
+    if (!barStripDragging) return;
+    // Resize from the layout at the start of the drag, not from the last move.
+    const d = barStripDragging;
+    d.delta = e.clientX - d.startX;
+    layoutPreviewBarStrip(d);
+  });
+
+  // Previews a drag without saving: the pair gets weights for the pointer's place.
+  function layoutPreviewBarStrip(d) {
+    const pair = slotsAround(d.divider);
+    if (!pair || !pair.a || !pair.b) return;
+    if (!d.start) {
+      d.start = { a: pair.a.el.getBoundingClientRect().width, b: pair.b.el.getBoundingClientRect().width };
+      const w = appSettings.barStripWeights;
+      d.weights = { a: window.BarStrip.weightOf(w, pair.a), b: window.BarStrip.weightOf(w, pair.b) };
+    }
+    const moved = window.BarStrip.movePair(d.weights.a, d.weights.b, d.start.a, d.start.b, d.delta, pair.a.minWidth, pair.b.minWidth);
+    d.result = { a: pair.a, b: pair.b, wa: moved.a, wb: moved.b };
+    pair.a.el.style.flexGrow = String(moved.a);
+    pair.b.el.style.flexGrow = String(moved.b);
+  }
+
+  document.addEventListener("mouseup", function () {
+    if (!barStripDragging) return;
+    const d = barStripDragging;
+    barStripDragging = null;
+    d.divider.classList.remove("dragging");
+    document.body.classList.remove("bar-strip-dragging");
+    tabs.forEach(function (t) { t.webview.style.pointerEvents = ""; });
+    if (d.result) {
+      const weights = Object.assign({}, appSettings.barStripWeights);
+      weights[d.result.a.id] = d.result.wa;
+      weights[d.result.b.id] = d.result.wb;
+      saveBarWeights(weights);
+      layoutBarStrip();
+    }
+  });
+
+  barStripEl.addEventListener("dblclick", function (e) {
+    const d = e.target.closest && e.target.closest(".bar-strip-divider");
+    const pair = d && slotsAround(d);
+    if (!pair || !pair.a || !pair.b) return;
+    saveBarWeights(window.BarStrip.resetPair(appSettings.barStripWeights, pair.a.id, pair.b.id));
+    layoutBarStrip();
+  });
+
+  barStripEl.addEventListener("keydown", function (e) {
+    const d = e.target.closest && e.target.closest(".bar-strip-divider");
+    if (!d || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    moveBarDivider(d, e.key === "ArrowLeft" ? -20 : 20, true);
+    layoutBarStrip();
+    e.preventDefault();
+  });
+
+  window.addEventListener("resize", function () {
+    barSlots.forEach(function (s) {
+      if (s.visible) s.resizeListeners.forEach(function (fn) { try { fn(s.el.clientWidth); } catch (e) { console.error("[BarStrip]", e); } });
+    });
+  });
+
+  // pluginAPI.ui.addStripSlot: see docs/plugins.md.
+  function addStripSlot(opts) {
+    const spec = window.BarStrip.normalizeSlot(opts);
+    if (barSlots.some(function (s) { return s.id === spec.id; })) throw new Error("addStripSlot: duplicate id \"" + spec.id + "\"");
+    if (barSlots.length >= window.BarStrip.MAX_SLOTS) throw new Error("addStripSlot: too many slots");
+    const el = document.createElement("div");
+    el.className = "bar-strip-slot";
+    el.id = "bar-strip-slot-" + spec.id;
+    el.hidden = true;
+    const slot = Object.assign(spec, { el: el, visible: false, resizeListeners: [] });
+    barSlots.push(slot);
+    layoutBarStrip();
+    return Object.freeze({
+      element: el,
+      setVisible: function (on) {
+        const v = !!on;
+        if (slot.visible === v || barSlots.indexOf(slot) === -1) return;
+        slot.visible = v;
+        layoutBarStrip();
+      },
+      isVisible: function () { return slot.visible; },
+      onResize: function (fn) {
+        if (typeof fn === "function") slot.resizeListeners.push(fn);
+      },
+      remove: function () {
+        const i = barSlots.indexOf(slot);
+        if (i === -1) return;
+        barSlots.splice(i, 1);
+        layoutBarStrip();
+      },
+    });
+  }
+
   // ==================== Side Panel Tab Strip Layout ====================
   //
   // By default the tabs wrap onto more rows so every tab is visible. With the
@@ -1493,6 +1677,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         ui: Object.freeze({
           addSidePanelTab: addSidePanelTab,
+          addStripSlot: addStripSlot,
           addTabMenuItem: addTabMenuItem,
           addToolbarButton: function (opts) {
             const btn = document.createElement("button");

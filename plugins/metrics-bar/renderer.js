@@ -16,7 +16,19 @@
     '<button type="button" id="btn-metrics-refresh" class="metrics-bar-btn" title="Refresh metrics now">&#8635;</button>' +
     '<button type="button" id="btn-metrics-hide" class="metrics-bar-btn" title="Hide metrics bar">&#10005;</button>' +
     '</div>';
-  webviewArea.insertBefore(metricsBar, tabBar);
+  // In the bar strip (app 0.8.14 and later) the bar shares the row with other
+  // plugins' slots, such as the Time Tracker's running timer. On an older app it
+  // sits above the tab bar on its own, as before.
+  const stripUi = window.pluginAPI && window.pluginAPI.ui;
+  const stripSlot = stripUi && typeof stripUi.addStripSlot === "function"
+    ? stripUi.addStripSlot({ id: "metrics", label: "Metrics Bar", order: 10, minWidth: 220, defaultWeight: 3 })
+    : null;
+  if (stripSlot) {
+    metricsBar.classList.add("in-strip");
+    stripSlot.element.appendChild(metricsBar);
+  } else {
+    webviewArea.insertBefore(metricsBar, tabBar);
+  }
 
   const metricsBarItems = document.getElementById("metrics-bar-items");
   const metricsBarStatus = document.getElementById("metrics-bar-status");
@@ -613,11 +625,13 @@
       (settings.metricsBarDashboards || []).some(function (db) { return db.url && (db.fields || []).length > 0; });
     if (metricsActive) {
       metricsBar.classList.add("visible");
+      if (stripSlot) stripSlot.setVisible(true);
       applyInitialValues(settings);
       renderMetricsBar();
       startMetricsPoll();
     } else {
       metricsBar.classList.remove("visible");
+      if (stripSlot) stripSlot.setVisible(false);
       stopMetricsPoll();
     }
   }

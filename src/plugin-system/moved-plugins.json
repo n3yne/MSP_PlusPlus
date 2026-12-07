@@ -153,7 +153,8 @@
         "timeTrackerAutoStart": false,
         "timeTrackerBillable": true,
         "timeTrackerSiteTimers": false,
-        "timeTrackerPickUpSiteTimers": true
+        "timeTrackerPickUpSiteTimers": true,
+        "timeTrackerShowInBar": false
       },
       "dataFiles": [
         "timers.json"

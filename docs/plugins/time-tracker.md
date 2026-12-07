@@ -42,6 +42,7 @@ Freshservice is only asked when you start, pause, log or delete a timer, open a 
 | Run one timer at a time | Starting a timer pauses the others. | On |
 | Start a timer when I open a ticket | Starts a timer automatically. | Off |
 | Mark time entries billable by default | The starting value of **Billable** when logging to Freshservice or through the ConnectWise API. | On |
+| Show the running timer in the bar above the tabs | Shows the timer you started last, with its clock and a **Pause** button, in the bar strip beside the [Metrics Bar](metrics-bar.md) (MSP++ 0.8.14 and later). Click its name to go to that ticket's tab. It hides when no timer is running, and a `+2` shows when other timers run too. Drag the divider between the two to resize them. | Off |
 | Sync timers with Freshservice timers | Starts, stops and finishes your timer on the Freshservice ticket with the MSP++ one. See [Sync with Freshservice timers](#sync-with-freshservice-timers). | Off |
 | Pick up a Freshservice timer when I open a ticket | When sync is on: opening a ticket where your Freshservice timer is running starts the MSP++ timer. | On |
 

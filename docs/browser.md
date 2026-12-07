@@ -42,6 +42,14 @@ Limits:
 - Everything other than sign-ins is shared: bookmarks, notes, plugin settings, saved site permissions, page zoom and downloads. API features (Freshservice and ConnectWise API keys) use your keys, not a tab's sign-in, so they work the same in every profile.
 - Up to 20 profiles.
 
+## Bar strip
+
+*MSP++ 0.8.14 and later.* The row above the tabs is a **bar strip** that plugins share. The [Metrics Bar](plugins/metrics-bar.md) fills the left and the [Time Tracker](plugins/time-tracker.md)'s running timer (an option in its settings) the right. The strip appears only while a plugin has something to show in it.
+
+- **Drag the divider** between two sections to change their widths. **Double-click** it to put those two back to their default widths. With the divider focused, the left and right arrow keys move it.
+- Your widths are saved in `settings.json` (`barStripWeights`) and travel with **Export Settings**.
+- Plugin authors add a section with [`pluginAPI.ui.addStripSlot`](plugins.md#windowpluginapiuiaddstripslotopts).
+
 ## Address bar
 
 The row under the tab bar shows the active tab's address, with back, forward and reload beside it.

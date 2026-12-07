@@ -6,6 +6,7 @@
 
 const SiteColors = require("../shared/site-colors");
 const SidePanelSplit = require("../shared/side-panel-split");
+const BarStrip = require("../shared/bar-strip");
 const PluginStages = require("../shared/plugin-stages");
 const Profiles = require("../shared/profiles");
 
@@ -21,6 +22,9 @@ const DEFAULT_SETTINGS = {
   sidePanelBottomTabs: [],
   sidePanelBottomTab: "",
   sidePanelSplit: SidePanelSplit.DEFAULT_SPLIT,
+  // Bar strip (above the tab bar): how its width is shared between the plugins'
+  // slots, set by dragging the dividers. Empty uses each plugin's own default.
+  barStripWeights: {},
   // The first site plugin's start page replaces this (manifest "site.defaultUrl");
   // with no site plugin loaded, new tabs open blank.
   defaultUrl: "about:blank",
@@ -91,6 +95,7 @@ function validateSettings(s) {
   if (s.sidePanelBottomTabs !== undefined && !SidePanelSplit.validBottomTabs(s.sidePanelBottomTabs)) return false;
   if (s.sidePanelBottomTab !== undefined && (typeof s.sidePanelBottomTab !== "string" || s.sidePanelBottomTab.length > 64)) return false;
   if (s.sidePanelSplit !== undefined && !SidePanelSplit.validSplit(s.sidePanelSplit)) return false;
+  if (!BarStrip.validWeights(s.barStripWeights)) return false;
   if (s.autoUpdate !== undefined && typeof s.autoUpdate !== "boolean") return false;
   if (s.restoreTabs !== undefined && typeof s.restoreTabs !== "boolean") return false;
   if (s.unreadTabBadges !== undefined && typeof s.unreadTabBadges !== "boolean") return false;

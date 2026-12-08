@@ -516,19 +516,25 @@ module.exports = {
       const entryId = data && isEntryId(data.entryId) ? String(data.entryId) : "";
       const base = `/${req.target.collection}/${req.target.id}/time_entries`;
       try {
+        const entries = await listTimeEntries(req.conn, req.target);
         if (entryId) {
-          try {
-            await apiRequest(req.conn, base + "/" + entryId, { method: "PUT", body: { timer_running: true } });
-            return { ok: true, entryId, adopted: false, elapsedMs: 0 };
-          } catch (err) {
-            if (err.status !== 404) throw err;
-            // Deleted in Freshservice: look again below.
+          // Only an entry dated today is started again. One from an earlier
+          // day (or deleted in Freshservice) is left alone and today gets
+          // its own entry below.
+          const known = entries.find(function (e) { return e && String(e.id) === entryId; });
+          if (known && isEntryFromToday(known, Date.now())) {
+            try {
+              await apiRequest(req.conn, base + "/" + entryId, { method: "PUT", body: { timer_running: true } });
+              return { ok: true, entryId, adopted: false, elapsedMs: 0 };
+            } catch (err) {
+              if (err.status !== 404) throw err;
+            }
           }
         }
         const agentId = await currentAgentId(req.conn);
-        const found = summarizeTimerEntries(await listTimeEntries(req.conn, req.target), agentId, Date.now());
+        const found = summarizeTimerEntries(entries, agentId, Date.now());
         if (found.mine) return { ok: true, entryId: found.mine.id, adopted: true, elapsedMs: found.mine.elapsedMs, others: found.others };
-        const body = { agent_id: agentId, timer_running: true };
+        const body = { agent_id: agentId, timer_running: true, executed_at: new Date().toISOString() };
         if (typeof data.billable === "boolean") body.billable = data.billable;
         const json = await apiRequest(req.conn, base, { method: "POST", body });
         const saved = json && (json.time_entry || json);
@@ -1203,6 +1209,7 @@ module.exports = {
   buildTimerTarget,
   timeSpentMinutes,
   summarizeTimerEntries,
+  isEntryFromToday,
   formatTimeSpent,
   formatTicketText,
   formatArticle,
@@ -1581,16 +1588,37 @@ function timeSpentMinutes(v) {
   return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
 }
 
+// The date a time entry is for: executed_at (what Freshservice shows as its
+// date), else when it was started or created. null if none parses.
+function timeEntryDate(e) {
+  for (const f of [e && e.executed_at, e && e.start_time, e && e.created_at]) {
+    const t = Date.parse(f);
+    if (Number.isFinite(t)) return t;
+  }
+  return null;
+}
+
+// True when the entry is dated on the same local calendar day as now.
+function isEntryFromToday(e, now) {
+  const t = timeEntryDate(e);
+  if (t == null) return false;
+  const a = new Date(t);
+  const b = new Date(now);
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
 // The running timers among a record's time entries: the agent's own (the
 // newest, if somehow several) and how many other agents have one.
 // elapsedMs is the time on the entry: what it had when the timer last started
 // plus the time since (start_time).
+// Only timers dated today (the user's local date) count: a timer left on from
+// an earlier day is ignored, so the Time Tracker starts a new one for today.
 function summarizeTimerEntries(entries, agentId, now) {
   let mine = null;
   let mineAt = 0;
   let others = 0;
   for (const e of Array.isArray(entries) ? entries : []) {
-    if (!e || e.timer_running !== true || !isEntryId(e.id)) continue;
+    if (!e || e.timer_running !== true || !isEntryId(e.id) || !isEntryFromToday(e, now)) continue;
     if (String(e.agent_id) !== String(agentId)) { others++; continue; }
     const started = Date.parse(e.start_time);
     const since = Number.isFinite(started) ? Math.max(0, Math.min(now - started, 7 * 24 * 3600000)) : 0;

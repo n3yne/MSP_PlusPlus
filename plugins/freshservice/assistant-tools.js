@@ -487,8 +487,8 @@ async function runLookup(ctx, tool, rawArgs) {
       } catch (err) {
         // A long list of statuses can make the filter too big or not accepted:
         // ask for the agent's tickets alone, then leave out Resolved and Closed here.
-        if (!err || err.status !== 400) throw new Error("Reading your tickets: " + (err && err.message ? err.message : String(err)), { cause: err });
-        json = await step("Reading your tickets", () => ctx.get("Ticket filter", filterUrl("agent_id:" + Number(me))));
+        if (!err || err.status !== 400) throw new Error("Reading your tickets (query " + (checked.query || "") + "): " + (err && err.message ? err.message : String(err)), { cause: err });
+        json = await step("Reading your tickets (query agent_id:" + Number(me) + ")", () => ctx.get("Ticket filter", filterUrl("agent_id:" + Number(me))));
         afterFilter = (t) => t.filter((x) => x && x.status !== 4 && x.status !== 5 && !/^(?:resolved|closed)$/i.test(String(labels.status[x.status] || "")));
       }
       const all = afterFilter(list(json, "tickets"));

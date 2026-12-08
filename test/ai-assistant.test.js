@@ -535,7 +535,7 @@ describe("ai-assistant my tickets", () => {
   test("my_open_tickets names the step that failed", async () => {
     const ctx = fakeCtx([["/tickets/filter", new Error("Freshservice API rate limit reached (429).")]]);
     const res = await fsTools.lookup(ctx, "my_open_tickets", {});
-    expect(res.error).toBe("Reading your tickets: Freshservice API rate limit reached (429).");
+    expect(res.error).toBe("Reading your tickets (query agent_id:42 AND (status:2 OR status:3 OR status:6 OR status:>6)): Freshservice API rate limit reached (429).");
     const ctx2 = fakeCtx([]);
     ctx2.myAgentId = async () => { throw new Error("Agent not found in Freshservice (404)."); };
     const res2 = await fsTools.lookup(ctx2, "my_open_tickets", {});

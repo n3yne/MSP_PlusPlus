@@ -229,8 +229,13 @@ module.exports = {
       }
       if (!resp.ok) {
         let detail = "";
-        if (resp.status === 400 && (opts.method === "POST" || opts.method === "PUT")) {
-          try { detail = describeValidationErrors(await resp.json()); } catch { /* no JSON body */ }
+        if (resp.status === 400 && (opts.method === "POST" || opts.method === "PUT" || conn.what === "Ticket filter")) {
+          try {
+            const body = await resp.json();
+            detail = describeValidationErrors(body);
+            // Some 400s carry a plain description instead of an errors list.
+            if (!detail && body && typeof body.description === "string") detail = "(" + body.description.substring(0, 200) + ")";
+          } catch { /* no JSON body */ }
         }
         const httpErr = new Error(describeHttpError(resp, conn.what) + (detail ? " " + detail : ""));
         httpErr.status = resp.status;

@@ -837,6 +837,33 @@ describe("ai-features providers", () => {
     jest.dontMock("electron");
   });
 
+  test("sign-in window follows the Windows device sign-on setting", async () => {
+    const run = async (extra) => {
+      settings = Object.assign({ aiProvider: "m365copilot", aiM365TenantId: TENANT, aiM365ClientId: CLIENT }, extra);
+      jest.resetModules();
+      jest.doMock("electron", () => ({
+        BrowserWindow: class {
+          constructor() { this.webContents = { on() {}, setWindowOpenHandler() {} }; }
+          static getFocusedWindow() { return null; }
+          on() {}
+          loadURL() { return new Promise(() => {}); }
+          isDestroyed() { return false; }
+          close() {}
+        },
+      }), { virtual: true });
+      const setForPartition = jest.fn(() => true);
+      initPlugin({ windowsSso: { setForPartition } });
+      handlers["m365-sign-in"]({ tenant: TENANT, clientId: CLIENT }).catch(() => {});
+      await new Promise((r) => setImmediate(r));
+      jest.dontMock("electron");
+      return setForPartition;
+    };
+    expect(await run({ windowsDeviceSignOn: true })).toHaveBeenCalledWith("persist:fspp-m365-auth", true);
+    expect(await run({ windowsDeviceSignOn: false })).toHaveBeenCalledWith("persist:fspp-m365-auth", false);
+    expect(await run({ aiWebDeviceSso: false })).toHaveBeenCalledWith("persist:fspp-m365-auth", false);
+    expect(await run({})).toHaveBeenCalledWith("persist:fspp-m365-auth", true);
+  });
+
   test("sign-in opens Microsoft login with PKCE and exchanges the returned code", async () => {
     settings = { aiProvider: "m365copilot", aiM365TenantId: "", aiM365ClientId: "" };
     let win;

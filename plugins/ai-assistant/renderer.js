@@ -406,7 +406,7 @@
     for (const e of Array.isArray(raw) ? raw : []) {
       if (!e || typeof e.text !== "string") continue;
       const role = e.role === "system" || e.role === "sent" || e.role === "reply" ? e.role : "sent";
-      let text = e.text.length > RAW_ENTRY_CHARS ? e.text.substring(0, RAW_ENTRY_CHARS) + "\n… (cut, " + (e.text.length - RAW_ENTRY_CHARS) + " more characters)" : e.text;
+      const text = e.text.length > RAW_ENTRY_CHARS ? e.text.substring(0, RAW_ENTRY_CHARS) + "\n… (cut, " + (e.text.length - RAW_ENTRY_CHARS) + " more characters)" : e.text;
       if (total + text.length > RAW_TOTAL_CHARS) {
         out.push({ role, text: "… (rest not shown, the raw chat is over " + RAW_TOTAL_CHARS + " characters)" });
         break;

@@ -517,6 +517,36 @@ describe("ai-assistant my tickets", () => {
     expect(data.tickets[0]).toMatchObject({ id: 7, priority: "Urgent", first_response_due_by: "2026-11-23T12:00:00Z", escalated: true });
     expect(res.label).toBe("your 2 open tickets");
   });
+
+  test("my_open_tickets falls back to the agent's tickets alone when the filter is refused (400)", async () => {
+    const bad = Object.assign(new Error("Freshservice didn't accept the filter query (400)."), { status: 400 });
+    const ctx = fakeCtx([
+      ["/tickets/filter?query=" + encodeURIComponent("\"agent_id:42 AND"), bad],
+      ["/tickets/filter", { total: 2, tickets: [{ id: 7, subject: "Printer", status: 2 }, { id: 8, subject: "VPN", status: 5 }] }],
+    ]);
+    const res = await fsTools.lookup(ctx, "my_open_tickets", {});
+    expect(ctx.calls).toHaveLength(2);
+    expect(decodeURIComponent(ctx.calls[1])).toBe("/tickets/filter?query=\"agent_id:42\"&page=1");
+    const data = JSON.parse(res.content);
+    expect(data.tickets.map((t) => t.id)).toEqual([7]);
+    expect(res.label).toBe("your 1 open ticket");
+  });
+
+  test("my_open_tickets names the step that failed", async () => {
+    const ctx = fakeCtx([["/tickets/filter", new Error("Freshservice API rate limit reached (429).")]]);
+    const res = await fsTools.lookup(ctx, "my_open_tickets", {});
+    expect(res.error).toBe("Reading your tickets: Freshservice API rate limit reached (429).");
+    const ctx2 = fakeCtx([]);
+    ctx2.myAgentId = async () => { throw new Error("Agent not found in Freshservice (404)."); };
+    const res2 = await fsTools.lookup(ctx2, "my_open_tickets", {});
+    expect(res2.error).toMatch(/^Finding your agent id/);
+  });
+
+  test("a failed lookup is named in the answer when the AI says nothing", async () => {
+    const out = await aa.runNegotiation({ question: "q", history: [], tools: [], results: [{ tool: "my_open_tickets", args: {}, error: "Reading your tickets: boom", content: "Error: boom" }], maxRounds: 2 },
+      { complete: async () => ({ result: "" }), lookup: async () => ({}) });
+    expect(out.text).toContain("my_open_tickets: Reading your tickets: boom");
+  });
 });
 
 // ===== Prompt settings =====

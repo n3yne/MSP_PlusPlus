@@ -505,37 +505,39 @@ describe("ai-assistant my tickets", () => {
     expect(aa.planGather("which of my open tickets is most urgent?", "")).toEqual([{ tool: "my_open_tickets", args: {} }]);
   });
 
-  test("my_open_tickets filters by the key's agent and open statuses", async () => {
-    const ctx = fakeCtx([["/tickets/filter", { total: 2, tickets: [
+  const Q = "/tickets/filter?query=\"agent_id:42 AND (status:2 OR status:3 OR status:>5)\"&page=";
+
+  test("my_open_tickets asks for Open, Pending and every status above 5", async () => {
+    const ctx = fakeCtx([["/tickets/filter", { total: 3, tickets: [
       { id: 7, subject: "Printer", status: 2, priority: 4, due_by: "2026-11-24T10:00:00Z", fr_due_by: "2026-11-23T12:00:00Z", is_escalated: true },
       { id: 8, subject: "VPN", status: 6, priority: 2 },
+      { id: 9, subject: "Old", status: 5 },
     ] }]]);
     const res = await fsTools.lookup(ctx, "my_open_tickets", {});
-    expect(decodeURIComponent(ctx.calls[0])).toBe("/tickets/filter?query=\"agent_id:42 AND (status:2 OR status:3 OR status:6 OR status:>6)\"&page=1");
+    expect(decodeURIComponent(ctx.calls[0])).toBe(Q + "1");
     const data = JSON.parse(res.content);
     expect(data.total).toBe(2);
+    expect(data.by_status).toEqual({ Open: 1, "Awaiting Vendor": 1 });
     expect(data.tickets[0]).toMatchObject({ id: 7, priority: "Urgent", first_response_due_by: "2026-11-23T12:00:00Z", escalated: true });
     expect(res.label).toBe("your 2 open tickets");
   });
 
-  test("my_open_tickets falls back to the agent's tickets alone when the filter is refused (400)", async () => {
-    const bad = Object.assign(new Error("Freshservice didn't accept the filter query (400)."), { status: 400 });
-    const ctx = fakeCtx([
-      ["/tickets/filter?query=" + encodeURIComponent("\"agent_id:42 AND"), bad],
-      ["/tickets/filter", { total: 2, tickets: [{ id: 7, subject: "Printer", status: 2 }, { id: 8, subject: "VPN", status: 5 }] }],
-    ]);
+  test("my_open_tickets reads every page, not just the first 30", async () => {
+    const mk = (from, n) => Array.from({ length: n }, (_, i) => ({ id: from + i, subject: "T" + (from + i), status: 3 }));
+    const ctx = fakeCtx([]);
+    ctx.get = async (what, path) => { ctx.calls.push(path); return path.endsWith("page=1") ? { total: 34, tickets: mk(1, 30) } : { total: 34, tickets: mk(31, 4) }; };
     const res = await fsTools.lookup(ctx, "my_open_tickets", {});
     expect(ctx.calls).toHaveLength(2);
-    expect(decodeURIComponent(ctx.calls[1])).toBe("/tickets/filter?query=\"agent_id:42\"&page=1");
     const data = JSON.parse(res.content);
-    expect(data.tickets.map((t) => t.id)).toEqual([7]);
-    expect(res.label).toBe("your 1 open ticket");
+    expect(data.total).toBe(34);
+    expect(data.tickets).toHaveLength(30);
+    expect(data.note).toMatch(/first 30 of 34/);
   });
 
   test("my_open_tickets names the step that failed", async () => {
     const ctx = fakeCtx([["/tickets/filter", new Error("Freshservice API rate limit reached (429).")]]);
     const res = await fsTools.lookup(ctx, "my_open_tickets", {});
-    expect(res.error).toBe("Reading your tickets (query agent_id:42 AND (status:2 OR status:3 OR status:6 OR status:>6)): Freshservice API rate limit reached (429).");
+    expect(res.error).toBe("Reading your tickets (query agent_id:42 AND (status:2 OR status:3 OR status:>5), page 1): Freshservice API rate limit reached (429).");
     const ctx2 = fakeCtx([]);
     ctx2.myAgentId = async () => { throw new Error("Agent not found in Freshservice (404)."); };
     const res2 = await fsTools.lookup(ctx2, "my_open_tickets", {});

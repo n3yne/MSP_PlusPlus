@@ -25,6 +25,7 @@ const MAX_ASSET_RESULTS = 10;
 const MAX_ARTICLE_RESULTS = 5;
 const MAX_ARTICLE_TEXT_CHARS = 8000;
 const MAX_FILTER_QUERY_CHARS = 512;
+const MY_TICKET_PAGES = 3;
 const MAX_TERM_CHARS = 100;
 const MAX_DESCRIPTION_CHARS = 1500;
 const MAX_FIELD_CHARS = 300;
@@ -476,25 +477,32 @@ async function runLookup(ctx, tool, rawArgs) {
         try { return await fn(); } catch (err) { throw new Error(what + ": " + (err && err.message ? err.message : String(err)), { cause: err }); }
       };
       const me = await step("Finding your agent id (agents/me)", () => ctx.myAgentId());
-      const [open, labels] = await Promise.all([ctx.openStatusQuery(), ctx.labels()]);
-      const filterUrl = (q) => "/tickets/filter?query=" + encodeURIComponent("\"" + q + "\"") + "&page=1";
-      let json;
-      let afterFilter = (t) => t;
-      const checked = checkFilterQuery("agent_id:" + Number(me) + " AND " + open);
-      try {
-        if (checked.error) throw Object.assign(new Error(checked.error), { status: 400 });
-        json = await ctx.get("Ticket filter", filterUrl(checked.query));
-      } catch (err) {
-        // A long list of statuses can make the filter too big or not accepted:
-        // ask for the agent's tickets alone, then leave out Resolved and Closed here.
-        if (!err || err.status !== 400) throw new Error("Reading your tickets (query " + (checked.query || "") + "): " + (err && err.message ? err.message : String(err)), { cause: err });
-        json = await step("Reading your tickets (query agent_id:" + Number(me) + ")", () => ctx.get("Ticket filter", filterUrl("agent_id:" + Number(me))));
-        afterFilter = (t) => t.filter((x) => x && x.status !== 4 && x.status !== 5 && !/^(?:resolved|closed)$/i.test(String(labels.status[x.status] || "")));
+      const labels = await ctx.labels();
+      const isClosed = (t) => t.status === 4 || t.status === 5 || /^(?:resolved|closed)$/i.test(String(labels.status[t.status] || ""));
+      const filterUrl = (q, page) => "/tickets/filter?query=" + encodeURIComponent("\"" + q + "\"") + "&page=" + page;
+      // Every status but Resolved and Closed: 2 (Open), 3 (Pending) and anything
+      // above 5, whatever custom statuses the account has and whether or not
+      // their names could be read. Custom statuses named Resolved or Closed are
+      // dropped below. Up to MY_TICKET_PAGES pages of 30.
+      const checked = checkFilterQuery("agent_id:" + Number(me) + " AND (status:2 OR status:3 OR status:>5)");
+      let rows = [];
+      let apiTotal = null;
+      for (let page = 1; page <= MY_TICKET_PAGES; page++) {
+        const json = await step("Reading your tickets (query " + checked.query + ", page " + page + ")", () => ctx.get("Ticket filter", filterUrl(checked.query, page)));
+        const got = list(json, "tickets");
+        rows = rows.concat(got);
+        if (typeof json.total === "number") apiTotal = json.total;
+        if (got.length < 30 || (apiTotal !== null && rows.length >= apiTotal)) break;
       }
-      const all = afterFilter(list(json, "tickets"));
-      const tickets = all.map((t) => formatTicketRow(t, labels)).filter(Boolean).slice(0, MAX_LIST_RESULTS);
-      const total = all.length !== list(json, "tickets").length || typeof json.total !== "number" ? all.length : json.total;
-      return { label: `your ${total} open ticket${total === 1 ? "" : "s"}`, data: { agent_id: Number(me), total, tickets } };
+      const open = rows.filter((t) => t && !isClosed(t));
+      const byStatus = {};
+      for (const t of open) { const n = labels.status[t.status] || "Status " + t.status; byStatus[n] = (byStatus[n] || 0) + 1; }
+      const tickets = open.map((t) => formatTicketRow(t, labels)).filter(Boolean).slice(0, MAX_LIST_RESULTS);
+      const total = open.length;
+      const data = { agent_id: Number(me), total, by_status: byStatus, tickets };
+      if (apiTotal !== null && apiTotal > rows.length) data.note = `Freshservice has ${apiTotal} matching tickets; only the first ${rows.length} were read.`;
+      else if (total > tickets.length) data.note = `Only the first ${tickets.length} of ${total} are listed.`;
+      return { label: `your ${total} open ticket${total === 1 ? "" : "s"}`, data };
     }
 
     case "find_requester":

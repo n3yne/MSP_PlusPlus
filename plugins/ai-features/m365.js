@@ -167,8 +167,63 @@ function createM365Client(api) {
   }
 
   // Opens a Microsoft sign-in window and resolves with the authorization code.
+  // The sign-in window's browser profile needs two things for passkeys (and
+  // security keys) to work, both done once per run:
+  //  - A Chrome user agent. Entra ID decides from the user agent whether the
+  //    browser can do passkeys (FIDO2) and hides the option from Electron's own.
+  //  - An account chooser. A "sign in with a passkey" request with no username
+  //    typed first stops with NotAllowedError in Electron unless the session
+  //    answers "select-webauthn-account". One account is picked without asking.
+  let authSessionReady = false;
+  function prepareAuthSession(electron) {
+    if (authSessionReady || !electron.session || !electron.session.fromPartition) return;
+    authSessionReady = true;
+    try {
+      const ses = electron.session.fromPartition(AUTH_PARTITION);
+      if (ses.setUserAgent) {
+        ses.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" +
+          process.versions.chrome + " Safari/537.36");
+      }
+      if (ses.on) {
+        ses.on("select-webauthn-account", (_event, details, callback) => {
+          chooseAccount(electron, details)
+            .catch((err) => { api.log("Passkey account chooser failed:", err.message); return null; })
+            .then((id) => { if (id) callback(id); else callback(); });
+        });
+      }
+    } catch (err) {
+      authSessionReady = false;
+      api.log("Could not prepare Microsoft sign-in for passkeys:", err.message);
+    }
+  }
+
+  async function chooseAccount(electron, details) {
+    const accounts = details && Array.isArray(details.accounts) ? details.accounts : [];
+    if (accounts.length === 0) return null;
+    if (accounts.length === 1) return accounts[0].credentialId;
+    const label = (a) => {
+      const name = a && a.name ? String(a.name) : "";
+      const display = a && a.displayName ? String(a.displayName) : "";
+      return name && display && name !== display ? display + " (" + name + ")" : display || name || "Unnamed account";
+    };
+    const options = {
+      type: "question",
+      title: "Choose a passkey",
+      message: "Sign in to Microsoft 365 with which account?",
+      buttons: accounts.map(label).concat("Cancel"),
+      cancelId: accounts.length,
+      defaultId: 0,
+      noLink: true,
+    };
+    const parent = electron.BrowserWindow.getFocusedWindow();
+    const result = parent ? await electron.dialog.showMessageBox(parent, options) : await electron.dialog.showMessageBox(options);
+    const i = result ? result.response : accounts.length;
+    return i >= 0 && i < accounts.length ? accounts[i].credentialId : null;
+  }
+
   function promptForCode(tenant, clientId, challenge, state) {
     const electron = require("electron");
+    prepareAuthSession(electron);
     const authUrl =
       `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize?` +
       new URLSearchParams({

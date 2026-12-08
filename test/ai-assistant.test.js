@@ -505,9 +505,9 @@ describe("ai-assistant my tickets", () => {
     expect(aa.planGather("which of my open tickets is most urgent?", "")).toEqual([{ tool: "my_open_tickets", args: {} }]);
   });
 
-  const Q = "/tickets/filter?query=\"agent_id:42 AND (status:2 OR status:3 OR status:>5)\"&page=";
+  const Q = "/tickets/filter?query=\"agent_id:42 AND (status:2 OR status:3 OR status:6 OR status:>6)\"&page=";
 
-  test("my_open_tickets asks for Open, Pending and every status above 5", async () => {
+  test("my_open_tickets asks for each open status and everything above the highest", async () => {
     const ctx = fakeCtx([["/tickets/filter", { total: 3, tickets: [
       { id: 7, subject: "Printer", status: 2, priority: 4, due_by: "2026-11-24T10:00:00Z", fr_due_by: "2026-11-23T12:00:00Z", is_escalated: true },
       { id: 8, subject: "VPN", status: 6, priority: 2 },
@@ -520,6 +520,22 @@ describe("ai-assistant my tickets", () => {
     expect(data.by_status).toEqual({ Open: 1, "Awaiting Vendor": 1 });
     expect(data.tickets[0]).toMatchObject({ id: 7, priority: "Urgent", first_response_due_by: "2026-11-23T12:00:00Z", escalated: true });
     expect(res.label).toBe("your 2 open tickets");
+  });
+
+  test("my_open_tickets retries with only the statuses Freshservice lists when it refuses one (400)", async () => {
+    const bad = Object.assign(new Error("Freshservice didn't accept the filter query (400). Check the field names and quotes. (status: It should be one of these values: '6,10,7,2,3,4,5')"), { status: 400 });
+    const ctx = fakeCtx([]);
+    let n = 0;
+    ctx.get = async (what, path) => { ctx.calls.push(path); if (n++ === 0) throw bad; return { total: 1, tickets: [{ id: 5, subject: "A", status: 10 }] }; };
+    const res = await fsTools.lookup(ctx, "my_open_tickets", {});
+    expect(ctx.calls).toHaveLength(2);
+    expect(decodeURIComponent(ctx.calls[1])).toBe("/tickets/filter?query=\"agent_id:42 AND (status:6 OR status:10 OR status:7 OR status:2 OR status:3)\"&page=1");
+    expect(JSON.parse(res.content).total).toBe(1);
+  });
+
+  test("allowedStatuses reads the list out of Freshservice's 400", () => {
+    expect(fsTools.allowedStatuses("x (status: It should be one of these values: '6,10,7,2,3,4,5')")).toEqual([6, 10, 7, 2, 3, 4, 5]);
+    expect(fsTools.allowedStatuses("Freshservice rejected the request (400).")).toBeNull();
   });
 
   test("my_open_tickets reads every page, not just the first 30", async () => {
@@ -537,7 +553,7 @@ describe("ai-assistant my tickets", () => {
   test("my_open_tickets names the step that failed", async () => {
     const ctx = fakeCtx([["/tickets/filter", new Error("Freshservice API rate limit reached (429).")]]);
     const res = await fsTools.lookup(ctx, "my_open_tickets", {});
-    expect(res.error).toBe("Reading your tickets (query agent_id:42 AND (status:2 OR status:3 OR status:>5), page 1): Freshservice API rate limit reached (429).");
+    expect(res.error).toBe("Reading your tickets (query agent_id:42 AND (status:2 OR status:3 OR status:6 OR status:>6), page 1): Freshservice API rate limit reached (429).");
     const ctx2 = fakeCtx([]);
     ctx2.myAgentId = async () => { throw new Error("Agent not found in Freshservice (404)."); };
     const res2 = await fsTools.lookup(ctx2, "my_open_tickets", {});

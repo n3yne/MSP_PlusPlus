@@ -309,6 +309,10 @@ module.exports = {
       }
     }
 
+    function noteStatusNumber(conn, n) {
+      noteStatuses(conn, [{ status: n }]);
+    }
+
     async function fetchConversations(conn, ticketId) {
       const all = [];
       for (let page = 1; page <= MAX_CONVERSATION_PAGES; page++) {
@@ -1116,13 +1120,26 @@ module.exports = {
       if (data && data.scan) {
         try {
           const known = Object.keys(info.value.status).map(Number);
-          const query = customStatusRangeQuery(known);
-          for (let page = 1; page <= 3; page++) {
-            const json = await apiGet(Object.assign({ what: "Ticket filter" }, conn),
-              "/tickets/filter?query=" + encodeURIComponent("\"" + query + "\"") + "&page=" + page);
-            const batch = Array.isArray(json.tickets) ? json.tickets : [];
-            noteStatuses(conn, batch);
-            if (batch.length < FILTER_PAGE_SIZE) break;
+          const scan = async (query) => {
+            for (let page = 1; page <= 3; page++) {
+              const json = await apiGet(Object.assign({ what: "Ticket filter" }, conn),
+                "/tickets/filter?query=" + encodeURIComponent("\"" + query + "\"") + "&page=" + page);
+              const batch = Array.isArray(json.tickets) ? json.tickets : [];
+              noteStatuses(conn, batch);
+              if (batch.length < FILTER_PAGE_SIZE) break;
+            }
+          };
+          try {
+            await scan(customStatusRangeQuery(known));
+          } catch (err) {
+            // The range names statuses the account may not have, which Freshservice
+            // refuses (400) with the list it does have. Those it lists and the form
+            // didn't are unnamed statuses: list them, and look at their tickets.
+            const valid = err && err.status === 400 ? assistantTools.allowedStatuses(err.message) : null;
+            if (!valid) throw err;
+            const unnamed = valid.filter((n) => n > 5 && !known.includes(n));
+            for (const n of unnamed) noteStatusNumber(conn, n);
+            if (unnamed.length) await scan("(" + unnamed.map((n) => "status:" + n).join(" OR ") + ")");
           }
         } catch (err) {
           warnings.push("Couldn't look through tickets for other statuses: " + (err.message || String(err)));

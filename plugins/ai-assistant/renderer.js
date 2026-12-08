@@ -334,8 +334,10 @@
       const asked = lookupsLeft > 0 ? parseLookupRequest(text, names) : [];
       const fresh = asked.filter((st) => !done.has(lookupKey(st))).slice(0, lookupsLeft);
       if (!fresh.length) {
-        const answer = stripLookupRequest(text) ||
-          "I'd need more data than I can look up for one question to answer that. Try a narrower question, or include a ticket number or email address.";
+        const failed = results.filter((r) => r && r.error);
+        const answer = stripLookupRequest(text) || (failed.length
+          ? "I couldn't answer because a lookup failed: " + failed.map((r) => r.tool + ": " + r.error).join("; ")
+          : "I'd need more data than I can look up for one question to answer that. Try a narrower question, or include a ticket number or email address.");
         return { text: answer, results, rounds };
       }
       rounds++;
@@ -1103,8 +1105,10 @@
     try {
       const res = await api.invoke(pluginId, action, data);
       return res || { error: label + " returned nothing." };
-    } catch {
-      return { error: `The ${label} plugin isn't available. Turn it on under Settings → Plugins and restart.` };
+    } catch (err) {
+      // Keep the real reason: a lookup that failed inside the plugin is not "turned off".
+      const why = err && err.message ? String(err.message).substring(0, 300) : "";
+      return { error: `The ${label} plugin couldn't answer${why ? " (" + why + ")" : ""}. If it is turned off, turn it on under Settings → Plugins and restart.` };
     }
   }
 
@@ -1344,7 +1348,7 @@
       const label = escapeHtml(f.label);
       const body = f.link ? '<a href="#" class="aa-fetched-link" data-i="' + i + '">' + label + "</a>" : label;
       return '<li class="' + (f.error ? "aa-fetched-error" : "") + '"' + (f.error ? ' title="' + escapeHtml(f.error) + '"' : "") + ">" +
-        body + (f.error ? " (failed)" : "") + "</li>";
+        body + (f.error ? " (failed: " + escapeHtml(f.error) + ")" : "") + "</li>";
     }).join("");
     const fetchedHtml = items
       ? '<div class="aa-fetched"><div class="aa-fetched-title">Looked up (and sent to the AI)</div><ul>' + items + "</ul></div>"

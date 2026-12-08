@@ -471,12 +471,29 @@ async function runLookup(ctx, tool, rawArgs) {
     }
 
     case "my_open_tickets": {
-      const [me, open, labels] = await Promise.all([ctx.myAgentId(), ctx.openStatusQuery(), ctx.labels()]);
+      // Each step says which one failed, so the AI Assistant can show the real reason.
+      const step = async (what, fn) => {
+        try { return await fn(); } catch (err) { throw new Error(what + ": " + (err && err.message ? err.message : String(err)), { cause: err }); }
+      };
+      const me = await step("Finding your agent id (agents/me)", () => ctx.myAgentId());
+      const [open, labels] = await Promise.all([ctx.openStatusQuery(), ctx.labels()]);
+      const filterUrl = (q) => "/tickets/filter?query=" + encodeURIComponent("\"" + q + "\"") + "&page=1";
+      let json;
+      let afterFilter = (t) => t;
       const checked = checkFilterQuery("agent_id:" + Number(me) + " AND " + open);
-      if (checked.error) return checked;
-      const json = await ctx.get("Ticket filter", "/tickets/filter?query=" + encodeURIComponent("\"" + checked.query + "\"") + "&page=1");
-      const tickets = list(json, "tickets").map((t) => formatTicketRow(t, labels)).filter(Boolean).slice(0, MAX_LIST_RESULTS);
-      const total = typeof json.total === "number" ? json.total : tickets.length;
+      try {
+        if (checked.error) throw Object.assign(new Error(checked.error), { status: 400 });
+        json = await ctx.get("Ticket filter", filterUrl(checked.query));
+      } catch (err) {
+        // A long list of statuses can make the filter too big or not accepted:
+        // ask for the agent's tickets alone, then leave out Resolved and Closed here.
+        if (!err || err.status !== 400) throw new Error("Reading your tickets: " + (err && err.message ? err.message : String(err)), { cause: err });
+        json = await step("Reading your tickets", () => ctx.get("Ticket filter", filterUrl("agent_id:" + Number(me))));
+        afterFilter = (t) => t.filter((x) => x && x.status !== 4 && x.status !== 5 && !/^(?:resolved|closed)$/i.test(String(labels.status[x.status] || "")));
+      }
+      const all = afterFilter(list(json, "tickets"));
+      const tickets = all.map((t) => formatTicketRow(t, labels)).filter(Boolean).slice(0, MAX_LIST_RESULTS);
+      const total = all.length !== list(json, "tickets").length || typeof json.total !== "number" ? all.length : json.total;
       return { label: `your ${total} open ticket${total === 1 ? "" : "s"}`, data: { agent_id: Number(me), total, tickets } };
     }
 

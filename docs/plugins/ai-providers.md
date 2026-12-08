@@ -105,6 +105,8 @@ After consent, admins can limit who uses it by turning on **Assignment required*
 > **Optional:** turn on "Assignment required" for the MSP++ enterprise app and assign the users who should have it.
 >
 > **Conditional Access:** the sign-in happens in a window inside MSP++, which can't prove the device is managed the way Edge does. If a policy requires a compliant or managed device, sign-in fails with error 53000; the app may need to be excluded from that policy.
+>
+> **Passkeys and security keys** (AI Features 0.8.12.3+, Windows): the sign-in window supports passkeys, Windows Hello and FIDO2 security keys. It identifies itself to Microsoft as Chrome, since Entra hides the passkey option from other browsers. If you have several passkeys for the site, MSP++ asks which account to use.
 
 ### Using your own app registration
 

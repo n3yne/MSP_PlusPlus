@@ -802,6 +802,41 @@ describe("ai-features providers", () => {
     jest.dontMock("electron");
   });
 
+  test("sign-in window's profile gets a Chrome user agent and a passkey account chooser", async () => {
+    settings = { aiProvider: "m365copilot", aiM365TenantId: TENANT, aiM365ClientId: CLIENT };
+    const listeners = {};
+    const ses = { setUserAgent: jest.fn(), on: (ev, fn) => { listeners[ev] = fn; } };
+    const showMessageBox = jest.fn(async () => ({ response: 1 }));
+    jest.resetModules();
+    jest.doMock("electron", () => ({
+      session: { fromPartition: jest.fn(() => ses) },
+      dialog: { showMessageBox },
+      BrowserWindow: class {
+        constructor() { this.webContents = { on() {}, setWindowOpenHandler() {} }; }
+        static getFocusedWindow() { return null; }
+        on() {}
+        loadURL() { return new Promise(() => {}); }
+        isDestroyed() { return false; }
+        close() {}
+      },
+    }), { virtual: true });
+    initPlugin();
+    handlers["m365-sign-in"]({ tenant: TENANT, clientId: CLIENT }).catch(() => {});
+    await new Promise((r) => setImmediate(r));
+    const ua = ses.setUserAgent.mock.calls[0][0];
+    expect(ua).toContain("Chrome/");
+    expect(ua).not.toContain("Electron");
+    const one = jest.fn();
+    await listeners["select-webauthn-account"]({}, { accounts: [{ credentialId: "a" }] }, one);
+    await new Promise((r) => setImmediate(r));
+    expect(one).toHaveBeenCalledWith("a");
+    const two = jest.fn();
+    listeners["select-webauthn-account"]({}, { accounts: [{ credentialId: "a", name: "x" }, { credentialId: "b", name: "y" }] }, two);
+    await new Promise((r) => setImmediate(r));
+    expect(two).toHaveBeenCalledWith("b");
+    jest.dontMock("electron");
+  });
+
   test("sign-in opens Microsoft login with PKCE and exchanges the returned code", async () => {
     settings = { aiProvider: "m365copilot", aiM365TenantId: "", aiM365ClientId: "" };
     let win;

@@ -795,3 +795,51 @@ describe("ai-assistant chats", () => {
     }
   });
 });
+
+describe("ai-assistant raw chat", () => {
+  const tools = [{ name: "get_ticket", parameters: { type: "object", properties: {} } }];
+
+  test("tool loop records instructions, question, lookups and replies", async () => {
+    const replies = [
+      { text: "", toolCalls: [{ id: "c1", name: "get_ticket", arguments: { ticket_id: 7 } }] },
+      { text: "Done.", toolCalls: [] },
+    ];
+    const res = await aa.runToolLoop({ system: "SYS", question: "q?", tools }, {
+      chat: async () => replies.shift(),
+      lookup: async () => ({ label: "ticket #7", content: "Ticket #7: printer" }),
+    });
+    expect(res.raw).toEqual([
+      { role: "system", text: "SYS" },
+      { role: "sent", text: "q?" },
+      { role: "reply", text: '→ get_ticket {"ticket_id":7}' },
+      { role: "sent", text: "Result of get_ticket:\nTicket #7: printer" },
+      { role: "reply", text: "Done." },
+    ]);
+  });
+
+  test("negotiation records each prompt and the unmodified reply", async () => {
+    const replies = ['LOOKUP [{"tool":"get_ticket","args":{"ticket_id":3}}]', "All good."];
+    const res = await aa.runNegotiation({ question: "q", tools }, {
+      complete: async () => ({ result: replies.shift() }),
+      lookup: async () => ({ label: "ticket #3", content: "T3" }),
+    });
+    expect(res.raw.map((e) => e.role)).toEqual(["sent", "reply", "sent", "reply"]);
+    expect(res.raw[1].text).toBe('LOOKUP [{"tool":"get_ticket","args":{"ticket_id":3}}]');
+    expect(res.raw[2].text).toContain("T3");
+    expect(res.raw[3].text).toBe("All good.");
+  });
+
+  test("cleanRaw cuts long entries and the total, and drops bad ones", () => {
+    const out = aa.cleanRaw([{ role: "sent", text: "x".repeat(70000) }, null, { role: "bogus", text: "hi" }]);
+    expect(out[0].text.length).toBeLessThan(60200);
+    expect(out[0].text).toContain("more characters");
+    expect(out[1]).toEqual({ role: "sent", text: "hi" });
+    const many = aa.cleanRaw(Array.from({ length: 10 }, () => ({ role: "sent", text: "y".repeat(59000) })));
+    expect(many[many.length - 1].text).toContain("rest not shown");
+  });
+
+  test("raw chat is never kept in the saved chat", () => {
+    const chat = aa.sanitizeChat({ id: aa.newChatId(), messages: [{ role: "assistant", text: "a", raw: [{ role: "sent", text: "secret" }] }] });
+    expect(JSON.stringify(chat)).not.toContain("secret");
+  });
+});

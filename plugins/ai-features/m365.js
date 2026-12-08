@@ -221,9 +221,28 @@ function createM365Client(api) {
     return i >= 0 && i < accounts.length ? accounts[i].credentialId : null;
   }
 
+  // Windows device sign-on (api.windowsSso, app 0.8.6+): sends Windows' proof of
+  // the PC to Microsoft's sign-in pages, as Edge does, so a "compliant device"
+  // Conditional Access policy lets sign-in through. Follows Settings > General >
+  // Use Windows Device Sign-On (windowsDeviceSignOn, app 0.8.10+; older versions
+  // use this plugin's aiWebDeviceSso). Applied at each sign-in so a changed
+  // setting takes effect straight away.
+  function applyDeviceSso() {
+    if (!api.windowsSso) return false;
+    try {
+      const s = (api.getSettings && api.getSettings()) || {};
+      const on = typeof s.windowsDeviceSignOn === "boolean" ? s.windowsDeviceSignOn : s.aiWebDeviceSso !== false;
+      return api.windowsSso.setForPartition(AUTH_PARTITION, on);
+    } catch (err) {
+      api.log("Windows device sign-on unavailable for Microsoft sign-in:", err && err.message ? err.message : String(err));
+      return false;
+    }
+  }
+
   function promptForCode(tenant, clientId, challenge, state) {
     const electron = require("electron");
     prepareAuthSession(electron);
+    applyDeviceSso();
     const authUrl =
       `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize?` +
       new URLSearchParams({

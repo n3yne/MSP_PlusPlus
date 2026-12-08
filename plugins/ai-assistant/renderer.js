@@ -27,6 +27,8 @@
   // website each round is another Send, so it gets fewer.
   const MAX_NEGOTIATION_ROUNDS = 3;
   const MAX_WEBSITE_ROUNDS = 2;
+  const RAW_ENTRY_CHARS = 60000;
+  const RAW_TOTAL_CHARS = 300000;
   const MAX_HISTORY_MESSAGES = 6;
   const MAX_HISTORY_CHARS = 2000;
   const MAX_QUESTION_CHARS = 2000;
@@ -324,13 +326,16 @@
     const results = (opts.results || []).slice();
     const done = new Set(results.map((r) => lookupKey(r)));
     let rounds = 0;
+    const raw = [];
     for (;;) {
       const lookupsLeft = rounds >= maxRounds ? 0 : Math.max(0, maxLookups - results.length);
       const prompt = buildGatherPrompt(opts.question, opts.history, results.filter((r) => !r.error),
         Object.assign({}, opts.promptOptions, { tools: opts.tools || [], lookupsLeft }), opts.maxChars);
+      raw.push({ role: "sent", text: prompt });
       const res = await deps.complete(prompt, rounds);
       if (!res || res.error) throw new Error((res && res.error) || "The AI returned nothing.");
       const text = String(res.result || "");
+      raw.push({ role: "reply", text });
       const asked = lookupsLeft > 0 ? parseLookupRequest(text, names) : [];
       const fresh = asked.filter((st) => !done.has(lookupKey(st))).slice(0, lookupsLeft);
       if (!fresh.length) {
@@ -338,7 +343,7 @@
         const answer = stripLookupRequest(text) || (failed.length
           ? "I couldn't answer because a lookup failed: " + failed.map((r) => r.tool + ": " + r.error).join("; ")
           : "I'd need more data than I can look up for one question to answer that. Try a narrower question, or include a ticket number or email address.");
-        return { text: answer, results, rounds };
+        return { text: answer, results, rounds, raw };
       }
       rounds++;
       if (deps.onRequest) deps.onRequest(fresh, rounds);
@@ -357,6 +362,8 @@
     const maxRounds = opts.maxRounds || MAX_ROUNDS;
     const messages = historyToMessages(opts.history).concat([{ role: "user", text: opts.question }]);
     const fetched = [];
+    const raw = [{ role: "system", text: String(opts.system || "") }].concat(
+      messages.map((m) => ({ role: m.role === "assistant" ? "reply" : "sent", text: String(m.text || "") })));
     let used = 0;
     let last = null;
     for (let round = 0; round < maxRounds; round++) {
@@ -364,7 +371,8 @@
       last = await deps.chat({ system: opts.system, messages, tools: opts.tools, toolChoice: finalRound ? "none" : "auto" });
       if (!last || last.error) throw new Error((last && last.error) || "The AI returned nothing.");
       const calls = Array.isArray(last.toolCalls) ? last.toolCalls : [];
-      if (!calls.length || finalRound) return { text: String(last.text || ""), fetched };
+      raw.push({ role: "reply", text: rawReply(last.text, calls) });
+      if (!calls.length || finalRound) return { text: String(last.text || ""), fetched, raw };
       messages.push({ role: "assistant", text: String(last.text || ""), toolCalls: calls });
       for (const call of calls) {
         let content;
@@ -378,9 +386,35 @@
           fetched.push({ tool: call.name, label: r.label || call.name, link: r.link || "", error: r.error || "" });
         }
         messages.push({ role: "tool", id: call.id, name: call.name, content });
+        raw.push({ role: "sent", text: "Result of " + call.name + ":\n" + content });
       }
     }
-    return { text: String((last && last.text) || ""), fetched };
+    return { text: String((last && last.text) || ""), fetched, raw };
+  }
+
+  // What the AI said in a tool-calling round, including the lookups it asked for.
+  function rawReply(text, calls) {
+    const asked = (calls || []).map((c) => "→ " + c.name + " " + JSON.stringify(c.arguments || {})).join("\n");
+    return [String(text || "").trim(), asked].filter(Boolean).join("\n") || "(no text)";
+  }
+
+  // Keeps a raw chat small enough to hold in memory: whole entries, each cut
+  // at RAW_ENTRY_CHARS, at most RAW_TOTAL_CHARS overall (oldest kept first).
+  function cleanRaw(raw) {
+    const out = [];
+    let total = 0;
+    for (const e of Array.isArray(raw) ? raw : []) {
+      if (!e || typeof e.text !== "string") continue;
+      const role = e.role === "system" || e.role === "sent" || e.role === "reply" ? e.role : "sent";
+      let text = e.text.length > RAW_ENTRY_CHARS ? e.text.substring(0, RAW_ENTRY_CHARS) + "\n… (cut, " + (e.text.length - RAW_ENTRY_CHARS) + " more characters)" : e.text;
+      if (total + text.length > RAW_TOTAL_CHARS) {
+        out.push({ role, text: "… (rest not shown, the raw chat is over " + RAW_TOTAL_CHARS + " characters)" });
+        break;
+      }
+      total += text.length;
+      out.push({ role, text });
+    }
+    return out;
   }
 
   function escapeHtml(s) {
@@ -637,6 +671,7 @@
   const lib = {
     newChatId, chatTitle, sanitizeChat, sanitizeStore, pruneStore, historyFromMessages, tabToRetire, historyDate,
     MAX_OPEN_CHATS, MAX_CLOSED_CHATS, MAX_CHAT_MESSAGES, KEEP_DAYS_CHOICES, DEFAULT_KEEP_DAYS,
+    cleanRaw, rawReply,
     extractTicketIds, extractEmails, wantsAssets, formatHistory, historyToMessages, buildSystemPrompt, answerRules,
     ONLY_PROVIDED_RULE, MAX_CUSTOM_INSTRUCTIONS,
     wantsMyTickets, planGather, requesterIdsFrom, followUpLookups, fitResults, buildGatherPrompt, runToolLoop, answerToHtml,
@@ -743,7 +778,16 @@
   // ===================== Saving =====================
 
   let saveTimer = null;
-  function storeToSave() { return { version: 1, activeId, chats }; }
+  // The raw chat stays in memory: leave it out of what is sent to be saved.
+  function storeToSave() {
+    return {
+      version: 1,
+      activeId,
+      chats: chats.map((c) => Object.assign({}, c, {
+        messages: c.messages.map((m) => (m.raw ? Object.assign({}, m, { raw: undefined }) : m)),
+      })),
+    };
+  }
   function scheduleSave() {
     if (!loaded || loadFailed) return;
     clearTimeout(saveTimer);
@@ -799,7 +843,7 @@
     if (m.role === "user") {
       appendMessage(el, "user", "<p>" + escapeHtml(m.text).replace(/\n/g, "<br>") + "</p>");
     } else if (m.role === "assistant") {
-      renderAnswer(appendMessage(el, "assistant", ""), m.text, m.fetched, m.linkBase, m.toolMode);
+      renderAnswer(appendMessage(el, "assistant", ""), m.text, m.fetched, m.linkBase, m.toolMode, m.raw);
     } else if (m.role === "error") {
       appendMessage(el, "assistant", '<p class="aa-error">' + escapeHtml(m.text) + "</p>");
     }
@@ -1220,6 +1264,7 @@
 
       let answer;
       let fetched;
+      let raw;
       if (info.tools === true) {
         const result = await runToolLoop({
           system: buildSystemPrompt(Object.assign({ siteName, today, openTicketId: openId }, promptSettings)),
@@ -1241,6 +1286,7 @@
         if (stale()) return;
         answer = result.text;
         fetched = result.fetched;
+        raw = result.raw;
       } else {
         // Gather what the question names, then let the AI ask for more.
         const offered = new Set(target.tools.map((t) => t.name));
@@ -1293,12 +1339,15 @@
         });
         if (stale()) return;
         answer = result.text;
+        raw = result.raw;
         fetched = result.results.map((x) => ({ tool: x.tool, label: x.label || x.tool, link: x.link || "", error: x.error || "" }));
       }
 
       if (!String(answer || "").trim()) answer = "I couldn't come up with an answer. Try rephrasing the question.";
-      renderAnswer(reply, answer, fetched, target.linkBase, info.tools === true);
-      finishTurn(chat, { role: "assistant", text: answer, fetched, linkBase: target.linkBase, toolMode: info.tools === true });
+      // The raw chat stays in memory with the message; it is never saved to chats.json.
+      raw = cleanRaw(raw);
+      renderAnswer(reply, answer, fetched, target.linkBase, info.tools === true, raw);
+      finishTurn(chat, { role: "assistant", text: answer, fetched, linkBase: target.linkBase, toolMode: info.tools === true, raw });
     } catch (err) {
       if (stale()) return;
       const message = err && err.message ? err.message : String(err);
@@ -1343,7 +1392,7 @@
     if (/^https?:\/\//i.test(url || "")) api.browser.newTab(url);
   }
 
-  function renderAnswer(el, text, fetched, linkBase, toolMode) {
+  function renderAnswer(el, text, fetched, linkBase, toolMode, raw) {
     const items = (fetched || []).map(function (f, i) {
       const label = escapeHtml(f.label);
       const body = f.link ? '<a href="#" class="aa-fetched-link" data-i="' + i + '">' + label + "</a>" : label;
@@ -1353,9 +1402,17 @@
     const fetchedHtml = items
       ? '<div class="aa-fetched"><div class="aa-fetched-title">Looked up (and sent to the AI)</div><ul>' + items + "</ul></div>"
       : '<p class="aa-meta">' + (toolMode ? "Answered without looking anything up." : "Nothing was looked up. Mention a ticket number or an email address, or open a ticket.") + "</p>";
+    const rawHtml = raw && raw.length
+      ? '<details class="aa-raw"><summary>Raw chat with the AI (' + raw.length + ' message' + (raw.length === 1 ? "" : "s") + ")</summary>" +
+        '<div class="aa-raw-note">Exactly what MSP++ sent and what the AI replied, before MSP++ tidied the answer. Kept only until MSP++ is closed; not saved.</div>' +
+        raw.map(function (e) {
+          const who = e.role === "system" ? "Instructions sent to the AI" : e.role === "reply" ? "AI replied" : "Sent to the AI";
+          return '<div class="aa-raw-entry aa-raw-' + e.role + '"><div class="aa-raw-who">' + who + "</div><pre>" + escapeHtml(e.text) + "</pre></div>";
+        }).join("") + "</details>"
+      : "";
     el.innerHTML =
       '<div class="aa-answer">' + answerToHtml(text, linkBase) + "</div>" +
-      fetchedHtml +
+      fetchedHtml + rawHtml +
       '<div class="aa-actions">' +
       '<button type="button" class="btn btn-small btn-secondary aa-copy">📋 Copy</button>' +
       (api.notes && api.notes.isAvailable()

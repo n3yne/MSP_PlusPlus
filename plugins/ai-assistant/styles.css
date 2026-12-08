@@ -486,3 +486,43 @@
   border-radius: 4px;
   resize: vertical;
 }
+
+.aa-raw {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.aa-raw summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.aa-raw-note {
+  margin: 4px 0;
+}
+
+.aa-raw-entry {
+  margin-top: 6px;
+  border-left: 3px solid var(--border);
+  padding-left: 6px;
+}
+
+.aa-raw-reply {
+  border-left-color: var(--accent, var(--border));
+}
+
+.aa-raw-who {
+  font-weight: 600;
+}
+
+.aa-raw pre {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow: auto;
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  user-select: text;
+}

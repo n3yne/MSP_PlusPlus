@@ -139,6 +139,23 @@ describe("freshservice ticket-statuses handler", () => {
     expect(scanned.statuses.filter((s) => s.source === "unnamed").map((s) => s.value)).toEqual([7, 8]);
   });
 
+  test("a scan survives Freshservice refusing a status id the account doesn't have", async () => {
+    const filterUrls = [];
+    global.fetch = jest.fn(async (url) => {
+      if (url.includes("/ticket_form_fields")) return jsonResponse(FORM);
+      if (url.includes("/tickets/filter")) {
+        filterUrls.push(decodeURIComponent(url));
+        if (filterUrls.length === 1) return jsonResponse({ errors: [{ field: "status", message: "It should be one of these values: '6,10,7,2,3,4,5'" }] }, 400);
+        return jsonResponse({ total: 1, tickets: [{ id: 1, status: 7 }] });
+      }
+      return jsonResponse({}, 404);
+    });
+    const scanned = await handlers["ticket-statuses"]({ scan: true });
+    expect(scanned.warnings).toEqual([]);
+    expect(filterUrls[1]).toContain("(status:6 OR status:10 OR status:7)");
+    expect(scanned.statuses.filter((s) => s.source === "unnamed").map((s) => s.value)).toEqual([6, 7, 10]);
+  });
+
   test("typed names reach previews, search results and quick actions", async () => {
     settings.fsStatusNames = { 7: "Awaiting Vendor" };
     global.fetch = jest.fn(async (url) => {

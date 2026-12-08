@@ -398,6 +398,16 @@ function checkFilterQuery(raw) {
   return { query: q };
 }
 
+// Freshservice answers a ticket filter naming a status the account doesn't
+// have with 400 "status: It should be one of these values: '6,10,7,2,3,4,5'".
+// → the numbers it lists, or null when the message has no such list.
+function allowedStatuses(message) {
+  const m = /one of these values:\s*'([\d,\s]+)'/i.exec(String(message || ""));
+  if (!m) return null;
+  const nums = m[1].split(",").map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0);
+  return nums.length ? nums : null;
+}
+
 // ===== Running a lookup =====
 
 function trimResult(value, max) {
@@ -477,18 +487,28 @@ async function runLookup(ctx, tool, rawArgs) {
         try { return await fn(); } catch (err) { throw new Error(what + ": " + (err && err.message ? err.message : String(err)), { cause: err }); }
       };
       const me = await step("Finding your agent id (agents/me)", () => ctx.myAgentId());
-      const labels = await ctx.labels();
+      const [labels, openQuery] = await Promise.all([ctx.labels(), ctx.openStatusQuery()]);
       const isClosed = (t) => t.status === 4 || t.status === 5 || /^(?:resolved|closed)$/i.test(String(labels.status[t.status] || ""));
       const filterUrl = (q, page) => "/tickets/filter?query=" + encodeURIComponent("\"" + q + "\"") + "&page=" + page;
-      // Every status but Resolved and Closed: 2 (Open), 3 (Pending) and anything
-      // above 5, whatever custom statuses the account has and whether or not
-      // their names could be read. Custom statuses named Resolved or Closed are
-      // dropped below. Up to MY_TICKET_PAGES pages of 30.
-      const checked = checkFilterQuery("agent_id:" + Number(me) + " AND (status:2 OR status:3 OR status:>5)");
+      // Every status but Resolved and Closed: each open status the account's form
+      // names, plus everything above the highest one (see slaOpenStatusQuery). If
+      // Freshservice says a status doesn't exist (400 with the list it has), ask
+      // again naming only the open ones from its list. Statuses named Resolved or
+      // Closed are dropped below. Up to MY_TICKET_PAGES pages of 30.
+      let checked = checkFilterQuery("agent_id:" + Number(me) + " AND " + openQuery);
       let rows = [];
       let apiTotal = null;
       for (let page = 1; page <= MY_TICKET_PAGES; page++) {
-        const json = await step("Reading your tickets (query " + checked.query + ", page " + page + ")", () => ctx.get("Ticket filter", filterUrl(checked.query, page)));
+        let json;
+        try {
+          json = await ctx.get("Ticket filter", filterUrl(checked.query, page));
+        } catch (err) {
+          const valid = err && err.status === 400 && page === 1 ? allowedStatuses(err.message) : null;
+          if (!valid) throw new Error("Reading your tickets (query " + checked.query + ", page " + page + "): " + (err && err.message ? err.message : String(err)), { cause: err });
+          const named = valid.filter((n) => n !== 4 && n !== 5 && !/^(?:resolved|closed)$/i.test(String(labels.status[n] || "")));
+          checked = checkFilterQuery("agent_id:" + Number(me) + " AND (" + named.map((n) => "status:" + n).join(" OR ") + ")");
+          json = await step("Reading your tickets (query " + checked.query + ", page " + page + ")", () => ctx.get("Ticket filter", filterUrl(checked.query, page)));
+        }
         const got = list(json, "tickets");
         rows = rows.concat(got);
         if (typeof json.total === "number") apiTotal = json.total;
@@ -632,6 +652,7 @@ module.exports = {
   statusHint,
   lookup,
   runLookup,
+  allowedStatuses,
   checkFilterQuery,
   cleanTerm,
   cleanEmail,

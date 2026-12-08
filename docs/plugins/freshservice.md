@@ -60,7 +60,7 @@ Freshservice's API doesn't always name custom statuses. A status nobody has name
 
 - Every known status is listed with its number. Ones marked **not named by Freshservice** are custom statuses the API left unnamed. Resolved and Closed are marked **finished**.
 - Type a name in a status's box to use it everywhere. Leave the box empty to use Freshservice's own name. You can rename a standard status too.
-- **Look for other statuses** looks through tickets (up to 90, through the ticket filter) for status numbers above 5 that aren't listed yet. Statuses on tickets MSP++ has read since it started are listed even without a scan.
+- **Look for other statuses** looks through tickets (up to 90, through the ticket filter) for status numbers above 5 that aren't listed yet. Statuses on tickets MSP++ has read since it started are listed even without a scan. If Freshservice refuses a status number the account doesn't have, the scan uses the list of statuses Freshservice gives back instead, and lists any it finds that the form didn't name.
 
 ### Which statuses stop the SLA clock
 

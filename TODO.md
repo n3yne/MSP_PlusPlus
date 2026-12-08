@@ -33,7 +33,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
   - [ ] SLA Countdown
   - [ ] Ticket Notifications
   - [ ] Ticket Search
-  - [ ] Time Tracker (Freshservice logging, ConnectWise fill-in, daily summary, Freshservice timer sync 0.8.12.1, live pick-up 0.8.12.2)
+  - [ ] Time Tracker (Freshservice logging, ConnectWise fill-in, daily summary, Freshservice timer sync 0.8.12.1, live pick-up 0.8.12.2, today-only timers: Freshservice 0.8.13.0)
   - [ ] Follow-up Reminders
   - [ ] Bookmarks Bar
   - [ ] Tree Style Tabs

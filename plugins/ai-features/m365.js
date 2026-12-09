@@ -52,6 +52,18 @@ const DEFAULT_TENANT = "organizations";
 const TENANT_PATTERN = /^[a-zA-Z0-9.-]{1,100}$/;
 const CLIENT_ID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
+// Entra errors that mean the stored sign-in can't be refreshed any more and the
+// user has to sign in again (expired or revoked refresh token, sign-in frequency
+// or other Conditional Access checks, password change, MFA needed).
+const REAUTH_ERRORS = new Set(["invalid_grant", "interaction_required", "login_required", "consent_required"]);
+const REAUTH_CODES = new Set(["50173", "50076", "50078", "50079", "50132", "50133", "70000", "70008", "70043", "700082"]);
+
+function isReauthError(error, description) {
+  if (REAUTH_ERRORS.has(String(error || ""))) return true;
+  const m = /AADSTS(\d+)/.exec(String(description || ""));
+  return !!(m && REAUTH_CODES.has(m[1]));
+}
+
 function base64url(buf) {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
@@ -149,7 +161,9 @@ function createM365Client(api) {
     const json = await resp.json().catch(() => ({}));
     if (!resp.ok || !json.access_token) {
       const detail = json.error_description || json.error || `HTTP ${resp.status}`;
-      throw new Error("Microsoft sign-in failed: " + String(detail).split("\r\n")[0].substring(0, 200));
+      const err = new Error("Microsoft sign-in failed: " + String(detail).split("\r\n")[0].substring(0, 200));
+      if (isReauthError(json.error, json.error_description)) err.reauth = true;
+      throw err;
     }
     return json;
   }
@@ -361,7 +375,9 @@ function createM365Client(api) {
         scope: COPILOT_SCOPES,
       });
     } catch (err) {
-      throw new Error(err.message + " — sign in again under Settings → AI Features.", { cause: err });
+      const wrapped = new Error(err.message + " — sign in again under Settings → AI Features.", { cause: err });
+      if (err.reauth) wrapped.reauth = true;
+      throw wrapped;
     }
     storeTokens(tenant, clientId, json);
     return memory.accessToken;
@@ -395,6 +411,33 @@ function createM365Client(api) {
   // own Microsoft 365 data only.
   async function chat(prompt, tenant, clientId) {
     try {
+      return await chatRefreshing(prompt, tenant, clientId);
+    } catch (err) {
+      if (!err.reauth) throw err;
+      // The stored sign-in can't be refreshed (e.g. AADSTS70043 sign-in frequency).
+      // Open the Microsoft sign-in window once, then retry the question once. If
+      // the user cancels or sign-in fails, the original message stays as the error.
+      try {
+        await reauthenticate(tenant, clientId);
+      } catch (signInErr) {
+        api.log("Microsoft re-sign-in did not complete:", signInErr.message);
+        throw err;
+      }
+      return chatRefreshing(prompt, tenant, clientId);
+    }
+  }
+
+  // Several questions can fail at once; they share one sign-in window.
+  let reauthPending = null;
+  function reauthenticate(tenant, clientId) {
+    if (!reauthPending) {
+      reauthPending = signIn(tenant, clientId).finally(() => { reauthPending = null; });
+    }
+    return reauthPending;
+  }
+
+  async function chatRefreshing(prompt, tenant, clientId) {
+    try {
       return await chatOnce(prompt, await getAccessToken(tenant, clientId));
     } catch (err) {
       // The cached access token can be revoked before it expires; refresh once and retry.
@@ -422,6 +465,6 @@ function createM365Client(api) {
 }
 
 module.exports = {
-  createM365Client, cleanCopilotText, resolveConfig, adminConsentUrl,
+  createM365Client, cleanCopilotText, isReauthError, resolveConfig, adminConsentUrl,
   DEFAULT_CLIENT_ID, DEFAULT_TENANT, TENANT_PATTERN, CLIENT_ID_PATTERN,
 };

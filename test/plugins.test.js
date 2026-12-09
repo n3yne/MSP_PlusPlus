@@ -923,6 +923,94 @@ describe("ai-features providers", () => {
     jest.dontMock("electron");
   });
 
+  describe("Microsoft 365 Copilot re-sign-in when the refresh token is rejected", () => {
+    const EXPIRED = {
+      error: "invalid_grant",
+      error_description: "AADSTS70043: The refresh token has expired or is invalid due to sign-in frequency checks by conditional access.\r\nTrace ID: x",
+    };
+
+    function setup() {
+      settings = { aiProvider: "m365copilot", aiM365TenantId: TENANT, aiM365ClientId: CLIENT };
+      fs.writeFileSync(path.join(dataDir, "m365-token.dat"),
+        JSON.stringify({ tenant: TENANT, clientId: CLIENT, refreshToken: "rt-old", account: "a" }));
+      const state = { windows: [] };
+      jest.resetModules();
+      jest.doMock("electron", () => ({
+        BrowserWindow: class {
+          constructor() {
+            this.handlers = {}; this.destroyed = false; state.windows.push(this);
+            this.webContents = { on: (ev, fn) => { this.handlers[ev] = fn; }, setWindowOpenHandler: () => {} };
+          }
+          static getFocusedWindow() { return null; }
+          on(ev, fn) { this.handlers["win:" + ev] = fn; }
+          loadURL(url) { this.url = url; return Promise.resolve(); }
+          isDestroyed() { return this.destroyed; }
+          close() { this.destroyed = true; if (this.handlers["win:closed"]) this.handlers["win:closed"](); }
+        },
+      }), { virtual: true });
+      return state;
+    }
+
+    function completeSignIn(win) {
+      const st = new URL(win.url).searchParams.get("state");
+      win.handlers["will-redirect"]({ preventDefault() {} },
+        "https://login.microsoftonline.com/common/oauth2/nativeclient?code=abc&state=" + st);
+    }
+
+    test("opens the sign-in window, then retries the question", async () => {
+      const state = setup();
+      let refreshes = 0;
+      global.fetch = jest.fn(async (url, opts) => {
+        if (url.includes("/oauth2/v2.0/token")) {
+          const grant = new URLSearchParams(opts.body).get("grant_type");
+          if (grant === "refresh_token" && refreshes++ === 0) return jsonResponse(EXPIRED, 400);
+          return jsonResponse({ access_token: "at-new", refresh_token: "rt-new", expires_in: 3600 });
+        }
+        if (url.endsWith("/conversations")) return jsonResponse({ id: "c" });
+        return jsonResponse({ messages: [{ text: "q" }, { text: "Answer" }] });
+      });
+      initPlugin();
+      const pending = handlers.summarize({ text: "x", settings: { aiProvider: "m365copilot" } });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(state.windows).toHaveLength(1);
+      completeSignIn(state.windows[0]);
+      expect(await pending).toEqual({ result: "Answer" });
+      expect(state.windows).toHaveLength(1);
+      jest.dontMock("electron");
+    });
+
+    test("keeps the original message when the window is closed, and opens it only once", async () => {
+      const state = setup();
+      global.fetch = jest.fn(async () => jsonResponse(EXPIRED, 400));
+      initPlugin();
+      const pending = handlers.summarize({ text: "x", settings: { aiProvider: "m365copilot" } });
+      await new Promise((r) => setTimeout(r, 20));
+      state.windows[0].close();
+      const res = await pending;
+      expect(res.error).toMatch(/AADSTS70043/);
+      expect(res.error).toMatch(/sign in again under Settings/);
+      expect(state.windows).toHaveLength(1);
+      jest.dontMock("electron");
+    });
+
+    test("doesn't open the window for other failures", async () => {
+      const state = setup();
+      global.fetch = jest.fn(async () => jsonResponse({ error: "server_error", error_description: "AADSTS90033: busy" }, 500));
+      initPlugin();
+      const res = await handlers.summarize({ text: "x", settings: { aiProvider: "m365copilot" } });
+      expect(res.error).toMatch(/AADSTS90033/);
+      expect(state.windows).toHaveLength(0);
+      jest.dontMock("electron");
+    });
+
+    test("recognises the AADSTS codes and OAuth errors that need a new sign-in", () => {
+      const { isReauthError } = require("../plugins/ai-features/m365");
+      for (const code of ["70043", "70008", "50173", "50076"]) expect(isReauthError("", "AADSTS" + code + ": x")).toBe(true);
+      for (const e of ["invalid_grant", "interaction_required"]) expect(isReauthError(e, "")).toBe(true);
+      expect(isReauthError("server_error", "AADSTS90033: busy")).toBe(false);
+    });
+  });
+
   test("sign-in rejects a redirect with the wrong state", async () => {
     settings = {};
     let win;

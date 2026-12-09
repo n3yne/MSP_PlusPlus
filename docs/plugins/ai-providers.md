@@ -127,7 +127,7 @@ If your company would rather not consent to an app registered outside your tenan
 2. Leave **Directory (Tenant) ID** and **Application (Client) ID** empty, or enter your company's own if it has [its own registration](#using-your-own-app-registration). The tenant can be a GUID or a domain such as `contoso.onmicrosoft.com`.
 3. Click **Sign in** and complete the Microsoft sign-in window. If it says an admin needs to approve the app, send them the admin consent link.
 
-The sign-in is stored encrypted (in `plugins\ai-features\m365-token.dat`, never in `settings.json`) and refreshes by itself. **Sign out** removes it. The sign-in window uses its own browser profile, separate from your tabs. Changing either ID means signing in again.
+The sign-in is stored encrypted (in `plugins\ai-features\m365-token.dat`, never in `settings.json`) and refreshes by itself. **Sign out** removes it. If Microsoft refuses to refresh the sign-in (for example `AADSTS70043`, a Conditional Access sign-in frequency limit, or an expired or revoked token), AI Features 0.8.13.0+ opens the Microsoft sign-in window by itself, once, and asks your question again after you sign in. If you close the window, the error stays on screen and you can sign in under **Settings → AI Features**. The sign-in window uses its own browser profile, separate from your tabs. Changing either ID means signing in again.
 
 **Limits**
 

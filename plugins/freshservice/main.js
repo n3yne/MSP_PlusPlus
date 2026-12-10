@@ -1190,6 +1190,13 @@ module.exports = {
         labels: () => fieldLabels(conn),
         myAgentId: () => currentAgentId(conn),
         openStatusQuery: async () => slaOpenStatusQuery(await fieldLabels(conn)),
+        ticketBundle: async (id) => {
+          const [ticketJson, conversations] = await Promise.all([
+            apiGet(conn, `/tickets/${id}?include=requester`),
+            fetchConversations(conn, String(id)),
+          ]);
+          return { ticket: ticketJson.ticket || {}, conversations };
+        },
         ticketText: async (id) => {
           const [ticketJson, conversations, labels] = await Promise.all([
             apiGet(conn, `/tickets/${id}?include=requester`),

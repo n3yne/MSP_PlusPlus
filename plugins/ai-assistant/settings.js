@@ -172,7 +172,7 @@
         elMode.textContent = "";
         elMode.className = "";
       } else if (TOOL_PROVIDERS.includes(provider)) {
-        setLine(elMode, null, "With " + name + " the AI decides what to look up (up to 8 lookups per question).");
+        setLine(elMode, null, "With " + name + " the AI decides what to look up (up to 12 lookups per question).");
       } else {
         setLine(elMode, null, "With " + name + " the assistant first looks up the open ticket and any ticket numbers " +
           "and email addresses in your question. The AI can then ask for more lookups, which are sent back to it" +

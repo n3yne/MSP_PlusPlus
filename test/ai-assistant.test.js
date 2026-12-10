@@ -456,7 +456,7 @@ describe("ai-assistant negotiation loop", () => {
     expect(res.text).toBe("Bob has 2 open tickets.");
     expect(res.rounds).toBe(1);
     expect(res.results.map((r) => r.label)).toEqual(["ticket #1", "requester bob@x.com"]);
-    expect(prompts[0]).toContain("at most 7 lookups");
+    expect(prompts[0]).toContain("at most 11 lookups");
     expect(prompts[1]).toContain('<data source="requester bob@x.com">');
   });
 
@@ -548,6 +548,31 @@ describe("ai-assistant my tickets", () => {
     expect(data.total).toBe(34);
     expect(data.tickets).toHaveLength(30);
     expect(data.note).toMatch(/first 30 of 34/);
+  });
+
+  test("my_open_tickets lists all 30 tickets whole, not cut mid-list", async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => ({
+      id: 259000 + i, subject: "A fairly long ticket subject number " + i + " for a client", status: 3, priority: 1,
+      type: "Incident", requester_id: 21001789035, responder_id: 42, group_id: 21000210039,
+      created_at: "2026-12-10T00:55:59Z", updated_at: "2026-12-10T00:58:51Z", due_by: "2026-12-12T00:55:59Z", fr_due_by: "2026-12-10T13:55:59Z",
+    }));
+    const ctx = fakeCtx([["/tickets/filter", { total: 30, tickets: rows }]]);
+    const res = await fsTools.lookup(ctx, "my_open_tickets", {});
+    const data = JSON.parse(res.content);
+    expect(data.tickets).toHaveLength(30);
+    expect(res.content).not.toContain("cut short");
+  });
+
+  test("a list too big for the limit drops whole tickets and says how many", async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => ({ id: 1000 + i, subject: "S".repeat(290) + i, type: "I".repeat(290), status: 3, priority: 1, requester_id: 5, group_id: 6, due_by: "2026-12-12T00:55:59Z" }));
+    const ctx = fakeCtx([["/tickets/filter", { total: 30, tickets: rows }]]);
+    ctx.get = async () => ({ total: 30, tickets: rows });
+    const res = await fsTools.lookup(ctx, "filter_tickets", { query: "status:3" });
+    const data = JSON.parse(res.content);
+    expect(data.tickets.length).toBeLessThan(30);
+    expect(data.note).toMatch(new RegExp("only the first " + data.tickets.length + " of 30", "i"));
+    expect(data.note).toContain("search_ticket_activity");
+    expect(res.content).not.toContain("cut short");
   });
 
   test("my_open_tickets names the step that failed", async () => {
@@ -857,5 +882,131 @@ describe("ai-assistant raw chat", () => {
   test("raw chat is never kept in the saved chat", () => {
     const chat = aa.sanitizeChat({ id: aa.newChatId(), messages: [{ role: "assistant", text: "a", raw: [{ role: "sent", text: "secret" }] }] });
     expect(JSON.stringify(chat)).not.toContain("secret");
+  });
+});
+
+
+describe("freshservice search_ticket_activity lookup", () => {
+  const mkTicket = (id, subject, description, extra) => Object.assign({ id, subject, status: 2, description_text: description, requester: { name: "Pat Smith", email: "pat@example.com" } }, extra || {});
+  function activityCtx(bundles) {
+    const ctx = fakeCtx([["/tickets/filter", { total: Object.keys(bundles).length, tickets: Object.keys(bundles).map((id) => ({ id: Number(id), subject: bundles[id].ticket.subject, status: 2 })) }]]);
+    ctx.bundleCalls = [];
+    ctx.ticketBundle = async (id) => { ctx.bundleCalls.push(id); if (!bundles[id]) throw new Error("Ticket not found (404)."); return bundles[id]; };
+    return ctx;
+  }
+
+  test("is offered, and says to prefer it over get_ticket for many tickets", () => {
+    const tool = fsTools.TOOLS.find((t) => t.name === "search_ticket_activity");
+    expect(tool).toBeTruthy();
+    expect(tool.description).toMatch(/many tickets/i);
+    expect(fsTools.TOOLS.find((t) => t.name === "get_ticket").description).toContain("search_ticket_activity");
+  });
+
+  test("searches all the agent's open tickets for a word and returns only the hits, with where each was found", async () => {
+    const ctx = activityCtx({
+      1: { ticket: mkTicket(1, "Printing errors", "SQLFetch error in the payroll app"), conversations: [{ body_text: "Customer says Datapay is down since Monday.", created_at: "2026-12-09T10:00:00Z", private: false, incoming: true }] },
+      2: { ticket: mkTicket(2, "Weekly SOP", "Please submit"), conversations: [{ body_text: "Done, thanks", created_at: "2026-12-09T10:00:00Z" }] },
+      3: { ticket: mkTicket(3, "Hosted freeze", "User frozen in DATAPAY hosted session"), conversations: [] },
+    });
+    const res = await fsTools.lookup(ctx, "search_ticket_activity", { terms: "datapay" });
+    expect(res.error).toBeUndefined();
+    const data = JSON.parse(res.content);
+    expect(data.searched).toBe(3);
+    expect(data.matches.map((m) => m.id).sort()).toEqual([1, 3]);
+    const one = data.matches.find((m) => m.id === 1);
+    expect(one.hits[0]).toMatchObject({ where: "message from requester" });
+    expect(one.hits[0].text).toContain("Datapay is down");
+    expect(data.matches.find((m) => m.id === 3).hits[0].where).toBe("description");
+    expect(data.no_match).toEqual([2]);
+    expect(ctx.bundleCalls.sort()).toEqual([1, 2, 3]);
+  });
+
+  test("matches the requester's email domain and any of several words", async () => {
+    const ctx = activityCtx({
+      5: { ticket: mkTicket(5, "Login", "cannot log in", { requester: { name: "Lee", email: "lee@datapay.com" } }), conversations: [] },
+      6: { ticket: mkTicket(6, "Execupay hosted", "slow"), conversations: [] },
+    });
+    const res = await fsTools.lookup(ctx, "search_ticket_activity", { terms: "datapay | execupay" });
+    const data = JSON.parse(res.content);
+    expect(data.matches.map((m) => m.id).sort()).toEqual([5, 6]);
+    expect(data.matches.find((m) => m.id === 5).hits[0].where).toBe("requester");
+  });
+
+  test("searches only the ticket numbers it is given, at most 30", async () => {
+    const bundles = {};
+    for (let i = 1; i <= 40; i++) bundles[i] = { ticket: mkTicket(i, "T" + i, "text"), conversations: [] };
+    const ctx = activityCtx(bundles);
+    const res = await fsTools.lookup(ctx, "search_ticket_activity", { terms: "zzz", ticket_ids: Array.from({ length: 40 }, (_, i) => i + 1) });
+    const data = JSON.parse(res.content);
+    expect(ctx.bundleCalls).toHaveLength(30);
+    expect(data.searched).toBe(30);
+    expect(data.note).toMatch(/30/);
+    expect(ctx.calls.some((p) => p.startsWith("/tickets/filter"))).toBe(false);
+  });
+
+  test("without terms it returns a short digest of every ticket: description and latest replies", async () => {
+    const ctx = activityCtx({
+      1: { ticket: mkTicket(1, "A", "x".repeat(2000)), conversations: [
+        { body_text: "first", created_at: "2026-12-01T00:00:00Z" },
+        { body_text: "second", created_at: "2026-12-02T00:00:00Z" },
+        { body_text: "third " + "y".repeat(2000), created_at: "2026-12-03T00:00:00Z", private: true },
+      ] },
+    });
+    const res = await fsTools.lookup(ctx, "search_ticket_activity", {});
+    const data = JSON.parse(res.content);
+    const t = data.tickets[0];
+    expect(t.description.length).toBeLessThan(600);
+    expect(t.latest.map((l) => l.text.slice(0, 5))).toEqual(["secon", "third"]);
+    expect(t.latest[1].where).toBe("private note");
+  });
+
+  test("a ticket that fails to load is listed, not fatal", async () => {
+    const ctx = activityCtx({ 1: { ticket: mkTicket(1, "A", "Datapay"), conversations: [] } });
+    const res = await fsTools.lookup(ctx, "search_ticket_activity", { terms: "datapay", ticket_ids: [1, 99] });
+    const data = JSON.parse(res.content);
+    expect(data.matches).toHaveLength(1);
+    expect(data.failed).toEqual([{ id: 99, error: "Ticket not found (404)." }]);
+  });
+
+  test("stays under the size limit with a note when there are very many hits", async () => {
+    const bundles = {};
+    for (let i = 1; i <= 30; i++) bundles[i] = { ticket: mkTicket(i, "Ticket " + i, "datapay ".repeat(80)), conversations: Array.from({ length: 5 }, (_, k) => ({ body_text: "datapay " + "z".repeat(400), created_at: "2026-12-0" + (k + 1) + "T00:00:00Z" })) };
+    const ctx = activityCtx(bundles);
+    const res = await fsTools.lookup(ctx, "search_ticket_activity", { terms: "datapay" });
+    expect(res.content.length).toBeLessThanOrEqual(24500);
+    expect(res.content).not.toContain("cut short");
+    const data = JSON.parse(res.content);
+    expect(data.matches.length + (data.more_matches || 0)).toBe(30);
+  });
+
+  test("asks for terms of at least 2 letters", async () => {
+    const res = await fsTools.lookup(activityCtx({}), "search_ticket_activity", { terms: "a", ticket_ids: [1] });
+    expect(res.error).toMatch(/2 letters/);
+  });
+});
+
+describe("ai-assistant lookup budget and cut-short notices", () => {
+  test("allows 12 lookups a question", () => {
+    expect(aa.MAX_LOOKUPS).toBe(12);
+  });
+
+  test("tells the AI when results were cut to fit, naming which", () => {
+    const results = [{ tool: "get_ticket", label: "ticket #1", content: "x".repeat(5000) }, { tool: "x", label: "small", content: "short" }];
+    const short = aa.buildGatherPrompt("q", [], results, { today: "2026-12-10" }, 3000);
+    expect(short).toMatch(/Some of the data above was cut to fit/);
+    expect(short).toContain("ticket #1");
+    const full = aa.buildGatherPrompt("q", [], results, { today: "2026-12-10" }, 0);
+    expect(full).not.toMatch(/was cut to fit/);
+  });
+
+  test("tells the AI also when a result was already cut by the lookup itself", () => {
+    const results = [{ tool: "my_open_tickets", label: "your tickets", content: '{"tickets":[]}… (cut short)' }];
+    expect(aa.buildGatherPrompt("q", [], results, { today: "2026-12-10" }, 0)).toMatch(/cut to fit/);
+  });
+
+  test("the final round says why no more lookups are possible", () => {
+    const prompt = aa.buildGatherPrompt("q", [], [{ tool: "a", label: "a", content: "c" }], { today: "2026-12-10", tools: [{ name: "a", description: "d", parameters: {} }], lookupsLeft: 0, lookupsUsed: 12 }, 0);
+    expect(prompt).toMatch(/No more lookups are possible now/);
+    expect(prompt).toMatch(/limit for one question \(12 lookups\)/);
   });
 });

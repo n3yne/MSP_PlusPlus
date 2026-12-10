@@ -21,12 +21,12 @@
 (function () {
   "use strict";
 
-  const MAX_LOOKUPS = 8;
+  const MAX_LOOKUPS = 12;
   const MAX_ROUNDS = 6;
   // Rounds of "ask for lookups" for an AI without tool calling. On the Copilot
   // website each round is another Send, so it gets fewer.
-  const MAX_NEGOTIATION_ROUNDS = 3;
-  const MAX_WEBSITE_ROUNDS = 2;
+  const MAX_NEGOTIATION_ROUNDS = 4;
+  const MAX_WEBSITE_ROUNDS = 3;
   const RAW_ENTRY_CHARS = 60000;
   const RAW_TOTAL_CHARS = 300000;
   const MAX_HISTORY_MESSAGES = 6;
@@ -189,9 +189,21 @@
       if (!longest || longest.content.length <= 400) break;
       const cut = Math.min(remaining, longest.content.length - 400, Math.max(300, Math.ceil(remaining / out.length)));
       longest.content = longest.content.substring(0, longest.content.length - cut) + "… (cut short)";
+      longest.fitted = true;
       remaining -= cut;
     }
     return out;
+  }
+
+  // A line telling the AI which results are incomplete, so it says so instead of
+  // presenting a partial list as the whole: results cut by MSP++ to fit the
+  // prompt (fitted) or by the lookup itself (ends with "(cut short)").
+  function cutNotice(list) {
+    const cut = (list || []).filter((r) => r && (r.fitted || /\(cut short\)\s*$/.test(String(r.content || ""))));
+    if (!cut.length) return "";
+    return "\n\nNote: Some of the data above was cut to fit (" +
+      cut.map((r) => String(r.label || r.tool).replace(/["<>]/g, "")).join("; ") +
+      "), so those results are incomplete. Say so if it matters to the answer.";
   }
 
   // One line per lookup for a prompt: name(arg: type, …): what it does.
@@ -212,6 +224,7 @@
       "Ask for at most " + o.lookupsLeft + " lookup" + (o.lookupsLeft === 1 ? "" : "s") + " in one request. " +
       "The agent's tool will run them and send you the results with this question again. " +
       "Only ask when the data below can't answer the question; ids you need (requester_id, group_id) often appear in it. " +
+      "When a lookup below covers many records at once, use it rather than one lookup per record. " +
       "Lookups available (read-only):\n" + describeTools(o.tools);
   }
 
@@ -229,7 +242,9 @@
       const intro = canAsk
         ? "Below is data looked up from " + site + " for the agent's question so far."
         : o.tools
-          ? "Below is data looked up from " + site + " for the agent's question. No more lookups are possible now, so " +
+          ? "Below is data looked up from " + site + " for the agent's question. No more lookups are possible now" +
+            (o.lookupsUsed ? " (the limit for one question (" + o.lookupsUsed + " lookups) was reached)"
+              : o.roundsUsed ? " (the limit for one question (" + o.roundsUsed + " rounds of lookups) was reached)" : "") + ", so " +
             "answer from it, and say what is missing if it can't answer the question."
           : "Below is data looked up from " + site + " for the agent's question. You can't look up anything else, so if " +
             "the answer needs other data, say what to ask for (for example a ticket number or the person's email address).";
@@ -239,6 +254,7 @@
         answerRules(o) +
         (canAsk ? lookupInstructions(o) : "") +
         "\n\n" + data +
+        cutNotice(list) +
         (past ? "\n\nEarlier in this conversation:\n" + past : "") +
         "\n\nAgent's question:\n" + clip(question, MAX_QUESTION_CHARS);
     };
@@ -330,7 +346,12 @@
     for (;;) {
       const lookupsLeft = rounds >= maxRounds ? 0 : Math.max(0, maxLookups - results.length);
       const prompt = buildGatherPrompt(opts.question, opts.history, results.filter((r) => !r.error),
-        Object.assign({}, opts.promptOptions, { tools: opts.tools || [], lookupsLeft }), opts.maxChars);
+        Object.assign({}, opts.promptOptions, {
+          tools: opts.tools || [],
+          lookupsLeft,
+          lookupsUsed: lookupsLeft === 0 && results.length >= maxLookups ? results.length : 0,
+          roundsUsed: lookupsLeft === 0 && rounds >= maxRounds && results.length < maxLookups ? rounds : 0,
+        }), opts.maxChars);
       raw.push({ role: "sent", text: prompt });
       const res = await deps.complete(prompt, rounds);
       if (!res || res.error) throw new Error((res && res.error) || "The AI returned nothing.");

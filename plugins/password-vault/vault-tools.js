@@ -65,24 +65,40 @@ function generate(opts) {
 
 // Copies text and clears it after `seconds`, but only if the clipboard still
 // holds what we put there, so something copied since isn't wiped.
-// clipboard: { readText(), writeText(s) }; timers: { setTimeout, clearTimeout }
+// clipboard: { readText(), writeText(s) }, which may return promises (Electron 44
+// and later do) or plain values; timers: { setTimeout, clearTimeout }
 function createClipboardGuard(clipboard, timers) {
+  const swallow = (r) => { if (r && typeof r.catch === "function") r.catch(() => {}); };
   const t = timers || { setTimeout, clearTimeout };
   let pending = null; // { text, timer }
 
-  function clearNow() {
+  async function clearNow() {
     if (!pending) return false;
     t.clearTimeout(pending.timer);
     const text = pending.text;
     pending = null;
     let cleared = false;
     try {
-      if (clipboard.readText() === text) {
-        clipboard.writeText("");
+      if ((await clipboard.readText()) === text) {
+        await clipboard.writeText("");
         cleared = true;
       }
     } catch { /* clipboard busy: leave it */ }
     return cleared;
+  }
+
+  // For quitting, when there is no time to wait for the clipboard to be read:
+  // forget the pending copy and blank the clipboard at once. Only called while a
+  // copy is still pending, so the clipboard almost certainly still holds it.
+  function discard() {
+    if (!pending) return false;
+    t.clearTimeout(pending.timer);
+    pending = null;
+    try {
+      const r = typeof clipboard.clear === "function" ? clipboard.clear() : clipboard.writeText("");
+      if (r && typeof r.catch === "function") r.catch(() => {});
+    } catch { /* clipboard busy: leave it */ }
+    return true;
   }
 
   function copy(text, seconds) {
@@ -90,18 +106,18 @@ function createClipboardGuard(clipboard, timers) {
       t.clearTimeout(pending.timer);
       pending = null;
     }
-    clipboard.writeText(String(text));
+    swallow(clipboard.writeText(String(text)));
     if (seconds > 0) {
       const p = { text: String(text), timer: null };
       p.timer = t.setTimeout(function () {
-        if (pending === p) clearNow();
+        if (pending === p) clearNow().catch(() => {});
       }, seconds * 1000);
       if (p.timer && typeof p.timer.unref === "function") p.timer.unref();
       pending = p;
     }
   }
 
-  return { copy, clearNow, hasPending: () => !!pending };
+  return { copy, clearNow, discard, hasPending: () => !!pending };
 }
 
 module.exports = { generate, createClipboardGuard, WORDS, LOWER, UPPER, DIGITS, SYMBOLS };

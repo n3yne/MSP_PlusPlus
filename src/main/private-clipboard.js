@@ -44,7 +44,9 @@ function createPrivateClipboard(options) {
         console.warn("[PrivateClipboard] Private copy failed, copying normally:", e && e.message);
       }
     }
-    plainClipboard().writeText(s);
+    // Electron 44 and later return a promise here; a failed copy isn't worth a crash.
+    const r = plainClipboard().writeText(s);
+    if (r && typeof r.catch === "function") r.catch(() => {});
     return false;
   }
 

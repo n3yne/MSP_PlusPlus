@@ -748,11 +748,14 @@ function createCopilotWeb(api, deps) {
   }
 
   function copyPrompt(prompt) {
-    try { electron.clipboard.writeText(prompt); } catch { /* clipboard unavailable */ }
+    try { swallowRejection(electron.clipboard.writeText(prompt)); } catch { /* clipboard unavailable */ }
   }
 
-  function readClipboard() {
-    try { return electron.clipboard.readText() || ""; } catch { return ""; }
+  // Electron 44 and later return promises from the clipboard; older ones return values.
+  function swallowRejection(r) { if (r && typeof r.catch === "function") r.catch(() => {}); }
+
+  async function readClipboard() {
+    try { return (await electron.clipboard.readText()) || ""; } catch { return ""; }
   }
 
   // Waits for a new reply to finish and returns its text, or "" on timeout.
@@ -799,7 +802,7 @@ function createCopilotWeb(api, deps) {
     if (action === "details") {
       const d = await diagnose("page details requested");
       if (d) {
-        try { electron.clipboard.writeText(JSON.stringify(d, null, 1)); } catch { /* clipboard unavailable */ }
+        try { swallowRejection(electron.clipboard.writeText(JSON.stringify(d, null, 1))); } catch { /* clipboard unavailable */ }
       }
       setBar({
         mode: req.fallback ? "fallback" : "waiting",
@@ -817,7 +820,7 @@ function createCopilotWeb(api, deps) {
         selection: await page("selection"),
         probe: await page("probe", req.markdown ? "markdown" : undefined),
         base: req.base,
-        clipboard: readClipboard(),
+        clipboard: await readClipboard(),
         clipboardAtStart: req.clipboardAtStart,
         prompt: req.prompt,
       });
@@ -858,7 +861,7 @@ function createCopilotWeb(api, deps) {
     let reject;
     const done = new Promise((res, rej) => { resolve = res; reject = rej; });
     const req = {
-      prompt, resolve, reject, returnTo, base: { replyCount: 0, lastReply: "" }, clipboardAtStart: readClipboard(), fallback: false,
+      prompt, resolve, reject, returnTo, base: { replyCount: 0, lastReply: "" }, clipboardAtStart: await readClipboard(), fallback: false,
       // options.format "markdown": hand back the reply's links and formatting as Markdown.
       markdown: !!(options && options.format === "markdown"),
     };

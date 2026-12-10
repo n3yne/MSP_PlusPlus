@@ -112,6 +112,8 @@ The Store product ID (9NVJX5HK84G2) is set in the workflow, not a secret. The jo
 
 ## Betas in the Store
 
+**Plan for 0.8.15 onward:** every remaining 0.8 build is released as a beta (for example `v0.8.15-beta`, then `v0.8.16-beta` if fixes are needed) and these lead up to the 0.9.0 release. Only a beta that has been tried is promoted.
+
 A beta is a GitHub pre-release tagged with the coming version plus `-beta`, such as `v0.8.11-beta`. Its Store package goes to the **Beta package flight**, so only the people in its flight group get it. Everyone else keeps the current version. When the testers are happy, **Promote beta** releases that same build to everyone.
 
 ### Version numbers

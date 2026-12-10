@@ -4,7 +4,7 @@
 
 ## Run it
 
-Needs [Node.js](https://nodejs.org/) v22.22 or later, or v24 (CI and release builds use Node 24, the same major as the Node inside Electron 45).
+Needs [Node.js](https://nodejs.org/) v22.22 or later (CI and release builds use Node 26, the current LTS; the app itself runs on the Node 24 inside Electron 45).
 
 ```bash
 npm install

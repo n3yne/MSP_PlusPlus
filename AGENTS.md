@@ -13,7 +13,7 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 - `src/main/` main process (`main.js` is the entry point), `src/plugin-system/` plugin loading, directory and packages (`moved-plugins.json`), `src/windows/` main/Settings/child windows (HTML, `styles.css`, `renderer.js`, `settings_renderer.js`), `src/shared/` script-tag modules that are also `require()`d. Everything under `src/` is packaged automatically.
 - `plugins/<id>/` one folder per plugin; `native/` Windows native modules (SSO, Hello, clipboard); `scripts/` launch, native build, plugin directory build, smoke test; `test/` Jest; `docs/` wiki; `build/` Store tiles; `.claude/skills/` agent skills (diagnosing-bugs, tdd, improve-codebase-architecture, standards-and-spec-review; see its README).
 - Full table: [docs/building.md](docs/building.md#repository-layout). Plugin API and manifest: [docs/plugins.md](docs/plugins.md). Site plugins: [docs/sites.md](docs/sites.md). Files the app reads and writes: [docs/data-files.md](docs/data-files.md).
-- Commands: `npm start`, `npm run lint`, `npm test` (Node 22.22+ or 24; CI uses 24; Jest). Dev data folder on Linux is `~/.config/msp-pp`.
+- Commands: `npm start`, `npm run lint`, `npm test` (Node 22.22+, 24 or 26; CI uses 26; Jest). Dev data folder on Linux is `~/.config/msp-pp`.
 
 ## Working rules
 

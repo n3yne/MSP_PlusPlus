@@ -12,6 +12,7 @@
 //   get(what, pathAndQuery) → parsed JSON (throws a readable Error),
 //   labels()                → { status: {2: "Open"…}, priority: {…} },
 //   ticketText(id)          → the ticket and its conversations as text,
+//   ticketBundle(id)        → { ticket, conversations } as the API returns them,
 //   myAgentId()             → the id of the agent the API key belongs to,
 //   openStatusQuery()       → a filter for every status but Resolved and Closed,
 //   domain                  → the Freshservice host, for links,
@@ -20,6 +21,16 @@
 const MAX_RESULT_CHARS = 6000;
 const MAX_TICKET_TEXT_CHARS = 8000;
 const MAX_LIST_RESULTS = 30;
+// Ticket lists (30 rows, about 420 characters each) get more room than other results.
+const MAX_LIST_CHARS = 16000;
+const MAX_ACTIVITY_TICKETS = 30;
+const MAX_ACTIVITY_CHARS = 20000;
+const ACTIVITY_CONCURRENCY = 4;
+const MAX_ACTIVITY_TERMS = 5;
+const SNIPPET_CHARS = 240;
+const MAX_HITS_PER_TICKET = 3;
+const DIGEST_DESCRIPTION_CHARS = 400;
+const DIGEST_REPLY_CHARS = 400;
 const MAX_PEOPLE_RESULTS = 5;
 const MAX_ASSET_RESULTS = 10;
 const MAX_ARTICLE_RESULTS = 5;
@@ -36,7 +47,8 @@ const ID_SCHEMA = { type: "integer", minimum: 1 };
 const TOOL_LIST = [
   {
     name: "get_ticket",
-    description: "Read one Freshservice ticket: subject, status, priority, requester, agent, group, dates, description and its replies and notes.",
+    description: "Read one Freshservice ticket: subject, status, priority, requester, agent, group, dates, description and its replies and notes. " +
+      "For a question about many tickets, use search_ticket_activity instead of reading them one by one.",
     parameters: {
       type: "object",
       properties: { ticket_id: Object.assign({ description: "The ticket number, e.g. 4521." }, ID_SCHEMA) },
@@ -69,6 +81,22 @@ const TOOL_LIST = [
       "with priority, status, due dates and whether they're escalated, up to 30, plus the total. " +
       "Use this for \"my tickets\", \"my queue\" or \"what should I work on next\".",
     parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "search_ticket_activity",
+    description:
+      "Search the descriptions, replies and private notes of many tickets at once, for one or more words (separate alternatives with |, " +
+      "e.g. \"datapay | execupay\"). Also matches the requester's name and email. Returns only the tickets that mention them, with short " +
+      "excerpts and where each was found, plus the numbers that don't. Searches the agent's own open tickets by default, or the ticket_ids " +
+      "you give (up to 30). Without terms it returns a short digest of each ticket: the description and the latest two replies. " +
+      "Use this for a question about many tickets (\"which of my tickets are about X\"), not one get_ticket per ticket.",
+    parameters: {
+      type: "object",
+      properties: {
+        terms: { type: "string", description: "Words to look for, case-insensitive; alternatives separated by |. Leave out for a digest." },
+        ticket_ids: { type: "array", items: ID_SCHEMA, maxItems: MAX_ACTIVITY_TICKETS, description: "Ticket numbers to search instead of the agent's open tickets." },
+      },
+    },
   },
   {
     name: "find_requester",
@@ -449,6 +477,183 @@ async function findPeople(ctx, kind, args) {
   return { label: `${kind} “${name}”`, data: { [collection]: people, note: people.length ? undefined : "No " + kind + " matches that name." } };
 }
 
+// Puts as many whole ticket rows into data.tickets as fit MAX_LIST_CHARS, so a
+// long list is never cut in the middle of a row. data.note says how many were
+// left out and what to do about it. The list sits last in the JSON.
+function fitTickets(data, rows, total) {
+  let shown = rows.length;
+  const size = (n) => JSON.stringify(Object.assign({}, data, { note: "x".repeat(300), tickets: rows.slice(0, n) })).length;
+  while (shown > 0 && size(shown) > MAX_LIST_CHARS) shown--;
+  data.tickets = rows.slice(0, shown);
+  if (total > shown) {
+    data.note = `Only the first ${shown} of ${total} tickets are listed (size limit). To check the others for a word, use search_ticket_activity; ` +
+      "to read one, use get_ticket.";
+  }
+}
+
+// ===== Searching the activity of many tickets =====
+
+function activityTerms(raw) {
+  return String(raw == null ? "" : raw).split("|")
+    .map((t) => t.replace(/['"\\]/g, " ").replace(/\s+/g, " ").trim().toLowerCase().substring(0, MAX_TERM_CHARS))
+    .filter(Boolean)
+    .slice(0, MAX_ACTIVITY_TERMS);
+}
+
+function whereLabel(c) {
+  if (c.incoming) return "message from requester";
+  if (c.private) return "private note";
+  return "reply";
+}
+
+// ~240 characters around the first of the terms found in text, or "".
+function excerpt(text, terms) {
+  const flat = String(text || "").replace(/\s+/g, " ").trim();
+  const low = flat.toLowerCase();
+  let at = -1;
+  for (const t of terms) {
+    const i = low.indexOf(t);
+    if (i >= 0 && (at < 0 || i < at)) at = i;
+  }
+  if (at < 0) return "";
+  const start = Math.max(0, at - Math.floor(SNIPPET_CHARS / 3));
+  const piece = flat.substring(start, start + SNIPPET_CHARS);
+  return (start > 0 ? "…" : "") + piece + (start + SNIPPET_CHARS < flat.length ? "…" : "");
+}
+
+function requesterOf(ticket) {
+  const r = ticket && ticket.requester;
+  if (!r || typeof r !== "object") return { name: "", email: "" };
+  return { name: str(r.name || [r.first_name, r.last_name].filter(Boolean).join(" ")), email: str(r.primary_email || r.email) };
+}
+
+// One ticket's hits: the subject, requester, description, then each conversation.
+function ticketHits(ticket, conversations, terms) {
+  const hits = [];
+  const add = (where, text, date) => {
+    const found = excerpt(text, terms);
+    if (found) hits.push(compact({ where, date: str(date), text: found }));
+  };
+  add("subject", ticket.subject);
+  const who = requesterOf(ticket);
+  add("requester", who.name + " " + who.email);
+  add("description", bodyText(ticket, "description_text", "description"), ticket.created_at);
+  const sorted = (Array.isArray(conversations) ? conversations : [])
+    .slice().sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  for (const c of sorted) add(whereLabel(c), bodyText(c, "body_text", "body"), c.created_at);
+  return hits;
+}
+
+function ticketDigest(ticket, conversations, labels) {
+  const who = requesterOf(ticket);
+  const latest = (Array.isArray(conversations) ? conversations : [])
+    .slice().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")))
+    .map((c) => ({ c, text: clip(bodyText(c, "body_text", "body"), DIGEST_REPLY_CHARS) }))
+    .filter((x) => x.text)
+    .slice(-2)
+    .map((x) => compact({ where: whereLabel(x.c), date: str(x.c.created_at), text: x.text }));
+  return compact({
+    id: ticket.id,
+    subject: str(ticket.subject),
+    status: labels.status[ticket.status] || (Number.isInteger(ticket.status) ? "Status " + ticket.status : ""),
+    requester: who.name + (who.email ? " <" + who.email + ">" : ""),
+    description: clip(bodyText(ticket, "description_text", "description"), DIGEST_DESCRIPTION_CHARS),
+    latest,
+  });
+}
+
+// The agent's open ticket numbers, every page (see my_open_tickets).
+async function myOpenTicketIds(ctx) {
+  const res = await runLookup(ctx, "my_open_tickets", {});
+  if (res.error) throw new Error(res.error);
+  const ids = res.data.tickets.map((t) => t.id);
+  return { ids, total: res.data.total };
+}
+
+async function searchTicketActivity(ctx, args) {
+  const terms = activityTerms(args.terms);
+  if (args.terms != null && String(args.terms).trim() && !terms.length) return { error: "Give search words of at least 2 letters." };
+  if (terms.some((t) => t.length < 2)) return { error: "Give search words of at least 2 letters." };
+  if (typeof ctx.ticketBundle !== "function") return { error: "Searching ticket activity isn't available here." };
+
+  let ids;
+  let scope;
+  let scopeTotal;
+  if (Array.isArray(args.ticket_ids) && args.ticket_ids.length) {
+    ids = [...new Set(args.ticket_ids.map(toId).filter(Boolean))];
+    scope = "the tickets you named";
+    scopeTotal = ids.length;
+  } else {
+    const mine = await myOpenTicketIds(ctx);
+    ids = mine.ids;
+    scope = "your open tickets";
+    scopeTotal = mine.total;
+  }
+  const searched = ids.slice(0, MAX_ACTIVITY_TICKETS);
+  const labels = await ctx.labels();
+
+  // A few at a time: two API calls per ticket, so keep the burst small.
+  const found = new Array(searched.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < searched.length) {
+      const i = next++;
+      const id = searched[i];
+      try {
+        const bundle = await ctx.ticketBundle(id);
+        const ticket = (bundle && bundle.ticket) || {};
+        found[i] = { id, ticket, conversations: (bundle && bundle.conversations) || [] };
+      } catch (err) {
+        found[i] = { id, error: err && err.message ? err.message : String(err) };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(ACTIVITY_CONCURRENCY, searched.length) }, worker));
+
+  const failed = found.filter((f) => f.error).map((f) => ({ id: f.id, error: f.error }));
+  const ok = found.filter((f) => !f.error);
+  const data = { scope, searched: ok.length };
+  const notes = [];
+  if (scopeTotal > searched.length) notes.push(`Only ${searched.length} of ${scopeTotal} tickets were searched (limit ${MAX_ACTIVITY_TICKETS} per lookup). Ask again with ticket_ids for the rest.`);
+
+  const rowFor = (f, extra) => Object.assign({ id: f.id, subject: str(f.ticket.subject), status: labels.status[f.ticket.status] || (Number.isInteger(f.ticket.status) ? "Status " + f.ticket.status : "") }, extra);
+  let rows;
+  if (terms.length) {
+    data.terms = terms;
+    const matches = [];
+    const noMatch = [];
+    for (const f of ok) {
+      const hits = ticketHits(f.ticket, f.conversations, terms);
+      if (hits.length) matches.push({ f, hits });
+      else noMatch.push(f.id);
+    }
+    data.no_match = noMatch;
+    rows = matches.map((m) => ({ f: m.f, hits: m.hits }));
+    const build = (perTicket, count) => rows.slice(0, count).map((m) => compact(rowFor(m.f, { hits: m.hits.slice(0, perTicket) })));
+    let per = MAX_HITS_PER_TICKET;
+    let count = rows.length;
+    const size = () => JSON.stringify(Object.assign({}, data, { matches: build(per, count), failed, note: "x".repeat(300) })).length;
+    while (per > 1 && size() > MAX_ACTIVITY_CHARS) per--;
+    while (count > 0 && size() > MAX_ACTIVITY_CHARS) count--;
+    data.matches = build(per, count);
+    if (count < rows.length) {
+      data.more_matches = rows.length - count;
+      data.more_match_ids = rows.slice(count).map((m) => m.f.id);
+      notes.push(`${rows.length - count} more matching tickets are not shown (size limit); their numbers are in more_match_ids. Read them with get_ticket.`);
+    }
+  } else {
+    const digests = ok.map((f) => ticketDigest(Object.assign({ id: f.id }, f.ticket), f.conversations, labels));
+    let count = digests.length;
+    const size = () => JSON.stringify(Object.assign({}, data, { tickets: digests.slice(0, count), failed, note: "x".repeat(300) })).length;
+    while (count > 0 && size() > MAX_ACTIVITY_CHARS) count--;
+    data.tickets = digests.slice(0, count);
+    if (count < digests.length) notes.push(`Only ${count} of ${digests.length} ticket digests are shown (size limit). Ask again with ticket_ids for the rest: ${digests.slice(count).map((d) => d.id).join(", ")}.`);
+  }
+  if (failed.length) data.failed = failed;
+  if (notes.length) data.note = notes.join(" ");
+  return { label: terms.length ? `${ok.length} tickets searched for ${terms.join(" | ")}` : `digest of ${ok.length} tickets`, data, maxChars: MAX_ACTIVITY_CHARS + 2000 };
+}
+
 async function runLookup(ctx, tool, rawArgs) {
   if (!TOOL_NAMES.has(tool)) return { error: "Unknown lookup: " + String(tool).substring(0, 50) };
   const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs : {};
@@ -473,12 +678,11 @@ async function runLookup(ctx, tool, rawArgs) {
         ctx.get("Ticket filter", "/tickets/filter?query=" + encodeURIComponent("\"" + checked.query + "\"") + "&page=" + page),
         ctx.labels(),
       ]);
-      const tickets = list(json, "tickets").map((t) => formatTicketRow(t, labels)).filter(Boolean).slice(0, MAX_LIST_RESULTS);
-      const total = typeof json.total === "number" ? json.total : tickets.length;
-      return {
-        label: `${total} ticket${total === 1 ? "" : "s"} matching ${checked.query}`,
-        data: { total, page, tickets },
-      };
+      const rows = list(json, "tickets").map((t) => formatTicketRow(t, labels)).filter(Boolean).slice(0, MAX_LIST_RESULTS);
+      const total = typeof json.total === "number" ? json.total : rows.length;
+      const data = { total, page };
+      fitTickets(data, rows, total);
+      return { label: `${total} ticket${total === 1 ? "" : "s"} matching ${checked.query}`, data, maxChars: MAX_LIST_CHARS };
     }
 
     case "my_open_tickets": {
@@ -517,13 +721,16 @@ async function runLookup(ctx, tool, rawArgs) {
       const open = rows.filter((t) => t && !isClosed(t));
       const byStatus = {};
       for (const t of open) { const n = labels.status[t.status] || "Status " + t.status; byStatus[n] = (byStatus[n] || 0) + 1; }
-      const tickets = open.map((t) => formatTicketRow(t, labels)).filter(Boolean).slice(0, MAX_LIST_RESULTS);
+      const listed = open.map((t) => formatTicketRow(t, labels)).filter(Boolean).slice(0, MAX_LIST_RESULTS);
       const total = open.length;
-      const data = { agent_id: Number(me), total, by_status: byStatus, tickets };
+      const data = { agent_id: Number(me), total, by_status: byStatus };
+      fitTickets(data, listed, total);
       if (apiTotal !== null && apiTotal > rows.length) data.note = `Freshservice has ${apiTotal} matching tickets; only the first ${rows.length} were read.`;
-      else if (total > tickets.length) data.note = `Only the first ${tickets.length} of ${total} are listed.`;
-      return { label: `your ${total} open ticket${total === 1 ? "" : "s"}`, data };
+      return { label: `your ${total} open ticket${total === 1 ? "" : "s"}`, data, maxChars: MAX_LIST_CHARS };
     }
+
+    case "search_ticket_activity":
+      return searchTicketActivity(ctx, args);
 
     case "find_requester":
       return findPeople(ctx, "requester", args);
@@ -638,7 +845,7 @@ async function lookup(ctx, tool, args) {
     const withLink = res.link
       ? (typeof body === "string" ? "Link: " + res.link + "\n" + body : Object.assign({ link: res.link }, body))
       : body;
-    const content = trimResult(withLink, res.text !== undefined ? MAX_TICKET_TEXT_CHARS + 200 : MAX_RESULT_CHARS);
+    const content = trimResult(withLink, res.maxChars || (res.text !== undefined ? MAX_TICKET_TEXT_CHARS + 200 : MAX_RESULT_CHARS));
     return { label: res.label, link: res.link || "", content };
   } catch (err) {
     const message = err && err.message ? err.message : String(err);

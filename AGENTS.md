@@ -13,7 +13,7 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 - `src/main/` main process (`main.js` is the entry point), `src/plugin-system/` plugin loading, directory and packages (`moved-plugins.json`), `src/windows/` main/Settings/child windows (HTML, `styles.css`, `renderer.js`, `settings_renderer.js`), `src/shared/` script-tag modules that are also `require()`d. Everything under `src/` is packaged automatically.
 - `plugins/<id>/` one folder per plugin; `native/` Windows native modules (SSO, Hello, clipboard); `scripts/` launch, native build, plugin directory build, smoke test; `test/` Jest; `docs/` wiki; `build/` Store tiles; `.claude/skills/` agent skills (diagnosing-bugs, tdd, improve-codebase-architecture, standards-and-spec-review; see its README).
 - Full table: [docs/building.md](docs/building.md#repository-layout). Plugin API and manifest: [docs/plugins.md](docs/plugins.md). Site plugins: [docs/sites.md](docs/sites.md). Files the app reads and writes: [docs/data-files.md](docs/data-files.md).
-- Commands: `npm start`, `npm run lint`, `npm test` (Node 20.19+; Jest). Dev data folder on Linux is `~/.config/msp-pp`.
+- Commands: `npm start`, `npm run lint`, `npm test` (Node 22.22+, 24 or 26; CI uses 26; Jest). Dev data folder on Linux is `~/.config/msp-pp`.
 
 ## Working rules
 
@@ -92,7 +92,7 @@ This project was built with Claude project threads: a coordinator chat, one thre
 
 - **Live app: v0.8.12.** `main` is at **0.8.13**, which is on the Store **beta flight** (0.8.13-beta.1) until Sean runs **Promote beta**. Don't bump the app again until that ships.
 - Live plugin numbers follow 0.8.12.N (for example Time Tracker 0.8.12.1, Freshservice 0.8.12.2, AI Features 0.8.12.1, AI Assistant 0.8.12.0).
-- **Next up:** upgrade Electron (42 is likely out of support; latest was 45) once 0.8.13 ships, keeping Electron within the Store's 2 Chromium majors rule. Then untick/clean TODO items shipped in 0.8.13.
+- **Release plan (Sean, 2026-12-10):** 0.8.14 is promoted to everyone. Every remaining 0.8 build (0.8.15 onward) ships as a **beta** (`v0.8.15-beta` tag, Store beta flight, Promote beta only when Sean says) and they lead up to **0.9.0**. Electron is on 45 (Chromium 156, Node 24.22); keep it within the Store's 2 Chromium majors rule.
 - **Most recent features have not been tested live** (see the "Testing on Windows" list in [TODO.md](TODO.md)): sign-in profiles, tray and startup, Password Vault auto-fill and Hello, ConnectWise API (Client ID left empty on purpose), Freshservice timer sync, Alias Host, installer updates, passkeys.
 - Open ideas: Ticket Watchlist, Customer Context, text expander, screenshot to note, notes search, timesheet export, Microsoft 365 tenant management via GDAP, more site plugins, ConnectWise SLA/Notifications/Metrics Bar (needs rate-limit care).
 

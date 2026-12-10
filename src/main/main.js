@@ -1011,7 +1011,7 @@ async function collectDiagnostics() {
 async function copyDiagnostics() {
   try {
     const text = await collectDiagnostics();
-    electron.clipboard.writeText(text);
+    await electron.clipboard.writeText(text);
     return { ok: true, lines: text.split("\n").length - 1 };
   } catch (err) {
     console.error("[App] Copy diagnostics failed:", err);

@@ -311,7 +311,7 @@ function fakeElectron(page) {
       BrowserWindow,
       WebContentsView,
       session: { fromPartition: (name) => { state.partition = name; return ses; } },
-      clipboard: { readText: () => state.clipboard, writeText: (t) => { state.clipboard = t; } },
+      clipboard: { readText: async () => state.clipboard, writeText: async (t) => { state.clipboard = t; } },
       app: { on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); } },
     },
     ses,

@@ -4,7 +4,7 @@
 
 ## Run it
 
-Needs [Node.js](https://nodejs.org/) v20.19 or later (release builds use Node 22).
+Needs [Node.js](https://nodejs.org/) v22.22 or later (CI and release builds use Node 26, the current LTS; the app itself runs on the Node 24 inside Electron 45).
 
 ```bash
 npm install

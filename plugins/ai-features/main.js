@@ -461,7 +461,7 @@ module.exports = {
       const url = adminConsentUrl(tenant, clientId);
       if (!url) return { error: "Fix the tenant or client ID first." };
       try {
-        require("electron").clipboard.writeText(url);
+        Promise.resolve(require("electron").clipboard.writeText(url)).catch(() => {});
       } catch (err) {
         api.log("Could not copy admin consent link:", err.message);
         return { url, copied: false };

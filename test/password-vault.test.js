@@ -758,8 +758,10 @@ describe("password-vault generator", () => {
 
 describe("password-vault clipboard", () => {
   function fakeClipboard() {
-    return { text: "", readText() { return this.text; }, writeText(t) { this.text = t; } };
+    // Promises, like Electron 44 and later.
+    return { text: "", readText() { return Promise.resolve(this.text); }, writeText(t) { this.text = t; return Promise.resolve(); }, clear() { this.text = ""; } };
   }
+  const flush = () => new Promise((r) => setImmediate(r));
   function fakeTimers() {
     const list = [];
     return {
@@ -770,7 +772,7 @@ describe("password-vault clipboard", () => {
     };
   }
 
-  test("clears after the time if the password is still there", () => {
+  test("clears after the time if the password is still there", async () => {
     const cb = fakeClipboard();
     const tm = fakeTimers();
     const g = T.createClipboardGuard(cb, tm);
@@ -778,32 +780,52 @@ describe("password-vault clipboard", () => {
     expect(cb.text).toBe("s3cret");
     expect(tm.list[0].ms).toBe(30000);
     tm.fire();
+    await flush();
     expect(cb.text).toBe("");
   });
 
-  test("doesn't wipe something copied since", () => {
+  test("doesn't wipe something copied since", async () => {
     const cb = fakeClipboard();
     const tm = fakeTimers();
     const g = T.createClipboardGuard(cb, tm);
     g.copy("s3cret", 30);
     cb.text = "ticket notes";
     tm.fire();
+    await flush();
     expect(cb.text).toBe("ticket notes");
   });
 
-  test("0 seconds never clears; clearNow clears at once", () => {
+  test("0 seconds never clears; clearNow clears at once", async () => {
     const cb = fakeClipboard();
     const tm = fakeTimers();
     const g = T.createClipboardGuard(cb, tm);
     g.copy("user", 0);
     expect(tm.list).toHaveLength(0);
-    expect(g.clearNow()).toBe(false);
+    expect(await g.clearNow()).toBe(false);
     g.copy("pw", 30);
-    expect(g.clearNow()).toBe(true);
+    expect(await g.clearNow()).toBe(true);
     expect(cb.text).toBe("");
   });
 
-  test("a second copy replaces the first one's timer", () => {
+  test("discard blanks the clipboard at once while a copy is pending (for quitting)", () => {
+    const cb = fakeClipboard();
+    const g = T.createClipboardGuard(cb, fakeTimers());
+    expect(g.discard()).toBe(false);
+    g.copy("pw", 30);
+    expect(g.discard()).toBe(true);
+    expect(cb.text).toBe("");
+    expect(g.hasPending()).toBe(false);
+  });
+
+  test("still works with a clipboard that returns plain values (Electron 43 and earlier)", async () => {
+    const cb = { text: "", readText() { return this.text; }, writeText(t) { this.text = t; } };
+    const g = T.createClipboardGuard(cb, fakeTimers());
+    g.copy("pw", 30);
+    expect(await g.clearNow()).toBe(true);
+    expect(cb.text).toBe("");
+  });
+
+  test("a second copy replaces the first one's timer", async () => {
     const cb = fakeClipboard();
     const tm = fakeTimers();
     const g = T.createClipboardGuard(cb, tm);
@@ -811,6 +833,7 @@ describe("password-vault clipboard", () => {
     g.copy("two", 30);
     expect(tm.list[0].cleared).toBe(true);
     tm.fire();
+    await flush();
     expect(cb.text).toBe("");
   });
 });

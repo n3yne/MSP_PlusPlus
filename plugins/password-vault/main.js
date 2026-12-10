@@ -81,9 +81,10 @@ module.exports = {
     // Clearing writes an empty string, which needs no privacy.
     const clip = createClipboardGuard({
       readText: () => clipboard.readText(),
+      clear: () => clipboard.clear(),
       writeText: (t) => {
         if (t && api.clipboard && typeof api.clipboard.writePrivate === "function") api.clipboard.writePrivate(t);
-        else clipboard.writeText(t);
+        else return clipboard.writeText(t);
       },
     });
     const initDone = session.init().catch((e) => api.log("Password Vault: couldn't check for a vault:", e.message));
@@ -122,7 +123,7 @@ module.exports = {
 
     function onLockedOrReprompt() {
       // Nothing to copy any more: don't leave a password on the clipboard.
-      clip.clearNow();
+      clip.clearNow().catch(() => {});
       // Nor a parsed CSV waiting to be imported.
       pendingImport = null;
     }
@@ -472,7 +473,7 @@ module.exports = {
 
     app.on("before-quit", () => {
       session.lock();
-      clip.clearNow();
+      clip.discard();
     });
   },
 };

@@ -7,6 +7,7 @@
 const SiteColors = require("../shared/site-colors");
 const SidePanelSplit = require("../shared/side-panel-split");
 const BarStrip = require("../shared/bar-strip");
+const PanelLayout = require("../shared/panel-layout");
 const PluginStages = require("../shared/plugin-stages");
 const Profiles = require("../shared/profiles");
 
@@ -22,6 +23,8 @@ const DEFAULT_SETTINGS = {
   sidePanelBottomTabs: [],
   sidePanelBottomTab: "",
   sidePanelSplit: SidePanelSplit.DEFAULT_SPLIT,
+  // Which side of the window the side panel is on: "right" or "left".
+  sidePanelSide: PanelLayout.DEFAULT_SIDE,
   // Bar strip (above the tab bar): how its width is shared between the plugins'
   // slots, set by dragging the dividers. Empty uses each plugin's own default.
   barStripWeights: {},
@@ -95,6 +98,7 @@ function validateSettings(s) {
   if (s.sidePanelBottomTabs !== undefined && !SidePanelSplit.validBottomTabs(s.sidePanelBottomTabs)) return false;
   if (s.sidePanelBottomTab !== undefined && (typeof s.sidePanelBottomTab !== "string" || s.sidePanelBottomTab.length > 64)) return false;
   if (s.sidePanelSplit !== undefined && !SidePanelSplit.validSplit(s.sidePanelSplit)) return false;
+  if (s.sidePanelSide !== undefined && !PanelLayout.validSide(s.sidePanelSide)) return false;
   if (!BarStrip.validWeights(s.barStripWeights)) return false;
   if (s.autoUpdate !== undefined && typeof s.autoUpdate !== "boolean") return false;
   if (s.restoreTabs !== undefined && typeof s.restoreTabs !== "boolean") return false;

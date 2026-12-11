@@ -29,6 +29,9 @@ describe("ticket preview card helpers", () => {
     expect(TP.placeCard({ left: 820, right: 1190, top: 100 }, card, viewport)).toEqual({ left: 492, top: 100 });
     // A row on the left edge: the card goes to its right.
     expect(TP.placeCard({ left: 10, right: 380, top: 100 }, card, viewport)).toEqual({ left: 388, top: 100 });
+    // The side panel can be on the left: a row there gets the card on its right
+    // (this is also the left-half case above), and the order flips with the window.
+    expect(TP.placeCard({ left: 10, right: 380, top: 100 }, card, viewport).left).toBeGreaterThan(380);
     // Near the bottom: moved up to fit.
     expect(TP.placeCard({ left: 820, right: 1190, top: 750 }, card, viewport).top).toBe(592);
     // No room either side: kept inside the window.

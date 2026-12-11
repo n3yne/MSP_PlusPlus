@@ -74,6 +74,7 @@ document.addEventListener("DOMContentLoaded", function () {
     sidePanelBottomTabs: [],
     sidePanelBottomTab: "",
     sidePanelSplit: 0.5,
+    sidePanelSide: "right",
     barStripWeights: {},
     defaultUrl: "about:blank",
     theme: "dark",
@@ -99,6 +100,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // ==================== Element References ====================
   const settingSidePanel      = document.getElementById("setting-side-panel");
   const settingTabScroll      = document.getElementById("setting-side-panel-tab-scroll");
+  const settingSidePanelSide  = document.getElementById("setting-side-panel-side");
   const settingDefaultUrl     = document.getElementById("setting-default-url");
   const settingRestoreTabs    = document.getElementById("setting-restore-tabs");
   const settingUnreadBadges   = document.getElementById("setting-unread-tab-badges");
@@ -188,6 +190,7 @@ document.addEventListener("DOMContentLoaded", function () {
     appSettings = settings;
     settingSidePanel.checked = settings.sidePanelEnabled !== false;
     settingTabScroll.checked = settings.sidePanelTabScroll === true;
+    settingSidePanelSide.value = settings.sidePanelSide === "left" ? "left" : "right";
 
     const theme = settings.theme || "dark";
     document.body.setAttribute("data-theme", theme);
@@ -229,6 +232,11 @@ document.addEventListener("DOMContentLoaded", function () {
   settingSidePanel.addEventListener("change", function () {
     appSettings.sidePanelEnabled = settingSidePanel.checked;
     saveSettings({ sidePanelEnabled: appSettings.sidePanelEnabled });
+  });
+
+  settingSidePanelSide.addEventListener("change", function () {
+    appSettings.sidePanelSide = settingSidePanelSide.value === "left" ? "left" : "right";
+    saveSettings({ sidePanelSide: appSettings.sidePanelSide });
   });
 
   settingTabScroll.addEventListener("change", function () {

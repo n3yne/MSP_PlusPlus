@@ -117,12 +117,6 @@
       ]
     },
     {
-      "id": "solutions-chat",
-      "name": "Solutions Chat",
-      "settings": {},
-      "alsoIf": "ai-features"
-    },
-    {
       "id": "canned-responses",
       "name": "Canned Responses",
       "settings": {

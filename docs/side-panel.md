@@ -15,7 +15,6 @@ The panel on the right holds a tab for each plugin that adds one. The app has no
 | ⏰ Follow-ups | [Follow-up Reminders](plugins/follow-ups.md) |
 | 💬 Replies | [Canned Responses](plugins/canned-responses.md) |
 | 🤖 Assistant | [AI Assistant](plugins/ai-assistant.md) |
-| 📚 Solutions | [Solutions Chat](plugins/solutions-chat.md) |
 | 🌲 Tree | [Tree Style Tabs](plugins/tree-tabs.md) |
 
 The last tab you used is reopened on launch. Your own plugins can add tabs too (see [`pluginAPI.ui.addSidePanelTab`](plugins.md#windowpluginapiuiaddsidepaneltabopts)).

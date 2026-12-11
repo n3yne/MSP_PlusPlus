@@ -59,9 +59,9 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 
 The org allows only Microsoft AI: Azure OpenAI, Microsoft 365 Copilot (Graph Copilot Chat API, needs a paid license per user and an app registration) and the Copilot website. The Copilot website runs in its own window with **Windows device sign-on** (native module reading the device-bound cookie) because Conditional Access blocks plain Electron sign-in; it is not impersonation. The built-in multi-tenant Entra app ID is `bf89a00c-2805-4bf7-89ab-6d4a1e0d5866`; live testing is pending the Azure admin's registration. Copilot "Send Automatically" (hands-off) has failed live repeatedly. Docs: [docs/plugins/ai-providers.md](docs/plugins/ai-providers.md), [AI Features](docs/plugins/ai-features.md), [AI Assistant](docs/plugins/ai-assistant.md). Microsoft's terms forbid automated scraping of Copilot, so keep the user in control of sending.
 
-## Solutions Chat is deprecated
+## Deprecated plugins
 
-AI Assistant replaces it. Core has a real `deprecated` stage (grey badge, ignores the update filter, `replacedBy`, hidden from Browse and the picker unless installed or "Show Deprecated Plugins" is on, one-click Switch). Delete the Solutions Chat source around 0.9.
+Core has a real `deprecated` stage (grey badge, ignores the update filter, `replacedBy`, hidden from Browse and the picker unless installed or "Show Deprecated Plugins" is on, one-click Switch, weekly notice). It works from the installed copy's manifest, so a plugin's source can be deleted once its last version has been out a while. Solutions Chat was the first (replaced by AI Assistant) and its source is deleted; see [docs/plugin-release-stages.md](docs/plugin-release-stages.md#deprecated-plugins).
 
 ## Only Sean can do these
 

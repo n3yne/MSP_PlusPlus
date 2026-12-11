@@ -3,8 +3,8 @@
 // The Freshservice site adapter's page scripts (note editor read / push / watch,
 // reply insert, reply context, record text) run against the stub page in
 // test/page-dom.js, and the adapter's calls into the plugin's API handlers
-// (reply context, time entries, ticket search, quick actions, preview,
-// Solutions). test/freshservice-site.test.js covers URL matching, record
+// (reply context, time entries, ticket search, quick actions, preview).
+// test/freshservice-site.test.js covers URL matching, record
 // detection and links.
 
 const fs = require("fs");
@@ -770,17 +770,7 @@ describe("freshservice ticket preview", () => {
   });
 });
 
-describe("freshservice Solutions and alias host", () => {
-  test("Solutions search and article reads go to the API handlers", async () => {
-    const { adapter: a, calls } = loadAdapter({ invoke: (action) => ({ action }) });
-    expect(await a.knowledge.search("vpn setup")).toEqual({ action: "search-solutions" });
-    expect(await a.knowledge.getArticle(12)).toEqual({ action: "get-solution-article" });
-    expect(calls).toEqual([
-      ["freshservice", "search-solutions", { term: "vpn setup" }],
-      ["freshservice", "get-solution-article", { id: 12 }],
-    ]);
-  });
-
+describe("freshservice alias host", () => {
   test("the alias host counts as Freshservice only while it has a target", () => {
     const set = loadAdapter({ settings: { fsAliasHost: "Service.Acme.com", fsAliasTarget: "acme.freshservice.com" } });
     expect(set.adapter.matchesUrl("https://service.acme.com/a/tickets/1")).toBe(true);

@@ -1496,12 +1496,6 @@ document.addEventListener("DOMContentLoaded", function () {
       if (r.readContext !== undefined && typeof r.readContext !== "function") return "reply.readContext must be a function";
       if (r.label !== undefined && typeof r.label !== "string") return "reply.label must be a string";
     }
-    if (a.knowledge !== undefined) {
-      const kb = a.knowledge;
-      if (!kb || typeof kb !== "object" || typeof kb.search !== "function" || typeof kb.getArticle !== "function") {
-        return "knowledge needs search(term) and getArticle(id)";
-      }
-    }
     if (a.ticketSearch !== undefined) {
       const ts = a.ticketSearch;
       if (!ts || typeof ts !== "object" || typeof ts.search !== "function") return "ticketSearch needs search(term, options)";
@@ -1536,7 +1530,6 @@ document.addEventListener("DOMContentLoaded", function () {
           : function (type) { return String(type || "notes field"); },
       }));
     }
-    if (a.knowledge) out.knowledge = Object.freeze(Object.assign({ name: "Knowledge base" }, a.knowledge));
     if (a.reply) out.reply = Object.freeze(Object.assign({ label: "reply box" }, a.reply));
     if (a.ticketSearch) {
       out.ticketSearch = Object.freeze(Object.assign({ placeholder: "Search " + (a.shortName || a.name) + " tickets" }, a.ticketSearch));

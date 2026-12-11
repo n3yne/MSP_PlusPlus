@@ -14,10 +14,6 @@ const REQUEST_TIMEOUT_MS = 15000;
 const CONVERSATIONS_PER_PAGE = 100;
 const MAX_CONVERSATION_PAGES = 5;
 const MAX_TEXT_CHARS = 15000;
-const MAX_SEARCH_TERM_CHARS = 200;
-const MAX_SEARCH_RESULTS = 10;
-const MAX_ARTICLE_CHARS = 6000;
-const MAX_SNIPPET_CHARS = 500;
 // Freshservice caps a filter query at 512 characters.
 const MAX_FILTER_QUERY_CHARS = 512;
 const DATE_VAR_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -365,44 +361,6 @@ module.exports = {
         return Object.assign({ ticketId }, ticketFields(json.ticket || {}));
       } catch (err) {
         api.log("get-ticket-fields failed:", err.message);
-        return { error: err.message || String(err) };
-      }
-    });
-
-    // Searches the Solutions (knowledge base) articles the API key can see.
-    // Returns short entries; use get-solution-article for an article's full text.
-    api.handle("search-solutions", async function (data) {
-      const term = String((data && data.term) || "").replace(/\s+/g, " ").trim().substring(0, MAX_SEARCH_TERM_CHARS);
-      if (!term) return { articles: [] };
-      const conn = await connection();
-      if (conn.error) return conn;
-      try {
-        const json = await apiGet(Object.assign({ what: "Solution article" }, conn),
-          "/solutions/articles/search?search_term=" + encodeURIComponent(term));
-        const list = Array.isArray(json.articles) ? json.articles : [];
-        return {
-          articles: list.slice(0, MAX_SEARCH_RESULTS)
-            .map((a) => formatArticle(a, conn.domain, MAX_SNIPPET_CHARS))
-            .filter(Boolean),
-        };
-      } catch (err) {
-        api.log("search-solutions failed:", err.message);
-        return { error: err.message || String(err) };
-      }
-    });
-
-    api.handle("get-solution-article", async function (data) {
-      const id = String((data && data.id) || "");
-      if (!/^\d{1,20}$/.test(id)) return { error: "Invalid solution article ID." };
-      const conn = await connection();
-      if (conn.error) return conn;
-      try {
-        const json = await apiGet(Object.assign({ what: "Solution article" }, conn), "/solutions/articles/" + id);
-        const article = formatArticle(json.article || json, conn.domain, MAX_ARTICLE_CHARS);
-        if (!article) return { error: "Freshservice returned no article." };
-        return { article };
-      } catch (err) {
-        api.log("get-solution-article failed:", err.message);
         return { error: err.message || String(err) };
       }
     });
@@ -1241,7 +1199,6 @@ module.exports = {
   isEntryFromToday,
   formatTimeSpent,
   formatTicketText,
-  formatArticle,
   formatAgent,
   formatTicketSummary,
   formatConversation,
@@ -1712,24 +1669,6 @@ function htmlToText(html) {
 function bodyText(item, textField, htmlField) {
   const text = typeof item[textField] === "string" ? item[textField].trim() : "";
   return text || htmlToText(item[htmlField]);
-}
-
-// Reduces a Solutions article from the API to what the chat needs: plain text
-// capped at maxChars and a link built only from the configured domain and the ID.
-function formatArticle(a, domain, maxChars) {
-  if (!a || typeof a !== "object") return null;
-  const id = String(a.id || "");
-  if (!/^\d{1,20}$/.test(id)) return null;
-  const text = bodyText(a, "description_text", "description");
-  return {
-    id,
-    title: typeof a.title === "string" && a.title.trim() ? a.title.trim().substring(0, 300) : "Article " + id,
-    status: a.status === 1 ? "draft" : "published",
-    updatedAt: typeof a.updated_at === "string" ? a.updated_at : "",
-    url: domain ? `https://${domain}/support/solutions/articles/${id}` : "",
-    text: text.substring(0, maxChars || MAX_ARTICLE_CHARS),
-    truncated: text.length > (maxChars || MAX_ARTICLE_CHARS),
-  };
 }
 
 function isId(v) {

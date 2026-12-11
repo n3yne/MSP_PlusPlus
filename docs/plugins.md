@@ -247,7 +247,7 @@ api.log("Hello", { from: "my-plugin" });
 
 #### `api.encryptCredential(plaintext)` / `api.decryptCredential(encrypted)`
 
-Encrypts a secret with the operating system's credential storage (Electron `safeStorage`: Windows DPAPI, the macOS keychain) and returns it as base64, or decrypts one back. Both return `null` when encryption isn't available or the input is empty or can't be read. Use them with the manifest's `credentials` field and a settings transformer (below); decrypt only in `main.js`, never send the plain key to a renderer.
+Encrypts a secret with the operating system's credential storage (Electron `safeStorage`: Windows DPAPI, the macOS keychain) and returns it as base64, or decrypts one back. Both are **async** (they return a Promise, so `await` them; from app 0.8.16 they use `safeStorage`'s async API, which Electron 46 needs, and anything saved by older versions can still be read). A plugin that awaits them also works on older apps, but one with an async settings transformer needs `"minAppVersion": "0.8.16"`. Both resolve to `null` when encryption isn't available or the input is empty or can't be read. Use them with the manifest's `credentials` field and a settings transformer (below); decrypt only in `main.js`, never send the plain key to a renderer.
 
 #### `api.windowsHello`
 
@@ -310,7 +310,7 @@ if (typeof api.registerTransferData === "function") {
 
 #### `api.registerSettingsTransformer(fn)`
 
-Registers `fn(settings)`, which runs on the full settings object every time settings are saved, after validation and before writing. Change the object in place or return a new one. Use it to encrypt a newly entered key and delete the plain value, or to tidy a value (see `plugins/freshservice/main.js`). A transformer that throws is logged and skipped.
+Registers `fn(settings)`, which runs on the full settings object every time settings are saved, after validation and before writing. Change the object in place or return a new one. Use it to encrypt a newly entered key and delete the plain value, or to tidy a value (see `plugins/freshservice/main.js`). It may be `async` (app 0.8.16 and later waits for it; older apps do not, so an async transformer needs `minAppVersion` 0.8.16). A transformer that throws is logged and skipped.
 
 #### `api.setHostRedirects(list)`
 
@@ -804,14 +804,14 @@ api.addMenuItem(opts: { label: string, accelerator?: string, click: () => void }
 api.log(...args: any[]): void
 api.setHostRedirects(list: Array<{ from: string, to: string }>): void   // app 0.8.2+
 api.setSiteHosts(list: string[]): void   // app 0.8.3+
-api.encryptCredential(plaintext: string): string | null
-api.decryptCredential(encrypted: string): string | null
+api.encryptCredential(plaintext: string): Promise<string | null>   // async from app 0.8.16
+api.decryptCredential(encrypted: string): Promise<string | null>   // async from app 0.8.16
 api.windowsHello?: { isSupported(): Promise<boolean>, sign(challenge: Buffer, opts?: { create?: boolean }): Promise<Buffer>, remove(): Promise<void> }   // app 0.8.5+, Windows
 api.windowsPasskey?: { isSupported(): Promise<boolean>, create(opts?: { name?: string, exclude?: Buffer[] }): Promise<{ credentialId: Buffer, hmacSecret: boolean }>, getSecret(credentials: Array<{ id: Buffer, salt: Buffer }>): Promise<{ credentialId: Buffer, secret: Buffer }> }   // the release after 0.8.13 beta 1, Windows 11 22H2+
 api.windowsSso?: { isAvailable(): Promise<boolean>, setForPartition(partition: string, on: boolean): boolean }   // app 0.8.6+, Windows
 api.clipboard?: { writePrivate(text: string): boolean, isSupported(): boolean }   // app 0.8.9+
 api.registerTransferData(opts: { label: string, exportData: () => any, importData: (data: any) => string | Promise<string> }): void   // app 0.8.13+
-api.registerSettingsTransformer(fn: (settings: AppSettings) => AppSettings | void): void
+api.registerSettingsTransformer(fn: (settings: AppSettings) => AppSettings | void | Promise<AppSettings | void>): void   // may be async from app 0.8.16
 ```
 
 ### Renderer (`window.pluginAPI`)

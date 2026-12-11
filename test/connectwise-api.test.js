@@ -160,8 +160,8 @@ describe("connectwise API handlers", () => {
 
   afterEach(() => { global.fetch = realFetch; });
 
-  test("the transformer encrypts a new private key and ties it", () => {
-    const out = transformer({ cwApiPrivateKey: FAKE_PRIVATE, cwApiSite: "na.myconnectwise.net", cwApiCompany: " acme ", cwApiPublicKey: FAKE_PUBLIC, cwApiClientId: FAKE_CLIENT.toUpperCase() });
+  test("the transformer encrypts a new private key and ties it", async () => {
+    const out = await transformer({ cwApiPrivateKey: FAKE_PRIVATE, cwApiSite: "na.myconnectwise.net", cwApiCompany: " acme ", cwApiPublicKey: FAKE_PUBLIC, cwApiClientId: FAKE_CLIENT.toUpperCase() });
     expect(out.cwApiPrivateKey).toBeUndefined();
     expect(out.cwApiPrivateKeyEncrypted).toBe("enc:" + FAKE_PRIVATE);
     expect(out.cwApiPrivateKeyBinding).toBe("na.myconnectwise.net|acme|" + FAKE_PUBLIC.toLowerCase());
@@ -169,13 +169,13 @@ describe("connectwise API handlers", () => {
     expect(out.cwApiClientId).toBe(FAKE_CLIENT);
   });
 
-  test("changing the site keeps the key tied to the old one", () => {
-    const out = transformer(Object.assign({}, settings, { cwApiSite: "evil.example.com", cwApiPrivateKeyBinding: "evil.example.com||" }));
+  test("changing the site keeps the key tied to the old one", async () => {
+    const out = await transformer(Object.assign({}, settings, { cwApiSite: "evil.example.com", cwApiPrivateKeyBinding: "evil.example.com||" }));
     expect(out.cwApiPrivateKeyBinding).toBe(settings.cwApiPrivateKeyBinding);
   });
 
-  test("removing the key removes its tie", () => {
-    const out = transformer({ cwApiSite: "na.myconnectwise.net", cwApiPrivateKeyBinding: "x|y|z" });
+  test("removing the key removes its tie", async () => {
+    const out = await transformer({ cwApiSite: "na.myconnectwise.net", cwApiPrivateKeyBinding: "x|y|z" });
     expect(out.cwApiPrivateKeyBinding).toBeUndefined();
   });
 

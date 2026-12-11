@@ -60,12 +60,12 @@ module.exports = {
     const copilotWeb = createCopilotWeb(api);
 
     // Encrypt any plaintext aiApiKey before it reaches disk; never write plaintext credentials.
-    api.registerSettingsTransformer(function (settings) {
+    api.registerSettingsTransformer(async function (settings) {
       // A new key is tied to the provider selected when it was entered (see keyForProvider).
       // The settings window can resend a key it already saved, so only a changed key
       // moves the binding; otherwise the stored binding is kept, whatever the caller sent.
       const current = api.getSettings();
-      const isNewKey = Boolean(settings.aiApiKey) && settings.aiApiKey !== getApiKey(current);
+      const isNewKey = Boolean(settings.aiApiKey) && settings.aiApiKey !== await getApiKey(current);
       settings.aiApiKeyProvider = isNewKey
         ? (PROVIDERS.includes(settings.aiProvider) ? settings.aiProvider : "")
         : (current.aiApiKeyProvider || "");
@@ -83,7 +83,7 @@ module.exports = {
         settings.aiApiKeyEndpoint = keyEndpoint(current) || newEndpoint;
       }
       if (settings.aiApiKey) {
-        const encrypted = api.encryptCredential(settings.aiApiKey);
+        const encrypted = await api.encryptCredential(settings.aiApiKey);
         if (encrypted) settings.aiApiKeyEncrypted = encrypted;
       }
       delete settings.aiApiKey; // Always remove plaintext from the saved copy
@@ -91,17 +91,17 @@ module.exports = {
     });
 
     // Retrieves the API key from either the new encrypted field or the old plaintext field.
-    function getApiKey(settings) {
+    async function getApiKey(settings) {
       if (settings.aiApiKey) return settings.aiApiKey;
-      if (settings.aiApiKeyEncrypted) return api.decryptCredential(settings.aiApiKeyEncrypted) || "";
+      if (settings.aiApiKeyEncrypted) return (await api.decryptCredential(settings.aiApiKeyEncrypted)) || "";
       return "";
     }
 
     // Returns the saved key only if it was entered for this provider, so switching
     // providers never sends one provider's key to another provider's server.
-    function keyForProvider(settings, provider) {
+    async function keyForProvider(settings, provider) {
       if (!keyBelongsTo(settings, provider)) return "";
-      return getApiKey(settings);
+      return await getApiKey(settings);
     }
 
     async function callAiChat(prompt, aiSettings) {
@@ -271,11 +271,11 @@ module.exports = {
     }
 
     // Returns an error message if the selected provider isn't fully configured, else null.
-    function configError(provider, settings, aiApiKey) {
+    async function configError(provider, settings, aiApiKey) {
       const notConfigured = "No AI provider configured. Add your API key in Settings → AI Features.";
       if (!PROVIDERS.includes(provider)) return notConfigured;
       if (provider === "m365copilot") {
-        if (!m365.status(settings.aiM365TenantId, settings.aiM365ClientId)) {
+        if (!(await m365.status(settings.aiM365TenantId, settings.aiM365ClientId))) {
           return "Not signed in to Microsoft 365. Click Sign in under Settings → AI Features.";
         }
         return null;
@@ -306,8 +306,8 @@ module.exports = {
     api.handle("suggest", async function ({ text, ticketContext, customInstructions, settings: aiSettings }) {
       const provider = aiSettings?.aiProvider;
       const current = api.getSettings();
-      const aiApiKey = keyForProvider(current, provider);
-      const notReady = aiSettings ? configError(provider, current, aiApiKey) : "No AI provider configured.";
+      const aiApiKey = await keyForProvider(current, provider);
+      const notReady = aiSettings ? await configError(provider, current, aiApiKey) : "No AI provider configured.";
       if (notReady) return { error: notReady };
       const safeText = (text || "").substring(0, MAX_NOTES_CHARS);
       let safeContext = (ticketContext || "").substring(0, MAX_CONTEXT_CHARS);
@@ -346,8 +346,8 @@ module.exports = {
     api.handle("summarize", async function ({ text, settings: aiSettings }) {
       const provider = aiSettings?.aiProvider;
       const current = api.getSettings();
-      const aiApiKey = keyForProvider(current, provider);
-      const notReady = aiSettings ? configError(provider, current, aiApiKey) : "No AI provider configured.";
+      const aiApiKey = await keyForProvider(current, provider);
+      const notReady = aiSettings ? await configError(provider, current, aiApiKey) : "No AI provider configured.";
       if (notReady) return { error: notReady };
       const safeText = (text || "").substring(0, Math.min(MAX_NOTES_CHARS + MAX_CONTEXT_CHARS, promptLimit(provider, current) - 500));
       const prompt =
@@ -371,8 +371,8 @@ module.exports = {
       if (prompt.length > MAX_COMPLETE_CHARS) return { error: "The request is too large to send to the AI." };
       const current = api.getSettings();
       const provider = current.aiProvider;
-      const aiApiKey = keyForProvider(current, provider);
-      const notReady = configError(provider, current, aiApiKey);
+      const aiApiKey = await keyForProvider(current, provider);
+      const notReady = await configError(provider, current, aiApiKey);
       if (notReady) return { error: notReady };
       try {
         // chatId: a chat website keeps one chat per caller conversation, so
@@ -393,8 +393,8 @@ module.exports = {
       const current = api.getSettings();
       const provider = current.aiProvider;
       if (!toolChat.supportsTools(provider)) return { error: "The selected AI provider can't look things up by itself." };
-      const aiApiKey = keyForProvider(current, provider);
-      const notReady = configError(provider, current, aiApiKey);
+      const aiApiKey = await keyForProvider(current, provider);
+      const notReady = await configError(provider, current, aiApiKey);
       if (notReady) return { error: notReady };
       const req = toolChat.checkRequest(data);
       if (req.error) return req;
@@ -439,7 +439,7 @@ module.exports = {
 
     api.handle("m365-status", async function () {
       const s = api.getSettings();
-      return m365.status(s.aiM365TenantId, s.aiM365ClientId) || { account: null };
+      return (await m365.status(s.aiM365TenantId, s.aiM365ClientId)) || { account: null };
     });
 
     api.handle("m365-sign-in", async function (data) {
@@ -475,7 +475,7 @@ module.exports = {
     });
 
     api.handle("get-models", async function ({ aiProvider }) {
-      const aiApiKey = keyForProvider(api.getSettings(), aiProvider);
+      const aiApiKey = await keyForProvider(api.getSettings(), aiProvider);
       // Azure deployments and Microsoft 365 Copilot have no model list to choose from.
       if (!["hatz", "openai", "anthropic"].includes(aiProvider) || !aiApiKey) {
         return { error: "No provider configured" };

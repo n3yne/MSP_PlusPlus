@@ -110,6 +110,75 @@ describe("plugin-manager", () => {
     expect(names).toEqual(expect.arrayContaining(["aiApiKey", "fsApiKey"]));
   });
 
+  describe("credential encryption uses the async safeStorage API", () => {
+    const electron = require("electron");
+    const original = electron.safeStorage;
+    afterEach(() => { electron.safeStorage = original; delete global.__credApi; });
+
+    async function credentialApi() {
+      const { userData } = makeUserData();
+      const dir = path.join(userData, "plugins", "cred-test");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ id: "cred-test", main: "main.js" }));
+      fs.writeFileSync(path.join(dir, "main.js"), "module.exports = function (api) { global.__credApi = api; };");
+      await pluginManager.initPlugins(userData, {}, { handle: () => {}, on: () => {} });
+      return global.__credApi;
+    }
+
+    // Stand-in with the same on-disk format for both APIs, as real Electron has:
+    // data written by the deprecated sync calls is readable by the async ones.
+    function fakeSafeStorage(available) {
+      const seal = (text) => Buffer.from("sealed:" + text);
+      const unseal = (buf) => {
+        const t = buf.toString();
+        if (!t.startsWith("sealed:")) throw new Error("bad data");
+        return t.slice(7);
+      };
+      return {
+        isEncryptionAvailable: () => { throw new Error("deprecated sync API used"); },
+        encryptString: () => { throw new Error("deprecated sync API used"); },
+        decryptString: () => { throw new Error("deprecated sync API used"); },
+        isAsyncEncryptionAvailable: async () => available,
+        encryptStringAsync: async (text) => seal(text),
+        decryptStringAsync: async (buf) => ({ result: unseal(buf), shouldReEncrypt: false }),
+        legacySync: seal,
+      };
+    }
+
+    test("encrypt and decrypt round-trip without the deprecated sync calls", async () => {
+      electron.safeStorage = fakeSafeStorage(true);
+      const api = await credentialApi();
+      const encrypted = await api.encryptCredential("s3cret");
+      expect(typeof encrypted).toBe("string");
+      expect(encrypted).not.toContain("s3cret");
+      expect(await api.decryptCredential(encrypted)).toBe("s3cret");
+    });
+
+    test("a credential saved with the old sync API can still be read", async () => {
+      electron.safeStorage = fakeSafeStorage(true);
+      const api = await credentialApi();
+      const legacy = electron.safeStorage.legacySync("old-key").toString("base64");
+      expect(await api.decryptCredential(legacy)).toBe("old-key");
+    });
+
+    test("they return null when encryption is unavailable, empty or unreadable", async () => {
+      electron.safeStorage = fakeSafeStorage(false);
+      const api = await credentialApi();
+      expect(await api.encryptCredential("x")).toBeNull();
+      expect(await api.decryptCredential(Buffer.from("sealed:x").toString("base64"))).toBeNull();
+      electron.safeStorage = fakeSafeStorage(true);
+      expect(await api.encryptCredential("")).toBeNull();
+      expect(await api.decryptCredential("")).toBeNull();
+      expect(await api.decryptCredential(Buffer.from("garbage").toString("base64"))).toBeNull();
+    });
+
+    test("settings transformers may be async", async () => {
+      const api = await credentialApi();
+      api.registerSettingsTransformer(async (s) => { await null; s.touched = true; return s; });
+      expect((await pluginManager.transformSettingsForSave({ a: 1 })).touched).toBe(true);
+    });
+  });
+
   test("onMessage registers a namespaced fire-and-forget channel and emit reaches api.on", async () => {
     const { userData } = makeUserData();
     const msgDir = path.join(userData, "plugins", "msg-test");

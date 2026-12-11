@@ -32,15 +32,20 @@
     return new Date(t).toLocaleDateString();
   }
 
-  // Where the card goes: beside the row, on whichever side has room (left
-  // first, since the side panel is usually on the right), its top level with
-  // the row's and kept inside the window.
+  // Where the card goes: beside the row, on the side facing the middle of the
+  // window first (the side panel can be on either side), then the other side if
+  // there is no room. Its top is level with the row's and it is kept inside the
+  // window.
   function placeCard(anchor, card, viewport) {
     const w = card.width;
     const h = card.height;
+    const fitsLeft = anchor.left - GAP - w >= MARGIN;
+    const fitsRight = anchor.right + GAP + w <= viewport.width - MARGIN;
+    const inLeftHalf = (anchor.left + anchor.right) / 2 < viewport.width / 2;
     let left;
-    if (anchor.left - GAP - w >= MARGIN) left = anchor.left - GAP - w;
-    else if (anchor.right + GAP + w <= viewport.width - MARGIN) left = anchor.right + GAP;
+    if (inLeftHalf && fitsRight) left = anchor.right + GAP;
+    else if (fitsLeft) left = anchor.left - GAP - w;
+    else if (fitsRight) left = anchor.right + GAP;
     else left = Math.max(MARGIN, Math.min(anchor.left, viewport.width - MARGIN - w));
     let top = anchor.top;
     if (top + h > viewport.height - MARGIN) top = viewport.height - MARGIN - h;

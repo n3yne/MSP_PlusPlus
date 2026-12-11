@@ -441,7 +441,7 @@ See `plugins/solutions-chat/renderer.js` for a plugin built on `pluginAPI.sites`
 
 #### `window.pluginAPI.ui.addSidePanelTab(opts)`
 
-Adds a tab to the side panel on the right of the window and returns a handle for it. The panel shows whenever the **Side Panel** setting is on and at least one plugin has added a tab; with a single tab it still shows the tab strip.
+Adds a tab to the side panel (on the right of the window by default; the user can move the panel to the left, so don't assume a side when you position pop-ups) and returns a handle for it. The panel shows whenever the **Side Panel** setting is on and at least one plugin has added a tab; with a single tab it still shows the tab strip.
 
 | Option | Description |
 |---|---|

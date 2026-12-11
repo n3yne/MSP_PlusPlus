@@ -4,6 +4,7 @@ const electron = require("electron");
 const path = require("path");
 const fs = require("fs");
 const fsp = fs.promises;
+const PanelLayout = require("../shared/panel-layout");
 const { DEFAULT_SETTINGS, validateSettings, migrateCoreSettings, findLegacyUserDataDir, tabsToRestore, repairStoredSettings } = require("./utils");
 const { tabShortcutForKey } = require("../shared/tab-shortcuts");
 const pluginManager = require("../plugin-system/plugin-manager");
@@ -1927,6 +1928,9 @@ function registerIpcHandlers() {
 
     return withSettingsLock(async () => {
       const credentialFields = pluginManager.getCredentialFields();
+      // An export from 0.8.16 or older has the old side panel keys: turn them into
+      // pane settings before they are merged over the current ones.
+      if (imported.settings && typeof imported.settings === "object") PanelLayout.migrateLegacy(imported.settings);
       const raw = settingsTransfer.mergeImportedSettings(await readSettingsFile(), imported.settings, credentialFields);
       // An export from an older version gets the same upgrades as an old settings.json.
       migrateCoreSettings(raw);

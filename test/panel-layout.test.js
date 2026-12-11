@@ -67,3 +67,127 @@ describe("sidePanelSide setting", () => {
     }
   });
 });
+
+describe("panel layout: panes", () => {
+  test("parsePane and paneId round-trip, rejecting unknown panes", () => {
+    expect(P.parsePane("second-bottom")).toEqual({ dock: "second", half: "bottom" });
+    expect(P.parsePane("main-top")).toEqual({ dock: "main", half: "top" });
+    expect(P.parsePane("bottom-dock")).toBeNull();
+    expect(P.parsePane(5)).toBeNull();
+    expect(P.paneId("main", "bottom")).toBe("main-bottom");
+  });
+
+  test("placeTabs defaults to main-top and keeps display order", () => {
+    expect(P.placeTabs(["a", "b", "c"], {})).toEqual({ "main-top": ["a", "b", "c"], "main-bottom": [], "second-top": [], "second-bottom": [] });
+    expect(P.placeTabs(["a", "b", "c", "d"], { b: "main-bottom", c: "second-top", d: "second-bottom" }))
+      .toEqual({ "main-top": ["a"], "main-bottom": ["b"], "second-top": ["c"], "second-bottom": ["d"] });
+    expect(P.placeTabs(["a"], undefined)["main-top"]).toEqual(["a"]);
+  });
+
+  test("placeTabs puts an unknown saved pane in main-top and ignores tabs that aren't open", () => {
+    expect(P.placeTabs(["a"], { a: "right-rail", gone: "second-top" })["main-top"]).toEqual(["a"]);
+    expect(P.placeTabs(["a"], { gone: "second-top" })["second-top"]).toEqual([]);
+  });
+
+  test("placeTabs moves a dock's bottom tabs up when its top is empty", () => {
+    const p = P.placeTabs(["a", "b"], { a: "main-bottom", b: "second-bottom" });
+    expect(p["main-top"]).toEqual(["a"]);
+    expect(p["main-bottom"]).toEqual([]);
+    expect(p["second-top"]).toEqual(["b"]);
+  });
+
+  test("placeTabs folds the second panel into the main one when it doesn't fit", () => {
+    const p = P.placeTabs(["a", "b", "c"], { b: "second-top", c: "second-bottom" }, { secondFits: false });
+    expect(p["main-top"]).toEqual(["a", "b"]);
+    expect(p["main-bottom"]).toEqual(["c"]);
+    expect(p["second-top"]).toEqual([]);
+  });
+
+  test("moveTab sets, replaces and clears a tab's pane without touching others", () => {
+    expect(P.moveTab({}, "a", "second-top")).toEqual({ a: "second-top" });
+    expect(P.moveTab({ a: "second-top", b: "main-bottom" }, "a", "main-top")).toEqual({ b: "main-bottom" });
+    expect(Object.keys(P.moveTab({ a: "second-top", b: "main-bottom" }, "a", "main-bottom"))).toEqual(["b", "a"]);
+    expect(P.moveTab({ gone: "second-top" }, "a", "main-bottom")).toEqual({ gone: "second-top", a: "main-bottom" });
+    expect(P.moveTab(undefined, "a", "main-top")).toEqual({});
+  });
+
+  test("moveTab keeps at most 64 entries, dropping the oldest", () => {
+    let panes = {};
+    for (let i = 0; i < 70; i++) panes = P.moveTab(panes, "t" + i, "second-top");
+    expect(Object.keys(panes)).toHaveLength(64);
+    expect(panes.t0).toBeUndefined();
+    expect(panes.t69).toBe("second-top");
+  });
+
+  test("validators accept good maps, a future pane id, and reject bad ones", () => {
+    expect(P.validPanes({ notes: "second-top", x: "bottom-dock" })).toBe(true);
+    expect(P.validPanes(undefined)).toBe(true);
+    expect(P.validPanes([])).toBe(false);
+    expect(P.validPanes({ "Bad Id": "main-top" })).toBe(false);
+    expect(P.validPanes({ a: 5 })).toBe(false);
+    expect(P.validActive({ "main-top": "notes", "main-bottom": "" })).toBe(true);
+    expect(P.validActive({ "main-top": "Not valid!" })).toBe(false);
+    expect(P.validSplits({ main: 0.4, second: 0.6 })).toBe(true);
+    expect(P.validSplits({ main: 0.99 })).toBe(false);
+    expect(P.validSplits({ third: 0.5 })).toBe(false);
+    expect(P.validWidths({ main: 400, second: 300 })).toBe(true);
+    expect(P.validWidths({ main: 100 })).toBe(false);
+    expect(P.validWidths({ main: 400.5 })).toBe(false);
+    expect(P.validWidths({ other: 400 })).toBe(false);
+  });
+
+  test("widthOf and splitOf fall back to defaults", () => {
+    expect(P.widthOf({}, "main")).toBe(P.DEFAULT_WIDTH);
+    expect(P.widthOf({ second: 500 }, "second")).toBe(500);
+    expect(P.widthOf(undefined, "main")).toBe(P.DEFAULT_WIDTH);
+    expect(P.splitOf({ main: 0.3 }, "main")).toBe(0.3);
+    expect(P.splitOf({}, "second")).toBe(0.5);
+  });
+
+  test("secondDockFits needs room for the page plus both panels", () => {
+    // 400 page + 10 handles + 380 main + 280 second = 1070
+    expect(P.secondDockFits(1070, {})).toBe(true);
+    expect(P.secondDockFits(1069, {})).toBe(false);
+    expect(P.secondDockFits(1170, { main: 480 })).toBe(true);
+    expect(P.secondDockFits(1169, { main: 480 })).toBe(false);
+  });
+});
+
+describe("panel layout: migrating the 0.8.16 layout", () => {
+  test("bottom tabs, selected tabs and split become pane settings, old keys stay", () => {
+    const raw = { sidePanelBottomTabs: ["recent"], sidePanelTab: "notes", sidePanelBottomTab: "recent", sidePanelSplit: 0.4 };
+    P.migrateLegacy(raw);
+    expect(raw.sidePanelPanes).toEqual({ recent: "main-bottom" });
+    expect(raw.sidePanelActive).toEqual({ "main-top": "notes", "main-bottom": "recent" });
+    expect(raw.sidePanelSplits).toEqual({ main: 0.4 });
+    expect(raw.sidePanelBottomTabs).toEqual(["recent"]);
+  });
+
+  test("drops invalid old values and does nothing twice", () => {
+    const raw = { sidePanelBottomTabs: "nope", sidePanelTab: "Bad Id", sidePanelSplit: 3 };
+    P.migrateLegacy(raw);
+    expect(raw.sidePanelPanes).toEqual({});
+    expect(raw.sidePanelActive).toEqual({});
+    expect(raw.sidePanelSplits).toEqual({});
+    raw.sidePanelPanes = { a: "second-top" };
+    P.migrateLegacy(raw);
+    expect(raw.sidePanelPanes).toEqual({ a: "second-top" });
+  });
+
+  test("leaves settings alone when there is nothing to migrate or panes already exist", () => {
+    const empty = {};
+    expect(P.migrateLegacy(empty)).toEqual({});
+    const has = { sidePanelPanes: { a: "second-top" }, sidePanelBottomTabs: ["x"] };
+    P.migrateLegacy(has);
+    expect(has.sidePanelPanes).toEqual({ a: "second-top" });
+    expect(P.migrateLegacy(null)).toBeNull();
+  });
+
+  test("migrateCoreSettings runs it, and the new keys validate", () => {
+    const { migrateCoreSettings } = require("../src/main/utils");
+    const raw = migrateCoreSettings({ sidePanelBottomTabs: ["recent"], sidePanelSplit: 0.3 });
+    expect(raw.sidePanelPanes).toEqual({ recent: "main-bottom" });
+    expect(validateSettings({ ...DEFAULT_SETTINGS, ...raw })).toBe(true);
+    expect(validateSettings({ ...DEFAULT_SETTINGS, sidePanelWidths: { main: 50 } })).toBe(false);
+  });
+});

@@ -4,13 +4,6 @@
 
 document.addEventListener("DOMContentLoaded", function () {
   // --- Element References ---
-  const sidePanel = document.getElementById("side-panel");
-  const sidePanelTabsEl = document.getElementById("side-panel-tabs");
-  const sidePanelBody = document.getElementById("side-panel-body");
-  const sidePanelScrollLeft = document.getElementById("side-panel-scroll-left");
-  const sidePanelScrollRight = document.getElementById("side-panel-scroll-right");
-  const resizeHandle = document.getElementById("resize-handle");
-  const btnToggle = document.getElementById("btn-toggle-panel");
   const btnExpand = document.getElementById("btn-expand-panel");
 
   const btnDownloads = document.getElementById("btn-downloads");
@@ -84,6 +77,10 @@ document.addEventListener("DOMContentLoaded", function () {
     sidePanelTab: "",
     sidePanelTabScroll: false,
     sidePanelSide: "right",
+    sidePanelPanes: {},
+    sidePanelActive: {},
+    sidePanelSplits: {},
+    sidePanelWidths: {},
     defaultUrl: "about:blank",
     theme: "dark",
     dismissedReleaseVersion: "",
@@ -105,6 +102,7 @@ document.addEventListener("DOMContentLoaded", function () {
     panelCollapsed = settings.panelCollapsed || false;
     document.body.setAttribute("data-theme", settings.theme || "dark");
     applySidePanelSide();
+    applySidePanelWidths();
     updateSidePanelVisibility();
     applySidePanelTabLayout();
     if (!unreadBadgesEnabled()) tabs.forEach(function (t) { setTabUnread(t, false); });
@@ -743,69 +741,114 @@ document.addEventListener("DOMContentLoaded", function () {
   // While any tab is in the bottom half, the panel shows two halves, each with
   // its own tab strip and selected tab, and a bar between them that drags to
   // share out the height. Placement, each half's selected tab and the split are
-  // saved (sidePanelBottomTabs, sidePanelTab, sidePanelBottomTab, sidePanelSplit;
-  // see side-panel-split.js).
+  // saved (sidePanelPanes, sidePanelActive, sidePanelSplits, sidePanelWidths;
+  // see panel-layout.js and side-panel-split.js).
 
   const SidePanelSplit = window.SidePanelSplit;
   const sidePanelTabs = []; // { id, order, button, view, pane, onShow: Set, onHide: Set }, in display order
   const SIDE_PANEL_TAB_ID = /^[a-z0-9][a-z0-9_-]{0,62}$/;
-  const panelHeader = document.getElementById("panel-header");
-  const sidePanelSplitHandle = document.getElementById("side-panel-split-handle");
-  const sidePanelTop = document.getElementById("side-panel-top");
-  const sidePanelBottom = document.getElementById("side-panel-bottom");
-  const sidePanes = {
-    top: {
-      name: "top",
-      header: panelHeader,
-      tabsEl: sidePanelTabsEl,
-      body: sidePanelBody,
-      scrollLeft: sidePanelScrollLeft,
-      scrollRight: sidePanelScrollRight,
-      settingKey: "sidePanelTab",
-      active: null,
-    },
-    bottom: {
-      name: "bottom",
-      header: document.getElementById("panel-header-bottom"),
-      tabsEl: document.getElementById("side-panel-tabs-bottom"),
-      body: document.getElementById("side-panel-body-bottom"),
-      scrollLeft: document.getElementById("side-panel-bottom-scroll-left"),
-      scrollRight: document.getElementById("side-panel-bottom-scroll-right"),
-      settingKey: "sidePanelBottomTab",
-      active: null,
-    },
-  };
-  const SIDE_PANE_LIST = [sidePanes.top, sidePanes.bottom];
-  let visibleSidePanelTabs = new Set(); // tabs whose view is showing in either half
-
-  // Puts the side panel on the left or right of the window (sidePanelSide).
+  // Two side panels ("docks"): main (on sidePanelSide) and second (on the other
+  // side), each with a top and a bottom half, so four panes. See panel-layout.js.
+  const PanelLayout = window.PanelLayout;
+  function makeDock(name) {
+    const second = name === "second";
+    const sfx = second ? "-second" : "";
+    const el = document.getElementById("side-panel" + sfx);
+    const dock = {
+      name: name,
+      el: el,
+      handle: document.getElementById("resize-handle" + sfx),
+      toggle: document.getElementById("btn-toggle-panel" + sfx),
+      splitHandle: document.getElementById("side-panel" + sfx + "-split-handle"),
+      topEl: document.getElementById("side-panel" + sfx + "-top"),
+      bottomEl: document.getElementById("side-panel" + sfx + "-bottom"),
+    };
+    ["top", "bottom"].forEach(function (half) {
+      const b = half === "bottom" ? "-bottom" : "";
+      const id = "side-panel" + sfx;
+      const tabsSuffix = half === "bottom" ? "-tabs-bottom" : "-tabs";
+      dock[half] = {
+        id: PanelLayout.paneId(name, half),
+        dock: dock,
+        half: half,
+        header: document.getElementById(half === "bottom" ? "panel-header-bottom" + sfx : "panel-header" + sfx),
+        tabsEl: document.getElementById(id + tabsSuffix),
+        body: document.getElementById(id + (half === "bottom" ? "-body-bottom" : "-body")),
+        scrollLeft: document.getElementById(id + b + "-scroll-left"),
+        scrollRight: document.getElementById(id + b + "-scroll-right"),
+        active: null,
+      };
+    });
+    return dock;
+  }
+  const docks = { main: makeDock("main"), second: makeDock("second") };
+  const DOCK_LIST = [docks.main, docks.second];
+  const sidePanes = {};
+  DOCK_LIST.forEach(function (dock) {
+    sidePanes[dock.top.id] = dock.top;
+    sidePanes[dock.bottom.id] = dock.bottom;
+  });
+  const SIDE_PANE_LIST = [docks.main.top, docks.main.bottom, docks.second.top, docks.second.bottom];
+  // Whether the window is wide enough for the second panel; when it isn't, its
+  // tabs show in the main panel (the saved layout is not changed).
+  let secondDockFits = true;
+  function measureSecondDockFits() {
+    const width = document.getElementById("app-container").clientWidth;
+    return width <= 0 || PanelLayout.secondDockFits(width, appSettings.sidePanelWidths);
+  }
+  // The side of the window a panel is on: the main one follows sidePanelSide.
+  function dockSide(dock) {
+    const side = PanelLayout.sideOf(appSettings);
+    return dock.name === "main" ? side : PanelLayout.otherSide(side);
+  }
+  function dockHasTabs(dock) {
+    return sidePanelTabs.some(function (t) { return t.pane && t.pane.dock === dock; });
+  }
+  let visibleSidePanelTabs = new Set(); // tabs whose view is showing in any pane
+  let resizingDock = null; // the panel whose edge is being dragged
+  let splitDragging = null; // the panel whose halves divider is being dragged
+  // Puts the main side panel on the left or right of the window (sidePanelSide);
+  // the second one is on the other side.
   function applySidePanelSide() {
-    const left = window.PanelLayout.sideOf(appSettings) === "left";
-    document.getElementById("app-container").classList.toggle("panel-left", left);
-    btnExpand.classList.toggle("left", left);
-    const arrow = btnExpand.querySelector(".expand-arrow");
-    if (arrow) arrow.textContent = left ? "\u25C0" : "\u25B6";
+    document.getElementById("app-container").classList.toggle("panel-left", PanelLayout.sideOf(appSettings) === "left");
+    updateSidePanelVisibility();
   }
 
   function toggleSidePanelSide() {
-    const side = window.PanelLayout.otherSide(window.PanelLayout.sideOf(appSettings));
+    const side = PanelLayout.otherSide(PanelLayout.sideOf(appSettings));
     appSettings.sidePanelSide = side;
     applySidePanelSide();
     window.backupAPI.saveSettings({ sidePanelSide: side });
   }
 
+  // The saved width of each panel (the default width when none is saved).
+  function applySidePanelWidths() {
+    const widths = appSettings.sidePanelWidths || {};
+    DOCK_LIST.forEach(function (dock) {
+      if (resizingDock === dock) return;
+      dock.el.style.width = widths[dock.name] ? PanelLayout.widthOf(widths, dock.name) + "px" : "";
+    });
+  }
+
   function updateSidePanelVisibility() {
-    const show = appSettings.sidePanelEnabled !== false && sidePanelTabs.length > 0;
-    if (!show) {
-      sidePanel.style.display = "none";
-      resizeHandle.style.display = "none";
-      btnExpand.classList.remove("visible");
-      return;
+    const enabled = appSettings.sidePanelEnabled !== false && sidePanelTabs.length > 0;
+    let expandSide = null;
+    DOCK_LIST.forEach(function (dock) {
+      const show = enabled && dockHasTabs(dock);
+      const side = dockSide(dock);
+      dock.el.classList.toggle("edge-right", side === "right");
+      dock.el.classList.toggle("edge-left", side === "left");
+      dock.el.style.display = show ? "" : "none";
+      dock.el.classList.toggle("collapsed", show && panelCollapsed);
+      dock.handle.style.display = show && !panelCollapsed ? "" : "none";
+      if (show && expandSide === null) expandSide = side;
+    });
+    btnExpand.classList.toggle("visible", enabled && panelCollapsed);
+    if (expandSide) {
+      btnExpand.classList.toggle("left", expandSide === "left");
+      const arrow = btnExpand.querySelector(".expand-arrow");
+      if (arrow) arrow.textContent = expandSide === "left" ? "\u25C0" : "\u25B6";
     }
-    sidePanel.style.display = "";
-    sidePanel.classList.toggle("collapsed", panelCollapsed);
-    resizeHandle.style.display = panelCollapsed ? "none" : "";
-    btnExpand.classList.toggle("visible", panelCollapsed);
   }
 
   function findSidePanelTab(id) {
@@ -825,17 +868,23 @@ document.addEventListener("DOMContentLoaded", function () {
     tab[which].forEach(function (fn) { try { fn(); } catch (e) { console.error("[SidePanel]", e); } });
   }
 
-  // Lays the tabs out in the two halves from the saved settings, picks each
-  // half's selected tab, and tells plugins whose views appeared or went away.
+  // Lays the tabs out in the four panes from the saved settings, picks each pane's
+  // selected tab, and tells plugins whose views appeared or went away.
   function layoutSidePanel() {
-    const placed = SidePanelSplit.placeTabs(sidePanelTabs.map(function (t) { return t.id; }), appSettings.sidePanelBottomTabs);
+    secondDockFits = measureSecondDockFits();
+    const placed = PanelLayout.placeTabs(
+      sidePanelTabs.map(function (t) { return t.id; }),
+      appSettings.sidePanelPanes,
+      { secondFits: secondDockFits }
+    );
+    const activeMap = appSettings.sidePanelActive || {};
     const nowVisible = new Set();
     SIDE_PANE_LIST.forEach(function (pane) {
-      const list = placed[pane.name].map(findSidePanelTab);
+      const list = placed[pane.id].map(findSidePanelTab);
       list.forEach(function (t) { t.pane = pane; });
       placeChildrenInOrder(pane.tabsEl, list.map(function (t) { return t.button; }));
       placeChildrenInOrder(pane.body, list.map(function (t) { return t.view; }));
-      pane.active = findSidePanelTab(SidePanelSplit.chooseActive(placed[pane.name], appSettings[pane.settingKey]));
+      pane.active = findSidePanelTab(SidePanelSplit.chooseActive(placed[pane.id], activeMap[pane.id]));
       list.forEach(function (t) {
         const on = t === pane.active;
         t.button.classList.toggle("active", on);
@@ -845,9 +894,13 @@ document.addEventListener("DOMContentLoaded", function () {
       });
       if (pane.active) nowVisible.add(pane.active);
     });
-    sidePanel.classList.toggle("split", placed.bottom.length > 0);
-    sidePanel.style.setProperty("--side-panel-split", String(SidePanelSplit.clampSplit(appSettings.sidePanelSplit)));
-    sidePanelSplitHandle.setAttribute("aria-valuenow", String(Math.round(SidePanelSplit.clampSplit(appSettings.sidePanelSplit) * 100)));
+    DOCK_LIST.forEach(function (dock) {
+      const split = PanelLayout.splitOf(appSettings.sidePanelSplits, dock.name);
+      dock.el.classList.toggle("split", placed[dock.bottom.id].length > 0);
+      dock.el.style.setProperty("--side-panel-split", String(split));
+      dock.splitHandle.setAttribute("aria-valuenow", String(Math.round(split * 100)));
+    });
+    updateSidePanelVisibility();
 
     const before = visibleSidePanelTabs;
     visibleSidePanelTabs = nowVisible;
@@ -860,26 +913,28 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  // Selects a tab in whichever half it is in, and remembers it for that half.
+  // Selects a tab in whichever pane it is in, and remembers it for that pane.
   function activateSidePanelTab(id) {
     const tab = findSidePanelTab(id);
     if (!tab) return;
-    const key = (tab.pane || sidePanes.top).settingKey;
-    if (appSettings[key] !== id) {
-      appSettings[key] = id;
-      window.backupAPI.saveSettings({ [key]: id });
+    const pane = tab.pane || docks.main.top;
+    const active = Object.assign({}, appSettings.sidePanelActive);
+    if (active[pane.id] !== id) {
+      active[pane.id] = id;
+      appSettings.sidePanelActive = active;
+      window.backupAPI.saveSettings({ sidePanelActive: active });
     }
     layoutSidePanel();
   }
 
-  // Moves a tab to the "top" or "bottom" half and selects it there.
-  function moveSidePanelTab(id, where) {
-    if (!findSidePanelTab(id)) return;
-    const list = SidePanelSplit.moveTab(appSettings.sidePanelBottomTabs, id, where);
-    const key = where === "bottom" ? "sidePanelBottomTab" : "sidePanelTab";
-    appSettings.sidePanelBottomTabs = list;
-    appSettings[key] = id;
-    window.backupAPI.saveSettings({ sidePanelBottomTabs: list, [key]: id });
+  // Moves a tab to a pane ("main-top", "second-bottom", ...) and selects it there.
+  function moveSidePanelTab(id, paneId) {
+    if (!findSidePanelTab(id) || !PanelLayout.parsePane(paneId)) return;
+    const panes = PanelLayout.moveTab(appSettings.sidePanelPanes, id, paneId);
+    const active = Object.assign({}, appSettings.sidePanelActive, { [paneId]: id });
+    appSettings.sidePanelPanes = panes;
+    appSettings.sidePanelActive = active;
+    window.backupAPI.saveSettings({ sidePanelPanes: panes, sidePanelActive: active });
     layoutSidePanel();
   }
 
@@ -968,6 +1023,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const sidePanelTabMenu = document.getElementById("side-panel-tab-menu");
   const sidePanelMenuMoveBottom = sidePanelTabMenu.querySelector('[data-action="move-bottom"]');
   const sidePanelMenuMoveTop = sidePanelTabMenu.querySelector('[data-action="move-top"]');
+  const sidePanelMenuMoveDock = sidePanelTabMenu.querySelector('[data-action="move-dock"]');
   let sidePanelMenuTabId = null;
 
   function hideSidePanelTabMenu() {
@@ -980,13 +1036,20 @@ document.addEventListener("DOMContentLoaded", function () {
     e.stopPropagation();
     hideTabContextMenu();
     sidePanelMenuTabId = tab.id;
-    const inBottom = tab.pane === sidePanes.bottom;
-    const topCount = sidePanelTabs.filter(function (t) { return t.pane === sidePanes.top; }).length;
+    const dock = tab.pane.dock;
+    const inBottom = tab.pane === dock.bottom;
+    const topCount = sidePanelTabs.filter(function (t) { return t.pane === dock.top; }).length;
     sidePanelMenuMoveBottom.style.display = inBottom ? "none" : "";
     sidePanelMenuMoveTop.style.display = inBottom ? "" : "none";
     const lastTop = !inBottom && topCount <= 1;
     sidePanelMenuMoveBottom.classList.toggle("disabled", lastTop);
     sidePanelMenuMoveBottom.title = lastTop ? "The top half needs at least one tab" : "";
+    // Moving to the other panel: named by the side of the window it is on.
+    const otherDock = dock === docks.main ? docks.second : docks.main;
+    const targetSide = dockSide(otherDock);
+    sidePanelMenuMoveDock.textContent = "\u21C6 Move Tab to " + (targetSide === "left" ? "Left" : "Right") + " Panel";
+    sidePanelMenuMoveDock.classList.toggle("disabled", !secondDockFits);
+    sidePanelMenuMoveDock.title = secondDockFits ? "" : "The window is too narrow for two side panels";
 
     sidePanelTabMenu.style.left = e.clientX + "px";
     sidePanelTabMenu.style.top = e.clientY + "px";
@@ -1008,8 +1071,13 @@ document.addEventListener("DOMContentLoaded", function () {
     const item = e.target.closest(".context-menu-item");
     if (!item || !sidePanelMenuTabId || item.classList.contains("disabled")) return;
     const id = sidePanelMenuTabId;
+    const tab = findSidePanelTab(id);
     hideSidePanelTabMenu();
-    moveSidePanelTab(id, item.dataset.action === "move-bottom" ? "bottom" : "top");
+    if (!tab || !tab.pane) return;
+    const dock = tab.pane.dock;
+    const action = item.dataset.action;
+    if (action === "move-dock") moveSidePanelTab(id, PanelLayout.paneId(dock === docks.main ? "second" : "main", "top"));
+    else moveSidePanelTab(id, PanelLayout.paneId(dock.name, action === "move-bottom" ? "bottom" : "top"));
   });
 
   document.addEventListener("mousedown", function (e) {
@@ -1026,57 +1094,62 @@ document.addEventListener("DOMContentLoaded", function () {
   // room for its tab strip). Double-click evens them out; arrow keys nudge it.
 
   const SPLIT_MIN_PANE_PX = 90;
-  let splitDragging = false;
 
-  function setSidePanelSplit(value, save) {
+  function setDockSplit(dock, value, save) {
     const split = SidePanelSplit.clampSplit(value);
-    appSettings.sidePanelSplit = split;
-    sidePanel.style.setProperty("--side-panel-split", String(split));
-    sidePanelSplitHandle.setAttribute("aria-valuenow", String(Math.round(split * 100)));
-    if (save) window.backupAPI.saveSettings({ sidePanelSplit: Math.round(split * 1000) / 1000 });
+    const splits = Object.assign({}, appSettings.sidePanelSplits);
+    splits[dock.name] = Math.round(split * 1000) / 1000;
+    appSettings.sidePanelSplits = splits;
+    dock.el.style.setProperty("--side-panel-split", String(split));
+    dock.splitHandle.setAttribute("aria-valuenow", String(Math.round(split * 100)));
+    if (save) window.backupAPI.saveSettings({ sidePanelSplits: splits });
   }
 
-  function splitFromEvent(e) {
-    const top = sidePanelTop.getBoundingClientRect();
-    const bottom = sidePanelBottom.getBoundingClientRect();
-    const handleHeight = sidePanelSplitHandle.offsetHeight;
+  function splitFromEvent(dock, e) {
+    const top = dock.topEl.getBoundingClientRect();
+    const bottom = dock.bottomEl.getBoundingClientRect();
+    const handleHeight = dock.splitHandle.offsetHeight;
     return SidePanelSplit.splitFromPointer(e.clientY - handleHeight / 2, top.top, top.height + bottom.height, SPLIT_MIN_PANE_PX);
   }
 
-  sidePanelSplitHandle.setAttribute("aria-valuemin", String(Math.round(SidePanelSplit.MIN_SPLIT * 100)));
-  sidePanelSplitHandle.setAttribute("aria-valuemax", String(Math.round(SidePanelSplit.MAX_SPLIT * 100)));
+  DOCK_LIST.forEach(function (dock) {
+    const handle = dock.splitHandle;
+    handle.setAttribute("aria-valuemin", String(Math.round(SidePanelSplit.MIN_SPLIT * 100)));
+    handle.setAttribute("aria-valuemax", String(Math.round(SidePanelSplit.MAX_SPLIT * 100)));
 
-  sidePanelSplitHandle.addEventListener("mousedown", function (e) {
-    if (e.button !== 0) return;
-    splitDragging = true;
-    sidePanelSplitHandle.classList.add("dragging");
-    document.body.classList.add("side-panel-split-dragging");
-    tabs.forEach(function (t) { t.webview.style.pointerEvents = "none"; });
-    e.preventDefault();
+    handle.addEventListener("mousedown", function (e) {
+      if (e.button !== 0) return;
+      splitDragging = dock;
+      handle.classList.add("dragging");
+      document.body.classList.add("side-panel-split-dragging");
+      tabs.forEach(function (t) { t.webview.style.pointerEvents = "none"; });
+      e.preventDefault();
+    });
+
+    handle.addEventListener("dblclick", function () {
+      setDockSplit(dock, SidePanelSplit.DEFAULT_SPLIT, true);
+    });
+
+    handle.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      const current = PanelLayout.splitOf(appSettings.sidePanelSplits, dock.name);
+      setDockSplit(dock, current + (e.key === "ArrowUp" ? -0.05 : 0.05), true);
+      e.preventDefault();
+    });
   });
 
   document.addEventListener("mousemove", function (e) {
-    if (splitDragging) setSidePanelSplit(splitFromEvent(e), false);
+    if (splitDragging) setDockSplit(splitDragging, splitFromEvent(splitDragging, e), false);
   });
 
   document.addEventListener("mouseup", function () {
     if (!splitDragging) return;
-    splitDragging = false;
-    sidePanelSplitHandle.classList.remove("dragging");
+    const dock = splitDragging;
+    splitDragging = null;
+    dock.splitHandle.classList.remove("dragging");
     document.body.classList.remove("side-panel-split-dragging");
     tabs.forEach(function (t) { t.webview.style.pointerEvents = ""; });
-    setSidePanelSplit(appSettings.sidePanelSplit, true);
-  });
-
-  sidePanelSplitHandle.addEventListener("dblclick", function () {
-    setSidePanelSplit(SidePanelSplit.DEFAULT_SPLIT, true);
-  });
-
-  sidePanelSplitHandle.addEventListener("keydown", function (e) {
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    const current = SidePanelSplit.clampSplit(appSettings.sidePanelSplit);
-    setSidePanelSplit(current + (e.key === "ArrowUp" ? -0.05 : 0.05), true);
-    e.preventDefault();
+    setDockSplit(dock, PanelLayout.splitOf(appSettings.sidePanelSplits, dock.name), true);
   });
 
   // ==================== Bar Strip ====================
@@ -3053,38 +3126,53 @@ document.addEventListener("DOMContentLoaded", function () {
     window.backupAPI.saveSettings({ panelCollapsed: panelCollapsed });
   }
 
-  btnToggle.addEventListener("click", togglePanel);
+  DOCK_LIST.forEach(function (dock) { dock.toggle.addEventListener("click", togglePanel); });
   btnExpand.addEventListener("click", togglePanel);
 
   // ==================== Panel Resize ====================
-  let isResizing = false;
-
-  resizeHandle.addEventListener("mousedown", function (e) {
-    isResizing = true;
-    document.body.style.cursor = "col-resize";
-    tabs.forEach(function (t) {
-      t.webview.style.pointerEvents = "none";
+  // Each panel has its own drag bar on the edge facing the page; its width is saved
+  // when the drag ends.
+  DOCK_LIST.forEach(function (dock) {
+    dock.handle.addEventListener("mousedown", function (e) {
+      resizingDock = dock;
+      document.body.style.cursor = "col-resize";
+      tabs.forEach(function (t) { t.webview.style.pointerEvents = "none"; });
+      e.preventDefault();
     });
-    e.preventDefault();
   });
 
   document.addEventListener("mousemove", function (e) {
-    if (!isResizing) return;
-    const containerRect = document
-      .getElementById("app-container")
-      .getBoundingClientRect();
-    sidePanel.style.width = window.PanelLayout.widthFromPointer(
-      window.PanelLayout.sideOf(appSettings), e.clientX, containerRect.left, containerRect.right) + "px";
+    if (!resizingDock) return;
+    const rect = document.getElementById("app-container").getBoundingClientRect();
+    const width = PanelLayout.widthFromPointer(dockSide(resizingDock), e.clientX, rect.left, rect.right);
+    resizingDock.el.style.width = width + "px";
+    resizingDock.liveWidth = width;
   });
 
   document.addEventListener("mouseup", function () {
-    if (isResizing) {
-      isResizing = false;
-      document.body.style.cursor = "";
-      tabs.forEach(function (t) {
-        t.webview.style.pointerEvents = "";
-      });
+    if (!resizingDock) return;
+    const dock = resizingDock;
+    resizingDock = null;
+    document.body.style.cursor = "";
+    tabs.forEach(function (t) { t.webview.style.pointerEvents = ""; });
+    if (typeof dock.liveWidth === "number") {
+      const widths = Object.assign({}, appSettings.sidePanelWidths, { [dock.name]: dock.liveWidth });
+      appSettings.sidePanelWidths = widths;
+      window.backupAPI.saveSettings({ sidePanelWidths: widths });
+      dock.liveWidth = undefined;
+      layoutSidePanel(); // a wider panel can leave no room for the second one
     }
+  });
+
+  // The window got narrower or wider: the second panel folds into the main one
+  // when there is no room for both (see secondDockFits).
+  let secondFitFrame = 0;
+  window.addEventListener("resize", function () {
+    if (secondFitFrame) return;
+    secondFitFrame = requestAnimationFrame(function () {
+      secondFitFrame = 0;
+      if (measureSecondDockFits() !== secondDockFits) layoutSidePanel();
+    });
   });
 
   // ==================== Focus Management ======================================
@@ -3094,10 +3182,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
   // Mousedown on the panel explicitly reclaims focus before the user's click lands,
   // so inputs and the contenteditable respond immediately without a second click.
-  sidePanel.addEventListener("mousedown", function () {
-    const webview = getActiveWebview();
-    if (webview) webview.blur();
-    window.focus();
+  DOCK_LIST.forEach(function (dock) {
+    dock.el.addEventListener("mousedown", function () {
+      const webview = getActiveWebview();
+      if (webview) webview.blur();
+      window.focus();
+    });
   });
 
   // Elements declared at the top of DOMContentLoaded so the Escape keydown handler can access them.
@@ -3173,7 +3263,8 @@ document.addEventListener("DOMContentLoaded", function () {
         keywords: ["toggle side panel", "sidebar"], run: togglePanel,
       },
       sidePanelTabs.length > 0 && appSettings.sidePanelEnabled !== false && {
-        id: "panel.side", title: window.PanelLayout.sideOf(appSettings) === "left" ? "Move Side Panel to the Right" : "Move Side Panel to the Left",
+        id: "panel.side",
+        title: dockHasTabs(docks.second) ? "Swap Side Panels" : (PanelLayout.sideOf(appSettings) === "left" ? "Move Side Panel to the Right" : "Move Side Panel to the Left"),
         keywords: ["side panel", "sidebar", "left", "right", "position", "dock", "layout"], run: toggleSidePanelSide,
       },
       hasTab && { id: "zoom.in", title: "Zoom In", shortcut: "Ctrl+=", keywords: ["bigger", "larger"], run: function () { zoomWebview(getActiveWebview(), "in"); } },
@@ -3435,7 +3526,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function isTypingInSidePanel() {
     const el = document.activeElement;
-    if (!el || !sidePanel.contains(el)) return false;
+    if (!el || !el.closest || !el.closest(".side-dock")) return false;
     return el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";
   }
 

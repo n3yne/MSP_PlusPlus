@@ -394,7 +394,7 @@ body.bar-strip-dragging * {
 }
 
 /* ===== Resize Handle ===== */
-#resize-handle {
+.dock-handle {
   width: 5px;
   cursor: col-resize;
   background: var(--border);
@@ -402,12 +402,12 @@ body.bar-strip-dragging * {
   flex-shrink: 0;
 }
 
-#resize-handle:hover {
+.dock-handle:hover {
   background: var(--primary);
 }
 
 /* ===== Side Panel ===== */
-#side-panel {
+.side-dock {
   width: var(--panel-width);
   min-width: 280px;
   max-width: 700px;
@@ -415,26 +415,29 @@ body.bar-strip-dragging * {
   display: flex;
   flex-direction: column;
   background: var(--panel-bg);
-  border-left: 2px solid var(--border);
-  flex-shrink: 0;
+  flex-shrink: 1; /* two panels squeeze toward their minimum before the page does */
   transition: width 0.2s ease;
 }
 
-#side-panel.collapsed {
+.side-dock.collapsed {
   display: none;
 }
 
-/* Side panel on the left (sidePanelSide). Only CSS order changes, so the page's
-   webviews are never moved in the DOM (that would reload them). */
-#app-container.panel-left #side-panel {
-  order: -2;
-  border-left: none;
-  border-right: 2px solid var(--border);
-}
+/* Where the two panels sit (sidePanelSide says where the main one is). Only CSS
+   order changes, so the page's webviews are never moved in the DOM (that would
+   reload them). Default: main on the right, the second one on the left. */
+#side-panel { order: 2; }
+#resize-handle { order: 1; }
+#side-panel-second { order: -2; }
+#resize-handle-second { order: -1; }
+#app-container.panel-left #side-panel { order: -2; }
+#app-container.panel-left #resize-handle { order: -1; }
+#app-container.panel-left #side-panel-second { order: 2; }
+#app-container.panel-left #resize-handle-second { order: 1; }
 
-#app-container.panel-left #resize-handle {
-  order: -1;
-}
+/* The border sits on the side facing the page. */
+.side-dock.edge-right { border-left: 2px solid var(--border); border-right: none; }
+.side-dock.edge-left { border-right: 2px solid var(--border); border-left: none; }
 
 /* ===== Panel Header (side panel tab strip) ===== */
 .side-panel-header {
@@ -476,7 +479,7 @@ body.bar-strip-dragging * {
   align-items: flex-start;
 }
 
-#panel-header.tabs-wrap #panel-header-buttons {
+.side-panel-header.tabs-wrap .panel-header-buttons {
   padding-bottom: 4px;
 }
 
@@ -559,7 +562,7 @@ body.bar-strip-dragging * {
   font-size: 13px;
 }
 
-#panel-header-buttons {
+.panel-header-buttons {
   display: flex;
   gap: 4px;
   padding-bottom: 6px;
@@ -567,7 +570,7 @@ body.bar-strip-dragging * {
 }
 
 /* Hide button: a plain ✕ like the metrics bar's hide button. */
-#btn-toggle-panel {
+.btn-toggle-panel {
   background: none;
   border: none;
   color: var(--text-muted);
@@ -578,7 +581,7 @@ body.bar-strip-dragging * {
   line-height: 1;
 }
 
-#btn-toggle-panel:hover {
+.btn-toggle-panel:hover {
   background: var(--border);
   color: var(--text);
 }
@@ -611,26 +614,26 @@ body.bar-strip-dragging * {
   flex: 1 1 0;
 }
 
-#side-panel-bottom {
+.dock-bottom {
   display: none;
 }
 
-#side-panel.split #side-panel-top {
+.side-dock.split .dock-top {
   flex: var(--side-panel-split, 0.5) 1 0;
 }
 
-#side-panel.split #side-panel-bottom {
+.side-dock.split .dock-bottom {
   display: flex;
   flex: calc(1 - var(--side-panel-split, 0.5)) 1 0;
 }
 
 /* The bottom half's tab strip sits under the divider, with no hide button. */
-#panel-header-bottom.tabs-wrap,
-#panel-header-bottom.tabs-scroll {
+.dock-bottom .side-panel-header.tabs-wrap,
+.dock-bottom .side-panel-header.tabs-scroll {
   padding-top: 5px;
 }
 
-#side-panel-split-handle {
+.dock-split-handle {
   display: none;
   height: 5px;
   flex-shrink: 0;
@@ -639,13 +642,13 @@ body.bar-strip-dragging * {
   transition: background 0.2s;
 }
 
-#side-panel.split #side-panel-split-handle {
+.side-dock.split .dock-split-handle {
   display: block;
 }
 
-#side-panel-split-handle:hover,
-#side-panel-split-handle.dragging,
-#side-panel-split-handle:focus-visible {
+.dock-split-handle:hover,
+.dock-split-handle.dragging,
+.dock-split-handle:focus-visible {
   background: var(--primary);
   outline: none;
 }

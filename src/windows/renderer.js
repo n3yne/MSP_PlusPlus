@@ -83,6 +83,7 @@ document.addEventListener("DOMContentLoaded", function () {
     panelCollapsed: false,
     sidePanelTab: "",
     sidePanelTabScroll: false,
+    sidePanelSide: "right",
     defaultUrl: "about:blank",
     theme: "dark",
     dismissedReleaseVersion: "",
@@ -103,6 +104,7 @@ document.addEventListener("DOMContentLoaded", function () {
     appSettings = settings;
     panelCollapsed = settings.panelCollapsed || false;
     document.body.setAttribute("data-theme", settings.theme || "dark");
+    applySidePanelSide();
     updateSidePanelVisibility();
     applySidePanelTabLayout();
     if (!unreadBadgesEnabled()) tabs.forEach(function (t) { setTabUnread(t, false); });
@@ -775,6 +777,22 @@ document.addEventListener("DOMContentLoaded", function () {
   };
   const SIDE_PANE_LIST = [sidePanes.top, sidePanes.bottom];
   let visibleSidePanelTabs = new Set(); // tabs whose view is showing in either half
+
+  // Puts the side panel on the left or right of the window (sidePanelSide).
+  function applySidePanelSide() {
+    const left = window.PanelLayout.sideOf(appSettings) === "left";
+    document.getElementById("app-container").classList.toggle("panel-left", left);
+    btnExpand.classList.toggle("left", left);
+    const arrow = btnExpand.querySelector(".expand-arrow");
+    if (arrow) arrow.textContent = left ? "\u25C0" : "\u25B6";
+  }
+
+  function toggleSidePanelSide() {
+    const side = window.PanelLayout.otherSide(window.PanelLayout.sideOf(appSettings));
+    appSettings.sidePanelSide = side;
+    applySidePanelSide();
+    window.backupAPI.saveSettings({ sidePanelSide: side });
+  }
 
   function updateSidePanelVisibility() {
     const show = appSettings.sidePanelEnabled !== false && sidePanelTabs.length > 0;
@@ -3055,10 +3073,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const containerRect = document
       .getElementById("app-container")
       .getBoundingClientRect();
-    const newWidth = containerRect.right - e.clientX;
-    if (newWidth >= 280 && newWidth <= 700) {
-      sidePanel.style.width = newWidth + "px";
-    }
+    sidePanel.style.width = window.PanelLayout.widthFromPointer(
+      window.PanelLayout.sideOf(appSettings), e.clientX, containerRect.left, containerRect.right) + "px";
   });
 
   document.addEventListener("mouseup", function () {
@@ -3156,6 +3172,10 @@ document.addEventListener("DOMContentLoaded", function () {
         id: "panel.toggle", title: panelCollapsed ? "Show Side Panel" : "Hide Side Panel", shortcut: "Ctrl+Shift+B",
         keywords: ["toggle side panel", "sidebar"], run: togglePanel,
       },
+      sidePanelTabs.length > 0 && appSettings.sidePanelEnabled !== false && {
+        id: "panel.side", title: window.PanelLayout.sideOf(appSettings) === "left" ? "Move Side Panel to the Right" : "Move Side Panel to the Left",
+        keywords: ["side panel", "sidebar", "left", "right", "position", "dock", "layout"], run: toggleSidePanelSide,
+      },
       hasTab && { id: "zoom.in", title: "Zoom In", shortcut: "Ctrl+=", keywords: ["bigger", "larger"], run: function () { zoomWebview(getActiveWebview(), "in"); } },
       hasTab && { id: "zoom.out", title: "Zoom Out", shortcut: "Ctrl+-", keywords: ["smaller"], run: function () { zoomWebview(getActiveWebview(), "out"); } },
       hasTab && { id: "zoom.reset", title: "Actual Size", shortcut: "Ctrl+0", keywords: ["reset zoom", "100%"], run: function () { zoomWebview(getActiveWebview(), "reset"); } },
@@ -3189,7 +3209,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function settingsCommands() {
     const list = [
       { id: "settings.open", title: "Open Settings", shortcut: "Ctrl+,", keywords: ["preferences", "options"], run: function () { openSettingsAt(); } },
-      { id: "settings.general", title: "Settings: General", keywords: ["home page", "theme", "dark mode", "updates", "permissions"], run: function () { openSettingsAt({ panel: "general" }); } },
+      { id: "settings.general", title: "Settings: General", keywords: ["home page", "theme", "dark mode", "updates", "permissions", "side panel position"], run: function () { openSettingsAt({ panel: "general" }); } },
       { id: "settings.plugins", title: "Settings: Plugins", keywords: ["turn plugins on or off", "import plugin"], run: function () { openSettingsAt({ panel: "plugins" }); } },
       { id: "settings.browse-plugins", title: "Settings: Browse Plugins", keywords: ["plugin directory", "install plugin", "update plugins"], run: function () { openSettingsAt({ panel: "browse" }); } },
     ];

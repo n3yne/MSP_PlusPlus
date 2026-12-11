@@ -2,7 +2,7 @@
 
 [Docs home](README.md) › The side panel
 
-The panel on the right holds a tab for each plugin that adds one. The app has no tabs of its own: install plugins to fill it.
+The side panel (on the right by default, or the left; see below) holds a tab for each plugin that adds one. The app has no tabs of its own: install plugins to fill it.
 
 | Tab | Plugin |
 |---|---|
@@ -24,6 +24,10 @@ The last tab you used is reopened on launch. Your own plugins can add tabs too (
 - Turn the panel on or off under **Settings → General → Side Panel**.
 - Hide it with `Ctrl+Shift+B` or the ✕ button; a slim toggle button brings it back.
 - Drag the divider to change its width.
+
+## Left or right
+
+Choose **Settings → General → Side Panel Position** to put the panel on the left or the right of the window. Press `Ctrl+K` and type "side panel" to switch it from the command palette. The panel's width and the page tabs stay as they are; only the side changes.
 
 ## Split view
 

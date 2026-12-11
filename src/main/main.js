@@ -1312,13 +1312,13 @@ function setApplicationMenu() {
             }
           },
         },
+        ...pluginEditItems,
         { type: "separator" },
         {
           label: "Settings",
           accelerator: "CmdOrCtrl+,",
           click: () => { createSettingsWindow(); },
         },
-        ...pluginEditItems,
       ],
     },
     {

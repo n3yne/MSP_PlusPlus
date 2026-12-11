@@ -424,6 +424,18 @@ body.bar-strip-dragging * {
   display: none;
 }
 
+/* Side panel on the left (sidePanelSide). Only CSS order changes, so the page's
+   webviews are never moved in the DOM (that would reload them). */
+#app-container.panel-left #side-panel {
+  order: -2;
+  border-left: none;
+  border-right: 2px solid var(--border);
+}
+
+#app-container.panel-left #resize-handle {
+  order: -1;
+}
+
 /* ===== Panel Header (side panel tab strip) ===== */
 .side-panel-header {
   display: flex;
@@ -740,6 +752,14 @@ body.side-panel-split-dragging * {
   transition: all 0.2s;
   z-index: 1000;
   display: none;
+}
+
+.expand-btn.left {
+  left: 0;
+  right: auto;
+  border-left: none;
+  border-right: 1px solid var(--border);
+  border-radius: 0 8px 8px 0;
 }
 
 .expand-btn:hover {

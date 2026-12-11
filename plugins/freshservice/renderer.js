@@ -4,8 +4,7 @@
 // Everything that knows what a Freshservice page looks like lives here: which
 // hosts are Freshservice, how a record's number is found in the URL or header,
 // how the Froala note editor is read, watched and written, how a record's text is
-// read for the AI features (REST API first, then the page), and the Solutions
-// knowledge base. Feature plugins (Note Backup, AI Features, Solutions Chat) only
+// read for the AI features (REST API first, then the page). Feature plugins (Note Backup, AI Features, Solutions Chat) only
 // talk to the adapter, so they work the same way on other sites.
 (function () {
   "use strict";
@@ -861,11 +860,6 @@
       refForUrl: slaRefForUrl,
       get: slaGet,
       listMine: slaListMine,
-    },
-    knowledge: {
-      name: "Solutions",
-      search: function (term) { return api.invoke(PLUGIN_ID, "search-solutions", { term: term }); },
-      getArticle: function (id) { return api.invoke(PLUGIN_ID, "get-solution-article", { id: id }); },
     },
   });
 }());

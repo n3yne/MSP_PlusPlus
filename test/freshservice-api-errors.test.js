@@ -77,7 +77,6 @@ describe("freshservice API status messages", () => {
     [400, "get-ticket", "Freshservice rejected the request (400)."],
     [401, "get-ticket", "Freshservice rejected the API key (401). Check it in Settings → Freshservice."],
     [403, "get-ticket", "This API key isn't allowed to view that ticket (403)."],
-    [403, "get-solution-article", "This API key isn't allowed to view that solution article (403)."],
     [404, "get-ticket", "Ticket not found in Freshservice (404)."],
     [429, "get-ticket", "Freshservice API rate limit reached (429)."],
     [500, "get-ticket", "Freshservice API error 500."],
@@ -85,7 +84,6 @@ describe("freshservice API status messages", () => {
   ];
   const requests = {
     "get-ticket": { ticketId: "7" },
-    "get-solution-article": { id: 12 },
     "test-connection": undefined,
   };
 

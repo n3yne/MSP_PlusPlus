@@ -46,7 +46,6 @@ describe("freshservice site adapter", () => {
     expect(adapter.notes.pushDelay("textarea")).toBe(300);
     expect(typeof adapter.notes.buildPushScript("hello")).toBe("string");
     expect(adapter.notes.buildPushScript("a\"b")).toContain(JSON.stringify("a\"b"));
-    expect(adapter.knowledge.name).toBe("Solutions");
   });
 
   test("claims Freshworks hosts and the configured API domain only", () => {

@@ -78,7 +78,6 @@ window.pluginAPI.sites.register({
   ticketActions: { … },        // optional: changing status, priority, group, agent
   ticketPreview: { … },        // optional: hover preview of a ticket
   ticketSla: { … },            // optional: SLA due times for a ticket
-  knowledge: { … },            // optional: knowledge base
   timeEntry: { … },            // optional: logging time on a record
 });
 ```
@@ -279,20 +278,6 @@ Each `ticket` is `{ id, label, subject, url?, state, frDueBy, dueBy, responded, 
 | `url` | For `listMine`: the link that opens the ticket |
 
 `refForUrl` runs whenever a tab's address changes, so don't touch the page or the network in it. Check the tab's host in `get`, since the same number is a different ticket on another account. Return `{ error, skipped: true }` when the site isn't set up, so the user is offered Settings. Freshservice reads `fr_due_by`, `due_by` and `stats.first_responded_at` through its REST API; `listMine` filters on `agent_id` with the API key's agent and every status but Resolved and Closed.
-
-### `knowledge` (knowledge base)
-
-Gives plugins a way to search the site's knowledge base. No plugin uses it at the moment (Solutions Chat did, until it was removed), but Freshservice still provides it.
-
-```js
-knowledge: {
-  name: "Solutions",                       // what the site calls it
-  search: async (term) => ({ articles }),  // or { error }
-  getArticle: async (id) => ({ article }), // or { error }
-}
-```
-
-Search results are up to 10 `{ id, title, status, url, text }`, with `text` a short snippet and `status` `"draft"` or `"published"`. `getArticle` returns one article with its full `text` (keep it under about 6,000 characters) and a `truncated` flag. `url` must be `https://`.
 
 ### `timeEntry` (logging time)
 

@@ -91,6 +91,7 @@ Settings, including typed status names, live in `settings.json`; the key is stor
 
 ## Limits and known issues
 
+- From 0.8.14.0 the plugin reads and saves its encrypted credentials through Electron's async `safeStorage` calls, so it needs MSP++ 0.8.16 or newer; older apps keep the previous version. Keys and sign-ins saved before stay readable.
 - The live note editor only exists after you click **Add note** or **Reply**, so sync waits for that.
 - Freshservice's API can't search ticket subjects; see [Ticket Search](ticket-search.md#limits-and-known-issues) for how MSP++ works around it.
 - Filter queries compare dates as whole days in UTC.

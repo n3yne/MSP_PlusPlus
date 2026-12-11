@@ -1782,7 +1782,7 @@ function registerIpcHandlers() {
     if (repaired.reset.length) {
       console.warn("[Settings] Reset invalid stored settings so the save could go ahead:", repaired.reset.join(", "));
     }
-    const toSave = pluginManager.transformSettingsForSave(repaired.settings);
+    const toSave = await pluginManager.transformSettingsForSave(repaired.settings);
     // Plugin transformers always strip the plaintext key; if one couldn't encrypt
     // a newly entered key (OS credential storage unavailable, or its plugin is
     // disabled), saving would drop or expose the key, so refuse and tell the
@@ -1936,7 +1936,7 @@ function registerIpcHandlers() {
         console.warn("[Settings] Rejected invalid settings import");
         return { success: false, error: "Some settings in the file aren't valid, so nothing was imported." };
       }
-      const toSave = pluginManager.transformSettingsForSave(merged);
+      const toSave = await pluginManager.transformSettingsForSave(merged);
       if (!(await saveSettings(toSave))) return { success: false, error: SETTINGS_WRITE_ERROR };
 
       const changes = settingsTransfer.pluginChanges(pluginManager.getPluginInfo(), imported.plugins);
@@ -2519,7 +2519,7 @@ electron.app.whenReady().then(async () => {
   let effectiveRaw = rawParsed;
   if (JSON.stringify(rawParsed) !== preMigration) {
     // Route through plugin transformers so a legacy plaintext credential is encrypted on the migration write.
-    effectiveRaw = pluginManager.transformSettingsForSave(rawParsed);
+    effectiveRaw = await pluginManager.transformSettingsForSave(rawParsed);
     await saveSettings(effectiveRaw);
   }
 

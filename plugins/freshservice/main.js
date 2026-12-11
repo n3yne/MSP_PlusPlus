@@ -153,11 +153,11 @@ module.exports = {
     // changing the domain later can never send the saved key to a different
     // server: the key has to be entered again. The tie comes from what is already
     // saved, never from what the caller sent.
-    api.registerSettingsTransformer(function (settings) {
+    api.registerSettingsTransformer(async function (settings) {
       const current = api.getSettings();
       const newKey = Boolean(settings.fsApiKey);
       if (newKey) {
-        const encrypted = api.encryptCredential(settings.fsApiKey);
+        const encrypted = await api.encryptCredential(settings.fsApiKey);
         if (encrypted) settings.fsApiKeyEncrypted = encrypted;
       }
       delete settings.fsApiKey;
@@ -174,14 +174,14 @@ module.exports = {
       return settings;
     });
 
-    function getApiKey(settings) {
+    async function getApiKey(settings) {
       if (settings.fsApiKey) return settings.fsApiKey;
-      if (settings.fsApiKeyEncrypted) return api.decryptCredential(settings.fsApiKeyEncrypted) || "";
+      if (settings.fsApiKeyEncrypted) return (await api.decryptCredential(settings.fsApiKeyEncrypted)) || "";
       return "";
     }
 
     // Returns { domain, key } when the API is enabled and fully set up, else { error }.
-    function connection() {
+    async function connection() {
       const s = api.getSettings();
       if (s.fsApiEnabled === false) return { skipped: true, error: "The Freshservice API is turned off." };
       const domain = normalizeDomain(s.fsApiDomain || "");
@@ -190,7 +190,7 @@ module.exports = {
       // rather than send the key there.
       const badDomain = apiDomainError(domain, s);
       if (badDomain) return { skipped: true, error: badDomain + " Change it in Settings → Freshservice." };
-      const key = getApiKey(s);
+      const key = await getApiKey(s);
       if (!key) return { skipped: true, error: "Enter your Freshservice API key in Settings → Freshservice." };
       const boundTo = keyHost(s);
       if (boundTo && boundTo !== domain) {
@@ -327,7 +327,7 @@ module.exports = {
     api.handle("get-ticket", async function (data) {
       const ticketId = String((data && data.ticketId) || "");
       if (!/^\d{1,12}$/.test(ticketId)) return { skipped: true, error: "Only tickets can be read through the API." };
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       // The page and the API must be the same Freshservice account, or ticket
       // numbers would point at different tickets.
@@ -354,7 +354,7 @@ module.exports = {
     api.handle("get-ticket-fields", async function (data) {
       const ticketId = String((data && data.ticketId) || "");
       if (!/^\d{1,12}$/.test(ticketId)) return { skipped: true, error: "Only tickets can be read through the API." };
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const host = typeof data.host === "string" ? data.host.toLowerCase() : "";
       if (host && !sameInstance(host, conn.domain, api.getSettings())) {
@@ -374,7 +374,7 @@ module.exports = {
     api.handle("search-solutions", async function (data) {
       const term = String((data && data.term) || "").replace(/\s+/g, " ").trim().substring(0, MAX_SEARCH_TERM_CHARS);
       if (!term) return { articles: [] };
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       try {
         const json = await apiGet(Object.assign({ what: "Solution article" }, conn),
@@ -394,7 +394,7 @@ module.exports = {
     api.handle("get-solution-article", async function (data) {
       const id = String((data && data.id) || "");
       if (!/^\d{1,20}$/.test(id)) return { error: "Invalid solution article ID." };
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       try {
         const json = await apiGet(Object.assign({ what: "Solution article" }, conn), "/solutions/articles/" + id);
@@ -414,7 +414,7 @@ module.exports = {
     api.handle("count-tickets", async function (data) {
       const built = buildFilterQuery(data && data.query, data && data.vars);
       if (built.error) return built;
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       try {
         const json = await apiGet(Object.assign({ what: "Ticket filter" }, conn),
@@ -437,7 +437,7 @@ module.exports = {
     api.handle("add-time-entry", async function (data) {
       const entry = buildTimeEntry(data);
       if (entry.error) return entry;
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const wrongHost = hostMismatch(data, conn);
       if (wrongHost) return wrongHost;
@@ -482,10 +482,10 @@ module.exports = {
     }
 
     // Common checks; returns { conn, target } or { error }.
-    function timerRequest(data) {
+    async function timerRequest(data) {
       const target = buildTimerTarget(data);
       if (target.error) return target;
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const wrongHost = hostMismatch(data, conn);
       if (wrongHost) return wrongHost;
@@ -502,7 +502,7 @@ module.exports = {
     // mine is the API key's agent's running entry (the newest if several),
     // others is how many other agents have a timer running there.
     api.handle("timer-get", async function (data) {
-      const req = timerRequest(data);
+      const req = await timerRequest(data);
       if (req.error) return req;
       try {
         const agentId = await currentAgentId(req.conn);
@@ -520,7 +520,7 @@ module.exports = {
     // none is a new entry added with its timer running.
     // → { ok, entryId, adopted, elapsedMs }
     api.handle("timer-start", async function (data) {
-      const req = timerRequest(data);
+      const req = await timerRequest(data);
       if (req.error) return req;
       const entryId = data && isEntryId(data.entryId) ? String(data.entryId) : "";
       const base = `/${req.target.collection}/${req.target.id}/time_entries`;
@@ -558,7 +558,7 @@ module.exports = {
     // Stops a timer the Time Tracker started. data: { kind, id, host, entryId }.
     // → { ok } or { ok, gone } when the entry was deleted in Freshservice.
     api.handle("timer-stop", async function (data) {
-      const req = timerRequest(data);
+      const req = await timerRequest(data);
       if (req.error) return req;
       if (!data || !isEntryId(data.entryId)) return { error: "No Freshservice timer to stop." };
       try {
@@ -577,7 +577,7 @@ module.exports = {
     api.handle("find-agent", async function (data) {
       const email = String((data && data.email) || "").trim().toLowerCase();
       if (!EMAIL_PATTERN.test(email)) return { error: "Enter the email address you sign in to Freshservice with." };
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       try {
         const json = await apiGet(Object.assign({ what: "Agent" }, conn), "/agents?email=" + encodeURIComponent(email));
@@ -595,7 +595,7 @@ module.exports = {
     api.handle("filter-tickets", async function (data) {
       const built = buildFilterQuery(data && data.query, data && data.vars);
       if (built.error) return built;
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const maxPages = Math.min(Math.max(parseInt(data && data.maxPages, 10) || 1, 1), MAX_FILTER_PAGES);
       const what = Object.assign({ what: "Ticket filter" }, conn);
@@ -621,7 +621,7 @@ module.exports = {
     api.handle("get-conversations", async function (data) {
       const ticketId = String((data && data.ticketId) || "");
       if (!/^\d{1,12}$/.test(ticketId)) return { error: "Invalid ticket ID." };
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       try {
         const list = await fetchConversations(conn, ticketId);
@@ -729,7 +729,7 @@ module.exports = {
       const parsed = parseTicketSearch(data && data.term);
       if (parsed.empty) return { tickets: [] };
       if (parsed.error) return parsed;
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const days = TICKET_SEARCH_DAY_CHOICES.includes(Number(data && data.days)) ? Number(data.days) : DEFAULT_TICKET_SEARCH_DAYS;
 
@@ -821,7 +821,7 @@ module.exports = {
     }
 
     api.handle("get-ticket-options", async function (data) {
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const cached = optionsCache.get(keyCacheId(conn));
       if (cached && !(data && data.force) && Date.now() - cached.at < ACTION_OPTIONS_CACHE_MS && cached.names === statusNamesKey()) {
@@ -855,7 +855,7 @@ module.exports = {
     api.handle("get-ticket-state", async function (data) {
       const ticketId = String((data && data.ticketId) || "");
       if (!/^\d{1,12}$/.test(ticketId)) return { skipped: true, error: "Quick actions work on tickets only." };
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const wrongHost = checkHost(data, conn);
       if (wrongHost) return wrongHost;
@@ -875,7 +875,7 @@ module.exports = {
     api.handle("update-ticket", async function (data) {
       const ticketId = String((data && data.ticketId) || "");
       if (!/^\d{1,12}$/.test(ticketId)) return { error: "Quick actions work on tickets only." };
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const wrongHost = checkHost(data, conn);
       if (wrongHost) return wrongHost;
@@ -900,7 +900,7 @@ module.exports = {
     api.handle("preview-ticket", async function (data) {
       const ticketId = String((data && data.ticketId) || "");
       if (!/^\d{1,12}$/.test(ticketId)) return { skipped: true, error: "Only tickets can be previewed." };
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const host = data && typeof data.host === "string" ? data.host.toLowerCase() : "";
       if (host && !sameInstance(host, conn.domain, api.getSettings())) {
@@ -930,7 +930,7 @@ module.exports = {
     // The hosts that are the configured API account, for plugins that compare a
     // tab's host with it (the API domain and, with an alias set up, its pair).
     api.handle("account-hosts", async function () {
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       return { domain: conn.domain, hosts: accountHosts(conn.domain, api.getSettings()) };
     });
@@ -938,7 +938,7 @@ module.exports = {
     // The agent the API key belongs to (/agents/me), so a plugin can tell which
     // tickets are "mine" without asking for an email address.
     api.handle("current-agent", async function () {
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       try {
         const json = await apiGet(Object.assign({}, conn, { what: "Agent" }), "/agents/me");
@@ -959,7 +959,7 @@ module.exports = {
     const signatureCache = new Map(); // keyCacheId → { at, signature }
     const SIGNATURE_TTL = 10 * 60 * 1000;
     api.handle("agent-signature", async function () {
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return { signature: "", error: conn.error };
       const cacheId = keyCacheId(conn);
       const hit = signatureCache.get(cacheId);
@@ -987,7 +987,7 @@ module.exports = {
     api.handle("ticket-sla", async function (data) {
       const ticketId = String((data && data.ticketId) || "");
       if (!/^\d{1,12}$/.test(ticketId)) return { skipped: true, error: "SLA times are read for tickets only." };
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const wrongHost = checkHost(data, conn);
       if (wrongHost) return wrongHost;
@@ -1029,7 +1029,7 @@ module.exports = {
     // (cached until the ticket changes), so a response already sent isn't
     // counted down.
     api.handle("my-sla-tickets", async function () {
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       try {
         const me = Number(await currentAgentId(conn));
@@ -1109,7 +1109,7 @@ module.exports = {
     // up to 3 pages); without a scan only statuses seen on tickets read since
     // MSP++ started are listed as unnamed.
     api.handle("ticket-statuses", async function (data) {
-      const conn = connection();
+      const conn = await connection();
       const typed = cleanStatusNames(api.getSettings().fsStatusNames) || {};
       const paused = cleanPausedStatuses(api.getSettings().fsSlaPausedStatuses);
       if (conn.error) {
@@ -1161,7 +1161,7 @@ module.exports = {
     // and runs them one at a time (assistant-lookup). All of them are GETs to
     // the configured domain; see assistant-tools.js.
     api.handle("assistant-tools", async function () {
-      const conn = connection();
+      const conn = await connection();
       // The filter tool tells the AI how to ask for "open" on this account.
       let openQuery = "";
       let statuses = null;
@@ -1182,7 +1182,7 @@ module.exports = {
     });
 
     api.handle("assistant-lookup", async function (data) {
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return { error: conn.error, content: "Error: " + conn.error };
       const ctx = {
         domain: conn.domain,
@@ -1213,7 +1213,7 @@ module.exports = {
     });
 
     api.handle("test-connection", async function () {
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return { error: conn.error };
       try {
         await apiGet(conn, "/tickets?per_page=1");

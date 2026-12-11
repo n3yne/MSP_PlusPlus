@@ -17,6 +17,6 @@ module.exports = {
     getVersion: () => "0.0.0-test",
   },
   safeStorage: {
-    isEncryptionAvailable: () => false,
+    isAsyncEncryptionAvailable: async () => false,
   },
 };

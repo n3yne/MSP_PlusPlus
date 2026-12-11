@@ -378,14 +378,14 @@ function buildPluginApi(pluginId, ipcMain) {
       console.log(`[Plugin:${pluginId}]`, ...args);
     },
 
-    encryptCredential(plaintext) {
+    async encryptCredential(plaintext) {
       if (typeof plaintext !== "string" || !plaintext) return null;
       try {
         const electron = require("electron");
         // Never written to the log file, whatever a plugin logs (logger.js).
         Logger.getShared().addSecret(plaintext);
-        if (!electron.safeStorage.isEncryptionAvailable()) return null;
-        return electron.safeStorage.encryptString(plaintext).toString("base64");
+        if (!(await electron.safeStorage.isAsyncEncryptionAvailable())) return null;
+        return (await electron.safeStorage.encryptStringAsync(plaintext)).toString("base64");
       } catch { return null; }
     },
 
@@ -408,12 +408,12 @@ function buildPluginApi(pluginId, ipcMain) {
     // managers do this); elsewhere it copies normally. See private-clipboard.js.
     clipboard: PrivateClipboard.getShared(),
 
-    decryptCredential(encrypted) {
+    async decryptCredential(encrypted) {
       if (typeof encrypted !== "string" || !encrypted) return null;
       try {
         const electron = require("electron");
-        if (!electron.safeStorage.isEncryptionAvailable()) return null;
-        const plaintext = electron.safeStorage.decryptString(Buffer.from(encrypted, "base64"));
+        if (!(await electron.safeStorage.isAsyncEncryptionAvailable())) return null;
+        const { result: plaintext } = await electron.safeStorage.decryptStringAsync(Buffer.from(encrypted, "base64"));
         Logger.getShared().addSecret(plaintext);
         return plaintext;
       } catch { return null; }
@@ -948,11 +948,11 @@ function validatePluginSettings(s) {
   return true;
 }
 
-function transformSettingsForSave(settings) {
+async function transformSettingsForSave(settings) {
   let result = Object.assign({}, settings);
   for (const { pluginId, fn } of _settingsTransformers) {
     try {
-      const out = fn(result);
+      const out = await fn(result);
       if (out && typeof out === "object" && !Array.isArray(out)) result = out;
     } catch (err) {
       console.error(`[PluginManager] Plugin "${pluginId}" settings transformer threw:`, err);

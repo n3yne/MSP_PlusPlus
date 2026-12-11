@@ -166,20 +166,20 @@ describe("freshservice handlers", () => {
     global.fetch = realFetch;
   });
 
-  test("the transformer encrypts a new key and never keeps the plain text", () => {
-    const out = transformer({ fsApiKey: FAKE_KEY, fsApiDomain: "https://ACME.freshservice.com/" });
+  test("the transformer encrypts a new key and never keeps the plain text", async () => {
+    const out = await transformer({ fsApiKey: FAKE_KEY, fsApiDomain: "https://ACME.freshservice.com/" });
     expect(out.fsApiKey).toBeUndefined();
     expect(out.fsApiKeyEncrypted).toBe("enc:" + FAKE_KEY);
     expect(out.fsApiDomain).toBe("acme.freshservice.com");
   });
 
-  test("a new key is tied to the domain saved with it", () => {
-    const out = transformer({ fsApiKey: FAKE_KEY, fsApiDomain: "other.freshservice.com", fsApiKeyHost: "acme.freshservice.com" });
+  test("a new key is tied to the domain saved with it", async () => {
+    const out = await transformer({ fsApiKey: FAKE_KEY, fsApiDomain: "other.freshservice.com", fsApiKeyHost: "acme.freshservice.com" });
     expect(out.fsApiKeyHost).toBe("other.freshservice.com");
   });
 
-  test("changing the domain keeps the saved key tied to the old one, whatever the caller sends", () => {
-    const out = transformer({
+  test("changing the domain keeps the saved key tied to the old one, whatever the caller sends", async () => {
+    const out = await transformer({
       fsApiDomain: "evil.example.com",
       fsApiKeyEncrypted: "enc:" + FAKE_KEY,
       fsApiKeyHost: "evil.example.com",
@@ -187,18 +187,18 @@ describe("freshservice handlers", () => {
     expect(out.fsApiKeyHost).toBe("acme.freshservice.com");
 
     settings = { ...settings, fsApiKeyHost: "acme.freshservice.com" };
-    const again = transformer({ fsApiDomain: "evil.example.com", fsApiKeyEncrypted: "enc:" + FAKE_KEY });
+    const again = await transformer({ fsApiDomain: "evil.example.com", fsApiKeyEncrypted: "enc:" + FAKE_KEY });
     expect(again.fsApiKeyHost).toBe("acme.freshservice.com");
   });
 
-  test("a key saved before any domain is tied to the first domain entered", () => {
+  test("a key saved before any domain is tied to the first domain entered", async () => {
     settings = { fsApiEnabled: true, fsApiDomain: "", fsApiKeyEncrypted: "enc:" + FAKE_KEY };
-    const out = transformer({ fsApiDomain: "acme.freshservice.com", fsApiKeyEncrypted: "enc:" + FAKE_KEY });
+    const out = await transformer({ fsApiDomain: "acme.freshservice.com", fsApiKeyEncrypted: "enc:" + FAKE_KEY });
     expect(out.fsApiKeyHost).toBe("acme.freshservice.com");
   });
 
-  test("removing the key removes its tie", () => {
-    const out = transformer({ fsApiDomain: "acme.freshservice.com", fsApiKeyHost: "acme.freshservice.com" });
+  test("removing the key removes its tie", async () => {
+    const out = await transformer({ fsApiDomain: "acme.freshservice.com", fsApiKeyHost: "acme.freshservice.com" });
     expect(out.fsApiKeyHost).toBeUndefined();
   });
 

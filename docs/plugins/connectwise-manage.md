@@ -72,6 +72,7 @@ Notes from the older ConnectWise Manage++ app are copied in automatically at sta
 
 ## Limits and known issues
 
+- From 0.8.14.0 the plugin reads and saves its encrypted credentials through Electron's async `safeStorage` calls, so it needs MSP++ 0.8.16 or newer; older apps keep the previous version. Keys and sign-ins saved before stay readable.
 - The API features haven't been tried against a live ConnectWise Manage yet.
 - [SLA Countdown](sla-countdown.md), [Ticket Notifications](ticket-notifications.md) and the [Metrics Bar](metrics-bar.md)'s API counts are still Freshservice only. They check on a timer, which would use far more API calls.
 - Only service tickets work with the API, not project tickets, activities or opportunities.

@@ -114,19 +114,19 @@ function createM365Client(api) {
     return tokenFile;
   }
 
-  function loadStored() {
+  async function loadStored() {
     if (memory) return memory;
     try {
       const encrypted = fs.readFileSync(getTokenFile(), "utf-8");
-      const json = api.decryptCredential(encrypted);
+      const json = await api.decryptCredential(encrypted);
       if (json) memory = JSON.parse(json);
     } catch { /* no stored sign-in */ }
     return memory;
   }
 
-  function persist() {
+  async function persist() {
     const { tenant, clientId, refreshToken, account } = memory;
-    const encrypted = api.encryptCredential(JSON.stringify({ tenant, clientId, refreshToken, account }));
+    const encrypted = await api.encryptCredential(JSON.stringify({ tenant, clientId, refreshToken, account }));
     if (!encrypted) {
       api.log("safeStorage unavailable — Microsoft 365 sign-in kept in memory only");
       return;
@@ -168,7 +168,7 @@ function createM365Client(api) {
     return json;
   }
 
-  function storeTokens(tenant, clientId, json) {
+  async function storeTokens(tenant, clientId, json) {
     memory = {
       tenant,
       clientId,
@@ -177,7 +177,7 @@ function createM365Client(api) {
       accessToken: json.access_token,
       expiresAt: Date.now() + (Number(json.expires_in) || 3600) * 1000,
     };
-    persist();
+    await persist();
   }
 
   // Opens a Microsoft sign-in window and resolves with the authorization code.
@@ -332,7 +332,7 @@ function createM365Client(api) {
       code_verifier: verifier,
       scope: COPILOT_SCOPES,
     });
-    storeTokens(tenant, clientId, json);
+    await storeTokens(tenant, clientId, json);
     return { account: memory.account };
   }
 
@@ -350,9 +350,9 @@ function createM365Client(api) {
 
   // Returns the signed-in account for the given configuration, or null. A sign-in
   // made with a different tenant or client ID doesn't count.
-  function status(rawTenant, rawClientId) {
+  async function status(rawTenant, rawClientId) {
     const { tenant, clientId } = resolveConfig(rawTenant, rawClientId);
-    const stored = loadStored();
+    const stored = await loadStored();
     if (!stored || !stored.refreshToken) return null;
     if (stored.tenant !== tenant || stored.clientId !== clientId) return null;
     return { account: stored.account || "" };
@@ -361,7 +361,7 @@ function createM365Client(api) {
   async function getAccessToken(rawTenant, rawClientId, forceRefresh) {
     const { tenant, clientId } = resolveConfig(rawTenant, rawClientId);
     validateConfig(tenant, clientId);
-    const stored = loadStored();
+    const stored = await loadStored();
     if (!stored || stored.tenant !== tenant || stored.clientId !== clientId || !stored.refreshToken) {
       throw new Error("Not signed in to Microsoft 365. Click Sign in under Settings → AI Features.");
     }
@@ -379,7 +379,7 @@ function createM365Client(api) {
       if (err.reauth) wrapped.reauth = true;
       throw wrapped;
     }
-    storeTokens(tenant, clientId, json);
+    await storeTokens(tenant, clientId, json);
     return memory.accessToken;
   }
 

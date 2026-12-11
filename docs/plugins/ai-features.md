@@ -52,6 +52,7 @@ Suggest sends your note to the provider. Summarize sends the ticket's text, whic
 
 ## Limits and known issues
 
+- From 0.8.14.1 the plugin reads and saves its encrypted credentials through Electron's async `safeStorage` calls, so it needs MSP++ 0.8.16 or newer; older apps keep the previous version. Keys and sign-ins saved before stay readable.
 - The buttons live in the Notes tab, so [Note Backup](note-backup.md) has to be installed and turned on.
 - A saved key only works with the provider (or Azure endpoint) it was entered for. Switching provider means entering that provider's key; the old key is never sent to the new one.
 - Each click is one request to your provider and counts toward its usage and cost.

@@ -426,11 +426,11 @@ module.exports = {
     // the site, company and public key. The tie comes from what is already saved,
     // never from what the caller sent.
     if (typeof api.registerSettingsTransformer === "function") {
-      api.registerSettingsTransformer(function (settings) {
+      api.registerSettingsTransformer(async function (settings) {
         const current = api.getSettings() || {};
         const newKey = Boolean(settings.cwApiPrivateKey);
         if (newKey) {
-          const encrypted = api.encryptCredential(settings.cwApiPrivateKey);
+          const encrypted = await api.encryptCredential(settings.cwApiPrivateKey);
           if (encrypted) settings.cwApiPrivateKeyEncrypted = encrypted;
         }
         delete settings.cwApiPrivateKey;
@@ -447,9 +447,9 @@ module.exports = {
       });
     }
 
-    function privateKey(s) {
+    async function privateKey(s) {
       if (s.cwApiPrivateKey) return s.cwApiPrivateKey;
-      if (s.cwApiPrivateKeyEncrypted) return api.decryptCredential(s.cwApiPrivateKeyEncrypted) || "";
+      if (s.cwApiPrivateKeyEncrypted) return (await api.decryptCredential(s.cwApiPrivateKeyEncrypted)) || "";
       return "";
     }
 
@@ -457,7 +457,7 @@ module.exports = {
 
     // { site, apiHost, company, publicKey, privateKey, clientId, member } when
     // the API is on and fully set up, else { skipped, error }.
-    function connection() {
+    async function connection() {
       const s = api.getSettings() || {};
       if (s.cwApiEnabled === false) return { skipped: true, error: "The ConnectWise API is turned off" + WHERE };
       const site = effectiveSite(s);
@@ -465,7 +465,7 @@ module.exports = {
       const company = String(s.cwApiCompany || "").trim();
       if (!company) return { skipped: true, error: "Enter your ConnectWise company ID" + WHERE };
       const publicKey = String(s.cwApiPublicKey || "").trim();
-      const key = privateKey(s);
+      const key = await privateKey(s);
       if (!publicKey || !key) return { skipped: true, error: "Enter your ConnectWise API public and private key" + WHERE };
       const clientId = clientIdFor(s);
       if (!clientId) return { skipped: true, error: "Enter a ConnectWise Client ID" + WHERE };
@@ -606,8 +606,8 @@ module.exports = {
 
     // Common start of a handler about one ticket: the connection, a valid id,
     // and the tab being the same instance. Returns { conn, id } or { error }.
-    function ticketCall(data) {
-      const conn = connection();
+    async function ticketCall(data) {
+      const conn = await connection();
       if (conn.error) return conn;
       const id = String((data && data.ticketId) || "");
       if (!ID_PATTERN.test(id)) return { error: "Invalid ticket number." };
@@ -623,7 +623,7 @@ module.exports = {
     }
 
     api.handle("test-connection", async function () {
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return { ok: false, error: conn.error };
       try {
         await request(conn, "/service/priorities?pageSize=1&fields=id", { what: "Priorities" });
@@ -640,7 +640,7 @@ module.exports = {
 
     // The ticket and its notes as text, for AI Summarize and friends.
     api.handle("get-ticket", async function (data) {
-      const call = ticketCall(data);
+      const call = await ticketCall(data);
       if (call.error) return call;
       try {
         const [ticket, notes] = await Promise.all([getTicket(call.conn, call.id), getNotes(call.conn, call.id, NOTES_PAGE_SIZE * MAX_NOTE_PAGES, false)]);
@@ -650,7 +650,7 @@ module.exports = {
 
     // Contact and summary for Canned Responses placeholders.
     api.handle("reply-context", async function (data) {
-      const call = ticketCall(data);
+      const call = await ticketCall(data);
       if (call.error) return call;
       try {
         const t = await getTicket(call.conn, call.id);
@@ -660,7 +660,7 @@ module.exports = {
     });
 
     api.handle("search-tickets", async function (data) {
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const parsed = parseSearchTerm(data && data.term);
       if (!parsed) return { error: "Type at least two characters, or a ticket number." };
@@ -682,7 +682,7 @@ module.exports = {
     });
 
     api.handle("preview-ticket", async function (data) {
-      const call = ticketCall(data);
+      const call = await ticketCall(data);
       if (call.error) return call;
       try {
         const [ticket, latest] = await Promise.all([getTicket(call.conn, call.id), getNotes(call.conn, call.id, 1, true)]);
@@ -693,7 +693,7 @@ module.exports = {
     // Quick Actions' choices. Statuses come with each ticket (they belong to
     // its board); ConnectWise has no groups to offer.
     api.handle("get-ticket-options", async function (data) {
-      const conn = connection();
+      const conn = await connection();
       if (conn.error) return conn;
       const force = !!(data && data.force);
       const warnings = [];
@@ -719,7 +719,7 @@ module.exports = {
     }
 
     api.handle("get-ticket-state", async function (data) {
-      const call = ticketCall(data);
+      const call = await ticketCall(data);
       if (call.error) return call;
       try {
         const t = await getTicket(call.conn, call.id);
@@ -728,7 +728,7 @@ module.exports = {
     });
 
     api.handle("update-ticket", async function (data) {
-      const call = ticketCall(data);
+      const call = await ticketCall(data);
       if (call.error) return call;
       const changes = Object.assign({}, data && data.changes);
       try {
@@ -747,7 +747,7 @@ module.exports = {
     });
 
     api.handle("add-time-entry", async function (data) {
-      const call = ticketCall(data);
+      const call = await ticketCall(data);
       if (call.error) return call;
       const minutes = Math.round(Number(data && data.minutes));
       if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return { error: "The time must be 1 minute to 24 hours." };

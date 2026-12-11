@@ -1,7 +1,7 @@
 {
   "id": "connectwise-manage",
   "name": "ConnectWise Manage",
-  "version": "0.8.12.0",
+  "version": "0.8.14.0",
   "stage": "beta",
   "distribution": "directory",
   "description": "Site support for ConnectWise Manage: ticket detection, live note sync with time-entry and stopwatch notes, ticket notes for AI Summarize, and time entries for the Time Tracker. With API keys (optional), also ticket search, hover previews, quick actions and real time entries through the ConnectWise REST API. Works on myconnectwise.net and on your own server or domain (Custom URL).",
@@ -9,7 +9,7 @@
   "main": "main.js",
   "renderer": "renderer.js",
   "settings": "settings.js",
-  "minAppVersion": "0.8.7",
+  "minAppVersion": "0.8.16",
   "credentials": [
     "cwApiPrivateKey"
   ],

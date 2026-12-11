@@ -1827,21 +1827,15 @@ document.addEventListener("DOMContentLoaded", function () {
   // Nothing is saved until the last session's tabs have been reopened.
   let tabsRestored = false;
   function sessionTabs() {
-    const tabData = [];
-    for (let i = 0; i < tabs.length; i++) {
-      let url = "";
-      try { url = tabs[i].webview.getURL() || ""; } catch { /* not attached yet */ }
-      if (!url) {
-        try { url = tabs[i].webview.getAttribute("src") || ""; } catch { /* element gone */ }
-      }
-      if (!url || url === "about:blank") continue;
-      // Temporary tabs aren't saved: their sign-ins are gone once the app closes.
-      if (tabs[i].profileId === Profiles.TEMP_ID) continue;
-      const entry = { url, pinned: tabs[i].pinned || false };
-      if (tabs[i].profileId) entry.profile = tabs[i].profileId;
-      tabData.push(entry);
-    }
-    return tabData;
+    return window.SessionTabs.sessionTabEntries(tabs.map(function (t) {
+      return {
+        liveUrl: function () { return t.webview.getURL(); },
+        lastUrl: t.lastUrl || "",
+        srcUrl: (function () { try { return t.webview.getAttribute("src") || ""; } catch { return ""; } })(),
+        pinned: t.pinned,
+        profileId: t.profileId,
+      };
+    }), Profiles.TEMP_ID);
   }
 
   function saveTabSession() {
@@ -1968,6 +1962,7 @@ document.addEventListener("DOMContentLoaded", function () {
       profileId: profileId,
       title: "Loading...",
       pinned: false,
+      lastUrl: "", // the last page URL seen, kept for saving the session after the page is gone
       pendingAddress: null, // URL typed in the address bar that hasn't committed yet
       unread: window.UnreadTabs.createUnreadState(),
       _listeners: _listeners,
@@ -2080,7 +2075,14 @@ document.addEventListener("DOMContentLoaded", function () {
       _busEmit("tab:updated", describeTab(tabData));
     }
 
+    // Remembers the tab's address as it changes: at quit the page may be gone
+    // before the session is saved, and the tab must not come back on its start URL.
+    function noteUrl(url) {
+      if (typeof url === "string" && url && url !== "about:blank") tabData.lastUrl = url;
+    }
+
     on(webview, "did-stop-loading", function () {
+      try { noteUrl(webview.getURL()); } catch { /* not attached */ }
       if (tabData.pendingAddress) {
         tabData.pendingAddress = null;
         if (activeTabId === id) updateAddressBar();
@@ -2109,7 +2111,8 @@ document.addEventListener("DOMContentLoaded", function () {
       titleSpan.textContent = "Loading...";
     });
 
-    on(webview, "did-navigate", function () {
+    on(webview, "did-navigate", function (e) {
+      noteUrl(e && e.url);
       tabData.pendingAddress = null;
       updateTabTitle();
       saveTabSession();
@@ -2117,6 +2120,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     on(webview, "did-navigate-in-page", function (e) {
+      if (e.isMainFrame !== false) noteUrl(e.url);
       updateTabTitle();
       saveTabSession();
       if (activeTabId === id) {

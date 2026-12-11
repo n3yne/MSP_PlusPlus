@@ -42,7 +42,7 @@ You can add or remove plugins at any time later under **Settings → Plugins** (
 
 ## Next steps
 
-- If you use Freshservice, set up [the Freshservice API](plugins/freshservice.md#the-freshservice-api). Ticket Search, Quick Actions, SLA Countdown, Ticket Notifications, Solutions Chat and Time Tracker logging all need it.
+- If you use Freshservice, set up [the Freshservice API](plugins/freshservice.md#the-freshservice-api). Ticket Search, Quick Actions, SLA Countdown, Ticket Notifications and Time Tracker logging all need it.
 - Learn the [keyboard shortcuts](keyboard-shortcuts.md), especially `Ctrl+K` for the [command palette](browser.md#command-palette).
 - Moving from another PC? See [Move settings to another PC](settings.md#move-settings-to-another-pc).
 

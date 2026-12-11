@@ -38,7 +38,7 @@ On startup the app loads every plugin folder from two places: `plugins/` next to
 
 Notes themselves are a plugin too: the **Note Backup** plugin (`plugins/note-backup`) owns the Notes tab, its files on disk and live sync with the page's note editor, and backs `pluginAPI.notes` for everyone else. It is a good reference for a larger plugin.
 
-Support for a ticketing site is a plugin as well. The core app knows nothing about Freshservice: the **Freshservice** plugin (`plugins/freshservice`) declares its hosts in a manifest `"site"` block and registers a **site adapter** with `pluginAPI.sites` (ticket detection, note editor sync scripts, record reading, knowledge base). Note Backup, AI Features and Solutions Chat work through whichever adapter claims the page in a tab. To add another site, see **[Site Plugins](sites.md)**.
+Support for a ticketing site is a plugin as well. The core app knows nothing about Freshservice: the **Freshservice** plugin (`plugins/freshservice`) declares its hosts in a manifest `"site"` block and registers a **site adapter** with `pluginAPI.sites` (ticket detection, note editor sync scripts, record reading, knowledge base). Note Backup and AI Features work through whichever adapter claims the page in a tab. To add another site, see **[Site Plugins](sites.md)**.
 
 ---
 
@@ -437,7 +437,7 @@ Renderer scripts can also call other plugins' handlers, so a plugin can use the 
 
 The Freshservice plugin's other handlers (`get-ticket-options`, `get-ticket-state`, `update-ticket`, `preview-ticket`, `test-connection`) back its site adapter's `ticketActions` and `ticketPreview` parts and its settings page; use the adapter (see [sites.md](sites.md)) rather than calling them. Each call needs the other plugin installed and turned on: list it in your manifest's `requires`.
 
-See `plugins/solutions-chat/renderer.js` for a plugin built on `pluginAPI.sites` and the AI Features handler, and `plugins/ai-assistant/renderer.js` for one that uses tool calling.
+See `plugins/ai-assistant/renderer.js` for a plugin built on the AI Features handler that uses tool calling.
 
 #### `window.pluginAPI.ui.addSidePanelTab(opts)`
 
@@ -449,7 +449,7 @@ Adds a tab to the side panel (on the right of the window by default; the user ca
 | `label` | Text on the tab. |
 | `icon` | Optional emoji or short text shown before the label. |
 | `title` | Optional tooltip. |
-| `order` | Optional number; lower comes first. Notes uses `10`, Ticket Search `15`, Quick Actions `16`, SLA Countdown `17`, Solutions Chat `20`, Canned Responses `30`, Time Tracker `40`, Follow-up Reminders `45`, Recent Tickets `50`, Password Vault `60`, the default is `100`. |
+| `order` | Optional number; lower comes first. Notes uses `10`, Ticket Search `15`, Quick Actions `16`, SLA Countdown `17`, Canned Responses `30`, Time Tracker `40`, Follow-up Reminders `45`, Recent Tickets `50`, Password Vault `60`, the default is `100`. |
 
 The handle:
 

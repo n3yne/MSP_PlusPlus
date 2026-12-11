@@ -53,7 +53,7 @@ Set with plugin versions 0.8.10.1 (November 2026). These versions need MSP++ 0.8
 | Stable | [Freshservice](plugins/freshservice.md), [Metrics Bar](plugins/metrics-bar.md), [Bookmarks Bar](plugins/bookmarks-bar.md) |
 | Beta | [ConnectWise Manage](plugins/connectwise-manage.md), [Note Backup](plugins/note-backup.md), [Recent Tickets](plugins/recent-tickets.md), [Ticket Search](plugins/ticket-search.md), [Quick Actions](plugins/quick-actions.md), [SLA Countdown](plugins/sla-countdown.md), [Ticket Notifications](plugins/ticket-notifications.md), [Canned Responses](plugins/canned-responses.md), [Time Tracker](plugins/time-tracker.md), [Follow-up Reminders](plugins/follow-ups.md), [Tree Style Tabs](plugins/tree-tabs.md) |
 | Alpha | [AI Features](plugins/ai-features.md), [AI Assistant](plugins/ai-assistant.md), [Password Vault](plugins/password-vault.md) |
-| Deprecated | [Solutions Chat](plugins/solutions-chat.md) (replaced by AI Assistant, from 0.8.10.2) |
+| Deprecated | None at the moment (Solutions Chat was the first, replaced by AI Assistant; its source is gone) |
 
 With the default **Beta or better**, the alpha plugins don't update automatically. Install their updates from Browse, or set them to **Alpha or better** in their settings tabs.
 
@@ -65,7 +65,7 @@ A plugin that is out of support gets one last version marked **Deprecated**, usu
 
 - **Every copy gets that last version**, whatever **Update Plugins To** says. Deprecated ranks like stable for updates. Apps before 0.8.13 don't know the word and treat it as stable, so they offer it too.
 - The last version itself tells people: Solutions Chat shows a banner in its tab, a reminder at most once a week, and a **Switch to AI Assistant** button in its settings tab that installs the replacement and removes it at the next restart.
-- The plugin keeps working until it's removed. It stays in the directory for a while so the last version can still reach everyone, and is deleted later.
+- The plugin keeps working until it's removed. It stays in the directory for a while so the last version can still reach everyone, and its source is deleted later. Solutions Chat's was deleted in December 2026: copies already installed keep working, show the notices above and can still switch, but it is no longer in Browse, and a copy older than 0.8.10.2 never gets the notice.
 
 **MSP++ 0.8.13 and later** also handle deprecated plugins themselves, for any plugin:
 

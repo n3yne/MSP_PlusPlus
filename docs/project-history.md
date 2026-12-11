@@ -61,6 +61,7 @@ Entries are in the order they were recorded, not strictly by date.
 - Live app release: v0.8.12. 2026-12-02: 0.8.13 beta published to Store beta flight; Sean will run Promote beta when satisfied.
 - 2026-11-30: PR #109 Note Backup header/footer strip. See `note-header-footer-strip`.
 - 2026-11-30: Solutions Chat deprecated (PRs #110, #112, #113 app deprecated stage). Delete source around 0.9. See `solutions-chat-deprecation`.
+- 2026-12-11: Solutions Chat source deleted (plugins/solutions-chat, its docs page, tests and moved-plugins entry). Kept: the core deprecated-plugin handling (stage, badge, Switch, weekly notice, Browse hiding), the site `knowledge` adapter hook and Freshservice search-solutions/get-solution-article handlers. Installed copies keep working; Browse no longer lists it.
 - 2026-11-30: PR #111 AI Assistant multiple chats. See `ai-assistant-chats`.
 - 2026-11-30: PR #115 log file + Copy Diagnostics (rides in 0.8.13). See `log-file-diagnostics`.
 - 2026-12-01: PR #116 custom statuses (FS 0.8.8.7). PR #117 merged (FS 0.8.8.8, SLA Countdown 0.8.10.2). See `ticket-statuses`.

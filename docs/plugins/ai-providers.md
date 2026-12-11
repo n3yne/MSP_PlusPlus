@@ -17,7 +17,7 @@ Uses the Copilot website, signed in inside MSP++, instead of an API. There's no 
 
 **How a request works**
 
-Each AI request (Suggest, Summarize, a Solutions Chat question) opens a new chat in the Copilot window with the request already typed in. Check it, press **Send** in Copilot, and click **Use this reply** in the bar at the top once Copilot has finished. The reply goes back to whatever asked for it, and the window hides. **Cancel**, or closing the window, stops the request.
+Each AI request (Suggest, Summarize, an Assistant question) opens a new chat in the Copilot window with the request already typed in. Check it, press **Send** in Copilot, and click **Use this reply** in the bar at the top once Copilot has finished. The reply goes back to whatever asked for it, and the window hides. **Cancel**, or closing the window, stops the request.
 
 If MSP++ can't find Copilot's message box (it hasn't loaded, you're signed out, or Microsoft has changed the page), the bar turns amber and the request is on your clipboard: click the message box, paste (Ctrl+V) and press Send. If **Use this reply** can't find the reply on the page, select the reply text (or click Copilot's own Copy button) and click it again. The "Copilot said:" label Copilot puts at the top of each reply is left out (AI Features 0.8.12.1+).
 
@@ -47,7 +47,7 @@ When a request falls back to the window, the bar has a **Page details** button. 
 
 **Limits**
 
-- Prompts are capped at what the site's message box accepts: 16,000 characters for Copilot with a work account, 10,000 for copilot.microsoft.com, 30,000 for other sites. Summarize and Suggest leave out ticket context to fit, and Solutions Chat shortens articles.
+- Prompts are capped at what the site's message box accepts: 16,000 characters for Copilot with a work account, 10,000 for copilot.microsoft.com, 30,000 for other sites. Summarize and Suggest leave out ticket context to fit.
 - Your company's sign-in rules may still block signing in inside MSP++, for example on a PC that isn't company-managed, on a Mac, or if Conditional Access requires Edge itself. See [Windows device sign-on](#copilot-website) above. If it's blocked, use Copilot in Edge and copy and paste.
 - Requests go to Microsoft like anything you type into Copilot, are covered by your organisation's [enterprise data protection](https://learn.microsoft.com/copilot/plan/enterprise-data-protection), and show in your Copilot history. Free Copilot Chat answers from the request and the web, not your mailbox or files.
 - **Sign out** clears the Copilot window's sign-in and cookies.

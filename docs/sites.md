@@ -282,7 +282,7 @@ Each `ticket` is `{ id, label, subject, url?, state, frDueBy, dueBy, responded, 
 
 ### `knowledge` (knowledge base)
 
-Lets Solutions Chat answer from the site's knowledge base.
+Gives plugins a way to search the site's knowledge base. No plugin uses it at the moment (Solutions Chat did, until it was removed), but Freshservice still provides it.
 
 ```js
 knowledge: {
@@ -292,7 +292,7 @@ knowledge: {
 }
 ```
 
-Search results are up to 10 `{ id, title, status, url, text }`, with `text` a short snippet and `status` `"draft"` or `"published"`. `getArticle` returns one article with its full `text` (keep it under about 6,000 characters) and a `truncated` flag. `url` must be `https://`. Solutions Chat uses the active tab's site when it has a knowledge base, else the first installed site that has one.
+Search results are up to 10 `{ id, title, status, url, text }`, with `text` a short snippet and `status` `"draft"` or `"published"`. `getArticle` returns one article with its full `text` (keep it under about 6,000 characters) and a `truncated` flag. `url` must be `https://`.
 
 ### `timeEntry` (logging time)
 

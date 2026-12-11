@@ -61,7 +61,6 @@ describe("findMovedPlugins", () => {
     expect(byId).toEqual({
       "connectwise-manage": true,
       "ai-features": true,
-      "solutions-chat": true, // alsoIf ai-features
       "canned-responses": true,
       "time-tracker": true,
       "ticket-notifications": false,

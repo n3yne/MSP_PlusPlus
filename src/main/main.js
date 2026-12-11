@@ -1734,6 +1734,16 @@ function registerIpcHandlers() {
   });
 
   // Open (or focus) the settings window
+  // Settings > Customize Layout: bring the main window forward and start Edit Mode there.
+  electron.ipcMain.handle("layout-edit-start", () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    mainWindow.webContents.send("layout-edit");
+    return true;
+  });
+
   electron.ipcMain.handle("open-settings-window", (event, target) => {
     createSettingsWindow(target);
   });

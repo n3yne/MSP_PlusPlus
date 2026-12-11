@@ -191,3 +191,79 @@ describe("panel layout: migrating the 0.8.16 layout", () => {
     expect(validateSettings({ ...DEFAULT_SETTINGS, sidePanelWidths: { main: 50 } })).toBe(false);
   });
 });
+
+describe("panel layout: Customize Layout rules", () => {
+  test("applySavedOrder keeps the saved order and ignores ids that are gone", () => {
+    expect(P.applySavedOrder(["a", "b", "c"], ["c", "a", "b"])).toEqual(["c", "a", "b"]);
+    expect(P.applySavedOrder(["a", "b", "c"], ["c", "gone", "a", "b"])).toEqual(["c", "a", "b"]);
+    expect(P.applySavedOrder(["a", "b", "c"], [])).toEqual(["a", "b", "c"]);
+    expect(P.applySavedOrder(["a", "b", "c"], undefined)).toEqual(["a", "b", "c"]);
+    expect(P.applySavedOrder(["a", "b"], ["b", "b", "a"])).toEqual(["b", "a"]);
+  });
+
+  test("applySavedOrder puts a new id after the one before it in plugin order", () => {
+    // saved: c a b; d is new and comes after c in the natural order
+    expect(P.applySavedOrder(["a", "b", "c", "d"], ["c", "a", "b"])).toEqual(["c", "d", "a", "b"]);
+    expect(P.applySavedOrder(["x", "a", "b"], ["b", "a"])).toEqual(["x", "b", "a"]);
+    expect(P.applySavedOrder(["a", "n", "b"], ["b", "a"])).toEqual(["b", "a", "n"]);
+  });
+
+  test("reorderWithin moves an id among the peers of its pane, leaving other ids alone", () => {
+    const all = ["a", "b", "c", "d"];
+    // pane holds a, c; move d into the pane before c
+    expect(P.reorderWithin(all, ["a", "c"], "d", 1)).toEqual(["a", "b", "d", "c"]);
+    // to the end of the pane
+    expect(P.reorderWithin(all, ["a", "c"], "d", 2)).toEqual(["a", "b", "c", "d"]);
+    // to the start
+    expect(P.reorderWithin(all, ["a", "c"], "d", 0)).toEqual(["d", "a", "b", "c"]);
+    // the id is ignored if it is already in the peers
+    expect(P.reorderWithin(all, ["a", "c", "d"], "d", 0)).toEqual(["d", "a", "b", "c"]);
+  });
+
+  test("reorderWithin into an empty pane goes to the end, and clamps the index", () => {
+    expect(P.reorderWithin(["a", "b"], [], "a", 0)).toEqual(["b", "a"]);
+    expect(P.reorderWithin(["a", "b", "c"], ["b"], "a", 99)).toEqual(["b", "a", "c"]);
+    expect(P.reorderWithin(["a", "b", "c"], ["b"], "a", -4)).toEqual(["a", "b", "c"]);
+  });
+
+  test("dropIndex counts the items whose middle is left of the pointer", () => {
+    expect(P.dropIndex([10, 50, 90], 0)).toBe(0);
+    expect(P.dropIndex([10, 50, 90], 30)).toBe(1);
+    expect(P.dropIndex([10, 50, 90], 1000)).toBe(3);
+    expect(P.dropIndex([], 5)).toBe(0);
+  });
+
+  test("snapshotLayout copies, fills defaults and detaches from the source", () => {
+    const src = { sidePanelSide: "left", sidePanelPanes: { a: "second-top" }, other: 1 };
+    const snap = P.snapshotLayout(src);
+    expect(Object.keys(snap).sort()).toEqual(P.LAYOUT_KEYS.slice().sort());
+    expect(snap.sidePanelSide).toBe("left");
+    expect(snap.sidePanelTabOrder).toEqual([]);
+    snap.sidePanelPanes.a = "main-top";
+    expect(src.sidePanelPanes.a).toBe("second-top");
+  });
+
+  test("changedLayoutKeys returns only what differs", () => {
+    const before = P.snapshotLayout({});
+    const after = P.snapshotLayout({ sidePanelTabOrder: ["b", "a"] });
+    expect(P.changedLayoutKeys(before, after)).toEqual({ sidePanelTabOrder: ["b", "a"] });
+    expect(P.changedLayoutKeys(before, P.snapshotLayout({}))).toEqual({});
+  });
+
+  test("layout defaults match the app's default settings for every layout key", () => {
+    const defaults = P.layoutDefaults();
+    P.LAYOUT_KEYS.forEach((k) => expect(DEFAULT_SETTINGS[k]).toEqual(defaults[k]));
+  });
+
+  test("order validators accept unique ids and reject the rest", () => {
+    expect(P.validTabOrder(["a", "b"])).toBe(true);
+    expect(P.validTabOrder(undefined)).toBe(true);
+    expect(P.validTabOrder(["a", "a"])).toBe(false);
+    expect(P.validTabOrder(["Bad Id"])).toBe(false);
+    expect(P.validTabOrder("a")).toBe(false);
+    expect(P.validSlotOrder(["metrics", "time"])).toBe(true);
+    expect(P.validSlotOrder(new Array(33).fill(0).map((_, i) => "s" + i))).toBe(false);
+    expect(validateSettings({ ...DEFAULT_SETTINGS, sidePanelTabOrder: ["a", "a"] })).toBe(false);
+    expect(validateSettings({ ...DEFAULT_SETTINGS, barStripOrder: ["metrics"] })).toBe(true);
+  });
+});

@@ -10,6 +10,8 @@
 //   sidePanelActive  { paneId: tabId }: each pane's selected tab.
 //   sidePanelSplits  { main?, second? }: each panel's top share of its height.
 //   sidePanelWidths  { main?, second? }: each panel's width in pixels.
+//   sidePanelTabOrder [tabId]: the order the user put side panel tabs in.
+//   barStripOrder    [slotId]: the order the user put bar strip slots in.
 (function (root) {
   "use strict";
 
@@ -165,7 +167,97 @@
     return raw;
   }
 
-  const api = { DOCKS, PANE_IDS, MAX_PANE_TABS, WEBVIEW_MIN, HANDLE_PX, paneId, parsePane, validPanes, validActive,
+  // ---- Customize Layout (Edit Mode) ----
+
+  const MAX_ORDER_TABS = 64;
+  const MAX_ORDER_SLOTS = 32;
+  const SLOT_ID = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+  function validOrder(list, idPattern, max) {
+    if (list === undefined) return true;
+    if (!Array.isArray(list) || list.length > max) return false;
+    const seen = new Set();
+    for (const id of list) {
+      if (typeof id !== "string" || !idPattern.test(id) || seen.has(id)) return false;
+      seen.add(id);
+    }
+    return true;
+  }
+  function validTabOrder(list) { return validOrder(list, TAB_ID, MAX_ORDER_TABS); }
+  function validSlotOrder(list) { return validOrder(list, SLOT_ID, MAX_ORDER_SLOTS); }
+
+  // The settings Customize Layout edits as one unit, and their defaults.
+  const LAYOUT_KEYS = ["sidePanelSide", "sidePanelPanes", "sidePanelActive", "sidePanelSplits",
+    "sidePanelWidths", "sidePanelTabOrder", "barStripWeights", "barStripOrder"];
+  function layoutDefaults() {
+    return { sidePanelSide: DEFAULT_SIDE, sidePanelPanes: {}, sidePanelActive: {}, sidePanelSplits: {},
+      sidePanelWidths: {}, sidePanelTabOrder: [], barStripWeights: {}, barStripOrder: [] };
+  }
+
+  // ids in their natural order, rearranged to the saved order. Saved ids that
+  // aren't there are ignored; an id with no saved place goes right after the id
+  // that comes before it in `ids` (or first when none does).
+  function applySavedOrder(ids, saved) {
+    const present = new Set(ids);
+    const result = (Array.isArray(saved) ? saved : []).filter(function (id, i, a) { return present.has(id) && a.indexOf(id) === i; });
+    const placed = new Set(result);
+    ids.forEach(function (id, i) {
+      if (placed.has(id)) return;
+      let at = 0;
+      for (let j = i - 1; j >= 0; j--) {
+        if (placed.has(ids[j])) { at = result.indexOf(ids[j]) + 1; break; }
+      }
+      result.splice(at, 0, id);
+      placed.add(id);
+    });
+    return result;
+  }
+
+  // The new full order after putting `id` at position `toIndex` among `peers`,
+  // the ids of its pane (or the strip) without it, in display order. `all` is the
+  // current full order of every id; ids outside the pane keep their places.
+  function reorderWithin(all, peers, id, toIndex) {
+    const rest = all.filter(function (x) { return x !== id; });
+    const others = peers.filter(function (x) { return x !== id; });
+    const i = Math.max(0, Math.min(others.length, toIndex));
+    let at;
+    if (i < others.length) at = rest.indexOf(others[i]);
+    else if (others.length) at = rest.indexOf(others[others.length - 1]) + 1;
+    else at = rest.length;
+    rest.splice(at, 0, id);
+    return rest;
+  }
+
+  // Where a dragged item lands: the number of items whose middle is left of x.
+  function dropIndex(midpoints, x) {
+    let n = 0;
+    for (const m of midpoints) { if (m < x) n++; else break; }
+    return n;
+  }
+
+  function clone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
+
+  // A copy of the layout settings out of `settings` (defaults for missing ones).
+  function snapshotLayout(settings) {
+    const defaults = layoutDefaults();
+    const out = {};
+    LAYOUT_KEYS.forEach(function (k) {
+      out[k] = clone(settings && settings[k] !== undefined ? settings[k] : defaults[k]);
+    });
+    return out;
+  }
+
+  // The layout settings that differ between two layouts, as { key: newValue }.
+  function changedLayoutKeys(before, after) {
+    const out = {};
+    LAYOUT_KEYS.forEach(function (k) {
+      if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) out[k] = clone(after[k]);
+    });
+    return out;
+  }
+
+  const api = { LAYOUT_KEYS, layoutDefaults, validTabOrder, validSlotOrder, applySavedOrder, reorderWithin, dropIndex,
+    snapshotLayout, changedLayoutKeys, DOCKS, PANE_IDS, MAX_PANE_TABS, WEBVIEW_MIN, HANDLE_PX, paneId, parsePane, validPanes, validActive,
     validSplits, validWidths, widthOf, splitOf, secondDockFits, placeTabs, moveTab, migrateLegacy, SIDES, DEFAULT_SIDE, MIN_WIDTH, MAX_WIDTH, DEFAULT_WIDTH, validSide, sideOf, otherSide, clampWidth, widthFromPointer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PanelLayout = api;

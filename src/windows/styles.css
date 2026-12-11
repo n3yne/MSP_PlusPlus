@@ -2801,3 +2801,91 @@ body[data-theme="light"] .plugin-badge-stage-stable    { color: #1e8449; }
   font-size: 12px;
   color: var(--text);
 }
+
+/* ===== Customize Layout (Edit Mode) ===== */
+#layout-edit-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+#layout-edit-overlay[hidden] {
+  display: none;
+}
+
+/* Both panels and both halves show, empty or not, so tabs can be dropped on them. */
+body.layout-editing .side-dock {
+  display: flex !important;
+}
+
+body.layout-editing .side-dock.layout-hidden {
+  display: none !important;
+}
+
+body.layout-editing .dock-bottom {
+  display: flex;
+  flex: 1 1 0;
+}
+
+body.layout-editing .side-panel-tabs {
+  min-height: 30px;
+}
+
+body.layout-editing .side-panel-header {
+  outline: 2px dashed var(--primary);
+  outline-offset: -2px;
+}
+
+body.layout-editing .side-panel-tabs:empty::before {
+  content: "Drop a tab here";
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 6px 8px;
+}
+
+body.layout-editing .side-panel-tab,
+body.layout-editing .bar-strip-slot {
+  cursor: grab;
+}
+
+body.layout-editing .bar-strip {
+  outline: 2px dashed var(--primary);
+  outline-offset: -2px;
+}
+
+.layout-drop-target {
+  background: rgba(100, 150, 255, 0.18);
+}
+
+.layout-drop-before {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.layout-edit-toolbar {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--header-bg);
+  border: 1px solid var(--primary);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  max-width: calc(100vw - 24px);
+  flex-wrap: wrap;
+}
+
+.layout-edit-title {
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.layout-edit-note {
+  font-size: 12px;
+  color: var(--text-muted);
+}

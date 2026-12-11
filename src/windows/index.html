@@ -43,7 +43,7 @@
           <button type="button" id="find-close" class="find-btn" title="Close (Esc)">✕</button>
         </div>
         <!-- Webview Container (webviews are added/removed dynamically) -->
-        <div id="webview-container"></div>
+        <div id="webview-container"><div id="layout-edit-overlay" hidden aria-hidden="true"></div></div>
       </div>
 
       <!-- Resize Handle -->
@@ -190,6 +190,8 @@
       <div class="context-menu-item" data-action="move-bottom" role="menuitem">&#11015; Move Tab to Bottom</div>
       <div class="context-menu-item" data-action="move-top" role="menuitem">&#11014; Move Tab to Top</div>
       <div class="context-menu-item" data-action="move-dock" role="menuitem">&#8646; Move Tab to Left Panel</div>
+      <div class="context-menu-separator"></div>
+      <div class="context-menu-item" data-action="customize-layout" role="menuitem">&#9998; Customize Layout&hellip;</div>
     </div>
 
     <!-- Sign-in profile picker: the ▾ beside +, right-click on +, and a tab's
@@ -242,6 +244,7 @@
     <script src="../shared/side-panel-split.js"></script>
     <script src="../shared/panel-layout.js"></script>
     <script src="../shared/bar-strip.js"></script>
+    <script src="../shared/layout-editor.js"></script>
     <script src="../shared/tab-shortcuts.js"></script>
     <script src="../shared/command-palette.js"></script>
     <script src="../shared/unread-tabs.js"></script>

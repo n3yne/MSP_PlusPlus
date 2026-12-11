@@ -94,10 +94,13 @@ document.addEventListener("DOMContentLoaded", function () {
   // applySettings can run before that section does.
   const barStripEl = document.getElementById("bar-strip");
   let barStripDragging = null;
+  let layoutEditor = null; // Customize Layout (see "Customize Layout" below)
   const barSlots = []; // { id, label, order, minWidth, defaultWeight, el, visible, resizeListeners }
 
   function applySettings(settings) {
     const previous = appSettings;
+    // While Customize Layout is open, its draft stays on screen.
+    if (layoutEditor && layoutEditor.isActive()) settings = Object.assign({}, settings, layoutEditor.draft());
     appSettings = settings;
     panelCollapsed = settings.panelCollapsed || false;
     document.body.setAttribute("data-theme", settings.theme || "dark");
@@ -108,7 +111,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!unreadBadgesEnabled()) tabs.forEach(function (t) { setTabUnread(t, false); });
     refreshTabSiteColors();
     applyProfileSettings(previous);
-    if (previous.barStripWeights !== settings.barStripWeights) layoutBarStrip();
+    if (previous.barStripWeights !== settings.barStripWeights || previous.barStripOrder !== settings.barStripOrder) layoutBarStrip();
   }
 
   // ==================== Sign-in Profiles ====================
@@ -840,6 +843,8 @@ document.addEventListener("DOMContentLoaded", function () {
       dock.el.classList.toggle("edge-left", side === "left");
       dock.el.style.display = show ? "" : "none";
       dock.el.classList.toggle("collapsed", show && panelCollapsed);
+      // Customize Layout shows both panels, unless the panel is off or the window too narrow.
+      dock.el.classList.toggle("layout-hidden", appSettings.sidePanelEnabled === false || (dock.name === "second" && !secondDockFits));
       dock.handle.style.display = show && !panelCollapsed ? "" : "none";
       if (show && expandSide === null) expandSide = side;
     });
@@ -873,7 +878,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function layoutSidePanel() {
     secondDockFits = measureSecondDockFits();
     const placed = PanelLayout.placeTabs(
-      sidePanelTabs.map(function (t) { return t.id; }),
+      PanelLayout.applySavedOrder(sidePanelTabs.map(function (t) { return t.id; }), appSettings.sidePanelTabOrder),
       appSettings.sidePanelPanes,
       { secondFits: secondDockFits }
     );
@@ -1005,7 +1010,9 @@ document.addEventListener("DOMContentLoaded", function () {
   SIDE_PANE_LIST.forEach(function (pane) {
     pane.tabsEl.addEventListener("keydown", function (e) {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-      const list = sidePanelTabs.filter(function (t) { return t.pane === pane; });
+      const list = Array.from(pane.tabsEl.children).map(function (b) {
+        return sidePanelTabs.find(function (t) { return t.button === b; });
+      }).filter(Boolean);
       const idx = list.indexOf(pane.active);
       if (idx === -1) return;
       const next = list[(idx + (e.key === "ArrowRight" ? 1 : list.length - 1)) % list.length];
@@ -1073,6 +1080,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const id = sidePanelMenuTabId;
     const tab = findSidePanelTab(id);
     hideSidePanelTabMenu();
+    if (item.dataset.action === "customize-layout") { startLayoutEdit(); return; }
     if (!tab || !tab.pane) return;
     const dock = tab.pane.dock;
     const action = item.dataset.action;
@@ -1161,8 +1169,15 @@ document.addEventListener("DOMContentLoaded", function () {
   // (barStripWeights). The strip is hidden while no slot is visible. The rules
   // are in src/shared/bar-strip.js.
 
+  // The slots in display order: the plugins' order, rearranged by Customize Layout.
+  function orderedBarSlots() {
+    const natural = window.BarStrip.orderSlots(barSlots);
+    const ids = PanelLayout.applySavedOrder(natural.map(function (s) { return s.id; }), appSettings.barStripOrder);
+    return ids.map(function (id) { return natural.find(function (s) { return s.id === id; }); });
+  }
+
   function visibleBarSlots() {
-    return window.BarStrip.orderSlots(barSlots).filter(function (s) { return s.visible; });
+    return orderedBarSlots().filter(function (s) { return s.visible; });
   }
 
   function layoutBarStrip() {
@@ -1171,7 +1186,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const weights = appSettings.barStripWeights || {};
     // Lay the children out in order: slot, divider, slot, ... (hidden slots stay in the row, unseen).
     const nodes = [];
-    window.BarStrip.orderSlots(barSlots).forEach(function (s) {
+    orderedBarSlots().forEach(function (s) {
       s.el.hidden = !s.visible;
       s.el.style.flexGrow = String(window.BarStrip.weightOf(weights, s));
       s.el.style.minWidth = s.minWidth + "px";
@@ -3113,6 +3128,75 @@ document.addEventListener("DOMContentLoaded", function () {
   btnFindNext.addEventListener("click", function () { runFind(true); });
   btnFindClose.addEventListener("click", hideFindBar);
 
+  // ==================== Customize Layout ====================
+  //
+  // Edit Mode: drag side panel tabs between the four panes and bar strip slots into
+  // a new order, then Done (saves) or Cancel. The rules and the controller are in
+  // panel-layout.js and layout-editor.js; this connects them to the page.
+  const layoutOverlay = document.getElementById("layout-edit-overlay");
+
+  // Draws a layout without saving it.
+  function previewLayout(layout) {
+    PanelLayout.LAYOUT_KEYS.forEach(function (k) { appSettings[k] = layout[k]; });
+    applySidePanelSide();
+    applySidePanelWidths();
+    layoutSidePanel();
+    layoutBarStrip();
+  }
+
+  function paneItems(pane) {
+    return Array.from(pane.tabsEl.children).map(function (b) {
+      const tab = sidePanelTabs.find(function (t) { return t.button === b; });
+      return tab ? { id: tab.id, el: tab.button } : null;
+    }).filter(Boolean);
+  }
+
+  function stripItems() {
+    return Array.from(barStripEl.children).map(function (node) {
+      const slot = barSlots.find(function (s) { return s.el === node; });
+      return slot && slot.visible ? { id: slot.id, el: slot.el } : null;
+    }).filter(Boolean);
+  }
+
+  layoutEditor = window.LayoutEditor.create({
+    doc: document,
+    getLayout: function () { return appSettings; },
+    previewLayout: previewLayout,
+    saveLayout: function (changes) {
+      Object.assign(appSettings, changes);
+      window.backupAPI.saveSettings(changes);
+    },
+    getRegions: function () {
+      const panes = [];
+      if (appSettings.sidePanelEnabled !== false) {
+        SIDE_PANE_LIST.forEach(function (pane) {
+          if (pane.dock === docks.second && !secondDockFits) return;
+          panes.push({ id: pane.id, el: pane.header, items: function () { return paneItems(pane); } });
+        });
+      }
+      return {
+        panes: panes,
+        strip: visibleBarSlots().length ? { el: barStripEl, items: stripItems } : null,
+        allTabIds: function () { return PanelLayout.applySavedOrder(sidePanelTabs.map(function (t) { return t.id; }), appSettings.sidePanelTabOrder); },
+        allSlotIds: function () { return orderedBarSlots().map(function (s) { return s.id; }); },
+      };
+    },
+    setEditing: function (on) {
+      document.body.classList.toggle("layout-editing", on);
+      layoutOverlay.hidden = !on;
+      tabs.forEach(function (t) { t.webview.style.pointerEvents = on ? "none" : ""; });
+      hideSidePanelTabMenu();
+      updateSidePanelVisibility();
+    },
+    canUseSecondPanel: function () { return secondDockFits; },
+    sidePanelOn: function () { return appSettings.sidePanelEnabled !== false; },
+  });
+
+  function startLayoutEdit() {
+    layoutEditor.enter();
+  }
+  window.backupAPI.onLayoutEdit(startLayoutEdit);
+
   // ==================== Panel Toggle ====================
   let panelCollapsed = false;
 
@@ -3267,6 +3351,7 @@ document.addEventListener("DOMContentLoaded", function () {
         title: dockHasTabs(docks.second) ? "Swap Side Panels" : (PanelLayout.sideOf(appSettings) === "left" ? "Move Side Panel to the Right" : "Move Side Panel to the Left"),
         keywords: ["side panel", "sidebar", "left", "right", "position", "dock", "layout"], run: toggleSidePanelSide,
       },
+      { id: "layout.customize", title: "Customize Layout", keywords: ["edit mode", "rearrange", "move tabs", "move side panel", "layout", "second side panel"], run: startLayoutEdit },
       hasTab && { id: "zoom.in", title: "Zoom In", shortcut: "Ctrl+=", keywords: ["bigger", "larger"], run: function () { zoomWebview(getActiveWebview(), "in"); } },
       hasTab && { id: "zoom.out", title: "Zoom Out", shortcut: "Ctrl+-", keywords: ["smaller"], run: function () { zoomWebview(getActiveWebview(), "out"); } },
       hasTab && { id: "zoom.reset", title: "Actual Size", shortcut: "Ctrl+0", keywords: ["reset zoom", "100%"], run: function () { zoomWebview(getActiveWebview(), "reset"); } },

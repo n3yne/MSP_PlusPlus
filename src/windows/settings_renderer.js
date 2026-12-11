@@ -238,6 +238,10 @@ document.addEventListener("DOMContentLoaded", function () {
     saveSettings({ sidePanelEnabled: appSettings.sidePanelEnabled });
   });
 
+  document.getElementById("btn-customize-layout").addEventListener("click", function () {
+    window.backupAPI.startLayoutEdit();
+  });
+
   settingSidePanelSide.addEventListener("change", function () {
     appSettings.sidePanelSide = settingSidePanelSide.value === "left" ? "left" : "right";
     saveSettings({ sidePanelSide: appSettings.sidePanelSide });

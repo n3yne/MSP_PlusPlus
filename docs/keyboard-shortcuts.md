@@ -29,6 +29,7 @@
 |---|---|
 | `Ctrl+K` | [Command palette](browser.md#command-palette) |
 | `Ctrl+,` | Open Settings |
+| `Ctrl+Left` / `Ctrl+Right` (while customizing the layout) | Move the focused side panel tab or bar item one place. `Esc` cancels. See [Customize Layout](side-panel.md#customize-layout). |
 | `Ctrl+Shift+B` | Show or hide the [side panel](side-panel.md) |
 | `Ctrl+Shift+I` | Developer tools (for [troubleshooting](troubleshooting.md)) |
 

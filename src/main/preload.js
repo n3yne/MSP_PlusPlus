@@ -79,6 +79,8 @@ contextBridge.exposeInMainWorld("backupAPI", {
     onIpc("reload-active-tab", (event, options) => callback(options || {})),
   onSettingsChanged: (callback) =>
     onIpc("settings-changed", (event, settings) => callback(settings)),
+  startLayoutEdit: () => ipcRenderer.invoke("layout-edit-start"),
+  onLayoutEdit: (callback) => onIpc("layout-edit", () => callback()),
   openSettingsWindow: (target) => ipcRenderer.invoke("open-settings-window", target),
   onSettingsShow: (callback) => onIpc("settings-show", (event, target) => callback(target)),
   getPluginScripts: () => ipcRenderer.invoke("plugin-get-scripts"),

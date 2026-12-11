@@ -490,7 +490,7 @@ The handle:
 | `onResize(fn)` | Called with the slot's width in pixels when it changes size. |
 | `remove()` | Takes the slot away. |
 
-Check `typeof pluginAPI.ui.addStripSlot === "function"` first and fall back to your old behaviour on an older app, and set `minAppVersion` to `0.8.14` if your plugin is only useful with it. Don't poll to keep a slot current: draw from data you already have, as the Time Tracker does (it works out the clock from the timer's start time once a second, only while the slot shows).
+Users can reorder slots with Customize Layout, so don't rely on a slot being first or last. Check `typeof pluginAPI.ui.addStripSlot === "function"` first and fall back to your old behaviour on an older app, and set `minAppVersion` to `0.8.14` if your plugin is only useful with it. Don't poll to keep a slot current: draw from data you already have, as the Time Tracker does (it works out the clock from the timer's start time once a second, only while the slot shows).
 
 #### `window.pluginAPI.ui.addTabMenuItem(opts)`
 

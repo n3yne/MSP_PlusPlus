@@ -23,6 +23,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] **Tray and Startup** (app 0.8.13): close to tray, tray menu, start with Windows and start hidden, in the installer, portable and Store builds (the Store startup task most of all).
 - [ ] General settings **Middle-Click Opens Links in Background** and **Keep Pop-Out Windows on Top**, plus Bookmarks Bar's own middle-click setting.
 - [ ] First-run "Choose your plugins" dialog, and installing, updating and removing plugins from the directory.
+- [ ] **Customize Layout** (app 0.8.17): open it from Ctrl+K, Settings and the tab menu; drag tabs between panels and halves, reorder the bar items, Swap Sides, Reset, Cancel and Done; the layout after a restart.
 - [ ] **Two side panels** (app 0.8.17): Move Tab to Left/Right Panel, each panel's split and width kept after a restart, narrow window folding, your old top/bottom layout after upgrading.
 - [ ] **Side panel on the left** (app 0.8.17): Settings position, Ctrl+K command, drag-resize from the left edge, the hide/show button, ticket hover cards.
 - [ ] Each plugin, live, at least once. None of these has been tried against a real site yet:

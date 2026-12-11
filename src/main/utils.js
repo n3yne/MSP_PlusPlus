@@ -33,6 +33,9 @@ const DEFAULT_SETTINGS = {
   sidePanelActive: {},
   sidePanelSplits: {},
   sidePanelWidths: {},
+  // Customize Layout: the order of side panel tabs and of bar strip slots.
+  sidePanelTabOrder: [],
+  barStripOrder: [],
   // Bar strip (above the tab bar): how its width is shared between the plugins'
   // slots, set by dragging the dividers. Empty uses each plugin's own default.
   barStripWeights: {},
@@ -111,6 +114,8 @@ function validateSettings(s) {
   if (!PanelLayout.validActive(s.sidePanelActive)) return false;
   if (!PanelLayout.validSplits(s.sidePanelSplits)) return false;
   if (!PanelLayout.validWidths(s.sidePanelWidths)) return false;
+  if (!PanelLayout.validTabOrder(s.sidePanelTabOrder)) return false;
+  if (!PanelLayout.validSlotOrder(s.barStripOrder)) return false;
   if (!BarStrip.validWeights(s.barStripWeights)) return false;
   if (s.autoUpdate !== undefined && typeof s.autoUpdate !== "boolean") return false;
   if (s.restoreTabs !== undefined && typeof s.restoreTabs !== "boolean") return false;

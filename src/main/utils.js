@@ -25,6 +25,17 @@ const DEFAULT_SETTINGS = {
   sidePanelSplit: SidePanelSplit.DEFAULT_SPLIT,
   // Which side of the window the side panel is on: "right" or "left".
   sidePanelSide: PanelLayout.DEFAULT_SIDE,
+  // Two side panels (main, and a second one on the other side). Where the tabs
+  // the user moved sit ({ tabId: "second-top" ... }; unlisted tabs are in
+  // "main-top"), each pane's selected tab, each panel's top share and width.
+  // The 0.8.16 keys above (sidePanelBottomTabs etc.) are migrated once and kept.
+  sidePanelPanes: {},
+  sidePanelActive: {},
+  sidePanelSplits: {},
+  sidePanelWidths: {},
+  // Customize Layout: the order of side panel tabs and of bar strip slots.
+  sidePanelTabOrder: [],
+  barStripOrder: [],
   // Bar strip (above the tab bar): how its width is shared between the plugins'
   // slots, set by dragging the dividers. Empty uses each plugin's own default.
   barStripWeights: {},
@@ -99,6 +110,12 @@ function validateSettings(s) {
   if (s.sidePanelBottomTab !== undefined && (typeof s.sidePanelBottomTab !== "string" || s.sidePanelBottomTab.length > 64)) return false;
   if (s.sidePanelSplit !== undefined && !SidePanelSplit.validSplit(s.sidePanelSplit)) return false;
   if (s.sidePanelSide !== undefined && !PanelLayout.validSide(s.sidePanelSide)) return false;
+  if (!PanelLayout.validPanes(s.sidePanelPanes)) return false;
+  if (!PanelLayout.validActive(s.sidePanelActive)) return false;
+  if (!PanelLayout.validSplits(s.sidePanelSplits)) return false;
+  if (!PanelLayout.validWidths(s.sidePanelWidths)) return false;
+  if (!PanelLayout.validTabOrder(s.sidePanelTabOrder)) return false;
+  if (!PanelLayout.validSlotOrder(s.barStripOrder)) return false;
   if (!BarStrip.validWeights(s.barStripWeights)) return false;
   if (s.autoUpdate !== undefined && typeof s.autoUpdate !== "boolean") return false;
   if (s.restoreTabs !== undefined && typeof s.restoreTabs !== "boolean") return false;
@@ -132,6 +149,8 @@ function migrateCoreSettings(raw) {
     }
     delete raw.notePanelEnabled;
   }
+  // 0.8.17: two side panels. The old top/bottom layout becomes per-pane settings.
+  PanelLayout.migrateLegacy(raw);
   // 0.8.9: "Use Windows Device Sign-On" moved from AI Features (aiWebDeviceSso,
   // Copilot window only) to General (windowsDeviceSignOn, the whole app). Someone
   // who turned it off keeps it off. aiWebDeviceSso stays for older plugin versions.

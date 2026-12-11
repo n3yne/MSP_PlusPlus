@@ -43,34 +43,30 @@
           <button type="button" id="find-close" class="find-btn" title="Close (Esc)">✕</button>
         </div>
         <!-- Webview Container (webviews are added/removed dynamically) -->
-        <div id="webview-container"></div>
+        <div id="webview-container"><div id="layout-edit-overlay" hidden aria-hidden="true"></div></div>
       </div>
 
       <!-- Resize Handle -->
-      <div id="resize-handle" title="Drag to resize"></div>
+      <div id="resize-handle" class="dock-handle" title="Drag to resize"></div>
 
-      <!-- Side Panel: a tabbed panel that plugins add tabs to (pluginAPI.ui.addSidePanelTab).
-           Right-click a tab to move it to the bottom half; the bar between the halves drags. -->
-      <div id="side-panel">
-        <div id="side-panel-top" class="side-panel-pane">
-          <!-- Panel Header: one tab per plugin view, plus the hide button. The tabs wrap onto
-               more rows, or scroll sideways with the Scroll Side Panel Tabs setting. -->
+      <!-- Side panel: a tabbed panel that plugins add tabs to (pluginAPI.ui.addSidePanelTab).
+           Right-click a tab to move it to the other half or the other panel. -->
+      <div id="side-panel" class="side-dock">
+        <div id="side-panel-top" class="side-panel-pane dock-top">
           <div id="panel-header" class="side-panel-header">
             <button type="button" id="side-panel-scroll-left" class="side-panel-scroll" title="Scroll tabs left" aria-hidden="true" tabindex="-1">&#8249;</button>
             <div id="side-panel-tabs" class="side-panel-tabs" role="tablist" aria-label="Side panel"></div>
             <button type="button" id="side-panel-scroll-right" class="side-panel-scroll" title="Scroll tabs right" aria-hidden="true" tabindex="-1">&#8250;</button>
-            <div id="panel-header-buttons">
-              <button type="button" id="btn-toggle-panel" title="Hide side panel (Ctrl+Shift+B)" aria-label="Hide side panel">&#10005;</button>
+            <div class="panel-header-buttons">
+              <button type="button" id="btn-toggle-panel" class="btn-toggle-panel" title="Hide side panels (Ctrl+Shift+B)" aria-label="Hide side panels">&#10005;</button>
             </div>
           </div>
-
-          <!-- Each top tab's view is added here -->
           <div id="side-panel-body" class="side-panel-body"></div>
         </div>
 
         <!-- Split view: shown while at least one tab is in the bottom half -->
-        <div id="side-panel-split-handle" role="separator" aria-orientation="horizontal" aria-label="Resize side panel halves" tabindex="0" title="Drag to resize (double-click to even out)"></div>
-        <div id="side-panel-bottom" class="side-panel-pane">
+        <div id="side-panel-split-handle" class="dock-split-handle" role="separator" aria-orientation="horizontal" aria-label="Resize side panel halves" tabindex="0" title="Drag to resize (double-click to even out)"></div>
+        <div id="side-panel-bottom" class="side-panel-pane dock-bottom">
           <div id="panel-header-bottom" class="side-panel-header">
             <button type="button" id="side-panel-bottom-scroll-left" class="side-panel-scroll" title="Scroll tabs left" aria-hidden="true" tabindex="-1">&#8249;</button>
             <div id="side-panel-tabs-bottom" class="side-panel-tabs" role="tablist" aria-label="Side panel bottom half"></div>
@@ -79,6 +75,37 @@
           <div id="side-panel-body-bottom" class="side-panel-body"></div>
         </div>
       </div>
+
+      <!-- Resize Handle -->
+      <div id="resize-handle-second" class="dock-handle" title="Drag to resize"></div>
+
+      <!-- Second side panel: a tabbed panel that plugins add tabs to (pluginAPI.ui.addSidePanelTab).
+           Right-click a tab to move it to the other half or the other panel. -->
+      <div id="side-panel-second" class="side-dock">
+        <div id="side-panel-second-top" class="side-panel-pane dock-top">
+          <div id="panel-header-second" class="side-panel-header">
+            <button type="button" id="side-panel-second-scroll-left" class="side-panel-scroll" title="Scroll tabs left" aria-hidden="true" tabindex="-1">&#8249;</button>
+            <div id="side-panel-second-tabs" class="side-panel-tabs" role="tablist" aria-label="Second side panel"></div>
+            <button type="button" id="side-panel-second-scroll-right" class="side-panel-scroll" title="Scroll tabs right" aria-hidden="true" tabindex="-1">&#8250;</button>
+            <div class="panel-header-buttons">
+              <button type="button" id="btn-toggle-panel-second" class="btn-toggle-panel" title="Hide side panels (Ctrl+Shift+B)" aria-label="Hide side panels">&#10005;</button>
+            </div>
+          </div>
+          <div id="side-panel-second-body" class="side-panel-body"></div>
+        </div>
+
+        <!-- Split view: shown while at least one tab is in the bottom half -->
+        <div id="side-panel-second-split-handle" class="dock-split-handle" role="separator" aria-orientation="horizontal" aria-label="Resize side panel halves" tabindex="0" title="Drag to resize (double-click to even out)"></div>
+        <div id="side-panel-second-bottom" class="side-panel-pane dock-bottom">
+          <div id="panel-header-bottom-second" class="side-panel-header">
+            <button type="button" id="side-panel-second-bottom-scroll-left" class="side-panel-scroll" title="Scroll tabs left" aria-hidden="true" tabindex="-1">&#8249;</button>
+            <div id="side-panel-second-tabs-bottom" class="side-panel-tabs" role="tablist" aria-label="Second side panel bottom half"></div>
+            <button type="button" id="side-panel-second-bottom-scroll-right" class="side-panel-scroll" title="Scroll tabs right" aria-hidden="true" tabindex="-1">&#8250;</button>
+          </div>
+          <div id="side-panel-second-body-bottom" class="side-panel-body"></div>
+        </div>
+      </div>
+
     </div>
 
     <!-- Command Palette (Ctrl+K): jump to a tab, ticket, bookmark, setting or command -->
@@ -162,6 +189,9 @@
     <div id="side-panel-tab-menu" class="context-menu" role="menu">
       <div class="context-menu-item" data-action="move-bottom" role="menuitem">&#11015; Move Tab to Bottom</div>
       <div class="context-menu-item" data-action="move-top" role="menuitem">&#11014; Move Tab to Top</div>
+      <div class="context-menu-item" data-action="move-dock" role="menuitem">&#8646; Move Tab to Left Panel</div>
+      <div class="context-menu-separator"></div>
+      <div class="context-menu-item" data-action="customize-layout" role="menuitem">&#9998; Customize Layout&hellip;</div>
     </div>
 
     <!-- Sign-in profile picker: the ▾ beside +, right-click on +, and a tab's
@@ -214,6 +244,7 @@
     <script src="../shared/side-panel-split.js"></script>
     <script src="../shared/panel-layout.js"></script>
     <script src="../shared/bar-strip.js"></script>
+    <script src="../shared/layout-editor.js"></script>
     <script src="../shared/tab-shortcuts.js"></script>
     <script src="../shared/command-palette.js"></script>
     <script src="../shared/unread-tabs.js"></script>

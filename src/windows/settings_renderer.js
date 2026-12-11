@@ -75,6 +75,10 @@ document.addEventListener("DOMContentLoaded", function () {
     sidePanelBottomTab: "",
     sidePanelSplit: 0.5,
     sidePanelSide: "right",
+    sidePanelPanes: {},
+    sidePanelActive: {},
+    sidePanelSplits: {},
+    sidePanelWidths: {},
     barStripWeights: {},
     defaultUrl: "about:blank",
     theme: "dark",
@@ -232,6 +236,10 @@ document.addEventListener("DOMContentLoaded", function () {
   settingSidePanel.addEventListener("change", function () {
     appSettings.sidePanelEnabled = settingSidePanel.checked;
     saveSettings({ sidePanelEnabled: appSettings.sidePanelEnabled });
+  });
+
+  document.getElementById("btn-customize-layout").addEventListener("click", function () {
+    window.backupAPI.startLayoutEdit();
   });
 
   settingSidePanelSide.addEventListener("change", function () {

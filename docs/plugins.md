@@ -441,7 +441,7 @@ See `plugins/ai-assistant/renderer.js` for a plugin built on the AI Features han
 
 #### `window.pluginAPI.ui.addSidePanelTab(opts)`
 
-Adds a tab to the side panel (on the right of the window by default; the user can move the panel to the left, so don't assume a side when you position pop-ups) and returns a handle for it. The panel shows whenever the **Side Panel** setting is on and at least one plugin has added a tab; with a single tab it still shows the tab strip.
+Adds a tab to the side panel (on the right of the window by default; the user can move the panel to the left, so don't assume a side when you position pop-ups) and returns a handle for it. A tab can sit in any of four places (top or bottom half of the main or the second panel), so expect `onShow`/`onHide` for several tabs at once and don't assume one panel or a fixed width. The panel shows whenever the **Side Panel** setting is on and at least one plugin has added a tab; with a single tab it still shows the tab strip.
 
 | Option | Description |
 |---|---|
@@ -490,7 +490,7 @@ The handle:
 | `onResize(fn)` | Called with the slot's width in pixels when it changes size. |
 | `remove()` | Takes the slot away. |
 
-Check `typeof pluginAPI.ui.addStripSlot === "function"` first and fall back to your old behaviour on an older app, and set `minAppVersion` to `0.8.14` if your plugin is only useful with it. Don't poll to keep a slot current: draw from data you already have, as the Time Tracker does (it works out the clock from the timer's start time once a second, only while the slot shows).
+Users can reorder slots with Customize Layout, so don't rely on a slot being first or last. Check `typeof pluginAPI.ui.addStripSlot === "function"` first and fall back to your old behaviour on an older app, and set `minAppVersion` to `0.8.14` if your plugin is only useful with it. Don't poll to keep a slot current: draw from data you already have, as the Time Tracker does (it works out the clock from the timer's start time once a second, only while the slot shows).
 
 #### `window.pluginAPI.ui.addTabMenuItem(opts)`
 

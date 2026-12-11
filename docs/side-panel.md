@@ -29,13 +29,34 @@ The last tab you used is reopened on launch. Your own plugins can add tabs too (
 
 Choose **Settings → General → Side Panel Position** to put the panel on the left or the right of the window. Press `Ctrl+K` and type "side panel" to switch it from the command palette. The panel's width and the page tabs stay as they are; only the side changes.
 
+## Two side panels
+
+Right-click a side panel tab and choose **Move Tab to Left Panel** (or **Right Panel**) to open a second side panel on the other side of the page. Move a tab back the same way.
+
+- Each panel has its own tabs, its own top and bottom halves (see below) and its own width. Drag the bar on a panel's edge to resize it; the widths are now kept between restarts.
+- The panel on the side you chose under **Side Panel Position** is the main one. Press `Ctrl+K` and choose **Swap Side Panels** to trade places.
+- `Ctrl+Shift+B` and the ✕ buttons hide and show both panels together.
+- The second panel appears only while it has a tab. When the window is too narrow for both panels beside the page, its tabs show in the main panel until there is room again; your layout is not changed.
+
+## Customize Layout
+
+Press `Ctrl+K` and choose **Customize Layout**, or use **Settings → General → Customize Layout…**, or right-click a side panel tab and choose **Customize Layout…**. The page dims and a bar at the bottom of the window appears.
+
+- Drag a side panel tab onto any of the panels' tab rows (the top or bottom half of either panel, including empty ones) to move it there, or along its row to reorder it.
+- Drag the items in the bar above the tabs (for example the Metrics Bar and the running timer) to reorder them.
+- **Swap Sides** puts the main panel on the other side. **Reset Layout** goes back to the default layout.
+- **Done** keeps your changes. **Cancel** (or `Esc`) goes back to how things were.
+- With the keyboard, focus a tab or bar item and press `Ctrl+Left` or `Ctrl+Right` to move it one place. To move a tab to another panel or half, use its right-click menu (the Menu key opens it).
+
+Only these places can be changed; the tab bar, address bar and bookmarks bar stay where they are. If the window is too narrow for two panels, the bar says so and the second panel's places are hidden until the window is wider. The pages in your tabs can't be clicked while you customize.
+
 ## Split view
 
 Right-click a side panel tab and choose **Move Tab to Bottom** to show it in a bottom half under the other tabs, for example Notes on top and Solutions below.
 
 - Each half has its own tabs. Drag the bar between them to change how much room each gets; double-click it to even them out.
 - **Move Tab to Top** puts a tab back. The split closes when the bottom half is empty.
-- The layout and split position are kept between restarts.
+- The layout and split position are kept between restarts. Each side panel has its own split.
 
 ## Lots of tabs
 

@@ -24,7 +24,8 @@ Settings never leaves its own page. From MSP++ 0.8.11, a web link clicked anywhe
 | **Colour Tabs by Site** | A coloured stripe on tabs that belong to a site plugin. See [Tab colours](#tab-colours). |
 | **Light Mode** | Light theme instead of dark. |
 | **Side Panel** | Shows the [side panel](side-panel.md). |
-| **Side Panel Position** | Puts the side panel on the right (default) or the left of the window. |
+| **Side Panel Position** | Puts the main side panel on the right (default) or the left of the window. A second side panel, opened from a tab's right-click menu, is on the other side. |
+| **Customize Layout…** | Starts [Customize Layout](side-panel.md#customize-layout) in the main window: move side panel tabs between panels and reorder the bar above the tabs. |
 | **Scroll Side Panel Tabs** | Keeps side panel tabs on one scrolling row instead of wrapping. |
 | **Keep Running in the Tray**, **Start with Windows**, **Start Hidden in the Tray** | Off by default (app 0.8.13+). See [Tray and startup](#tray-and-startup). |
 | **Download Updates Automatically** | See [Updates](updates-and-notifications.md#updates). |

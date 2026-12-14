@@ -526,6 +526,88 @@ describe("copilot-web hands-off requests", () => {
   });
 });
 
+describe("copilot-web requests in parts", () => {
+  const auto = { aiWebAutoSend: true };
+
+  function answers(page, list) {
+    let i = 0;
+    page.sendButton.click = () => { page.addReply(list[Math.min(i++, list.length - 1)]); };
+    return () => i;
+  }
+
+  test("sends each part in the same chat, waits for each reply, and returns the last one", async () => {
+    const { page, fake, client } = setup();
+    const sent = answers(page, ["Part 1 received.", "Part 2 received.", "The answer"]);
+    const report = {};
+    const result = await client.chat(["First part", "Second part", "Last part"], auto, { chatId: "aa-1", report });
+    expect(result).toBe("The answer");
+    expect(sent()).toBe(3);
+    expect(fake.state.loads).toHaveLength(1);
+    expect(report.partReplies).toEqual([{ part: 1, text: "Part 1 received." }, { part: 2, text: "Part 2 received." }]);
+    expect(report.continued).toBe(false);
+    expect(fake.win().visible).toBe(false);
+  });
+
+  test("reports that the request continued the open chat", async () => {
+    const { page, client } = setup();
+    answers(page, ["One", "Ack", "Two"]);
+    await client.chat("First", auto, { chatId: "aa-1" });
+    const report = {};
+    await client.chat(["a", "b"], auto, { chatId: "aa-1", report });
+    expect(report.continued).toBe(true);
+  });
+
+  test("keeps going when an earlier part gets a long answer", async () => {
+    const { page, client } = setup();
+    answers(page, ["x".repeat(900) + " LOOKUP [{}]", "Part 2 received.", "Done"]);
+    await expect(client.chat(["a", "b", "c"], auto, { chatId: "aa-1" })).resolves.toBe("Done");
+  });
+
+  test("refuses parts without Send automatically, and a part over the site's limit", async () => {
+    const { client } = setup();
+    await expect(client.chat(["a", "b"], {}, {})).rejects.toThrow(/Send automatically/);
+    await expect(client.chat(["a", "x".repeat(16001)], auto, {})).rejects.toThrow(/more than/);
+  });
+
+  test("a part Copilot never confirms fails naming the part and shows the window", async () => {
+    const { page, fake, client } = setup();
+    page.sendButton.click = () => { /* no reply */ };
+    const result = client.chat(["a", "b", "c"], auto, { chatId: "aa-1" });
+    await expect(result).rejects.toThrow(/part 1 of 3/);
+    expect(fake.win().visible).toBe(true);
+    // The chat holds half a message: the next request opens a new one.
+    const again = setup();
+    again.page.sendButton.click = () => { again.page.addReply("ok"); };
+    await again.client.chat("hi", auto, { chatId: "aa-1" });
+    expect(again.fake.state.loads).toHaveLength(1);
+  });
+
+  test("restarts once from part 1 in a new chat when the chat is lost, then gives up", async () => {
+    const { page, fake, client } = setup();
+    let clicks = 0;
+    // After each Send the page loses its message box (the chat was reloaded).
+    page.sendButton.click = () => { clicks++; page.addReply("Part 1 received."); page.input.style.display = "none"; };
+    const result = client.chat(["a", "b"], auto, { chatId: "aa-1" });
+    result.catch(() => {});
+    await until(() => fake.state.loads.length === 2);
+    page.input.style.display = "";
+    await expect(result).rejects.toThrow(/lost the earlier parts/);
+    expect(clicks).toBe(2);
+    expect(fake.state.loads).toHaveLength(2);
+  });
+
+  test("cancelling mid-sequence stops sending", async () => {
+    const { page, client } = setup();
+    let clicks = 0;
+    page.sendButton.click = () => { clicks++; page.addReply(clicks === 1 ? "Part 1 received." : "x"); };
+    const result = client.chat(["a", "b", "c"], auto, { chatId: "aa-1" });
+    await until(() => clicks === 1);
+    await client._onBarAction("cancel");
+    await expect(result).rejects.toThrow(/Cancelled/);
+    expect(clicks).toBe(1);
+  });
+});
+
 describe("copilot-web conversations", () => {
   async function ask(fake, page, client, prompt, options, reply) {
     const result = client.chat(prompt, {}, options);

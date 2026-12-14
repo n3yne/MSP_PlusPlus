@@ -11,6 +11,7 @@ const MAX_NOTES_CHARS        = 8000;
 const MAX_CONTEXT_CHARS      = 4000;
 const MAX_INSTRUCTIONS_CHARS = 500;
 const MAX_COMPLETE_CHARS     = 60000;
+const MAX_PARTS              = 3;
 const REQUEST_TIMEOUT_MS     = 60000;
 
 module.exports = {
@@ -113,7 +114,7 @@ module.exports = {
       }
 
       if (aiProvider === "copilotweb") {
-        return copilotWeb.chat(prompt, api.getSettings(), { chatId: aiSettings.chatId || "", format: aiSettings.format || "" });
+        return copilotWeb.chat(aiSettings.parts || prompt, api.getSettings(), { chatId: aiSettings.chatId || "", format: aiSettings.format || "", report: aiSettings.report });
       }
 
       if (aiProvider === "azure") {
@@ -365,23 +366,50 @@ module.exports = {
     // Generic entry point for other plugins: runs a prompt they built against the
     // provider and model chosen in Settings → AI Features, so they don't need
     // their own keys or provider code.
+    //
+    // data.parts (an array of strings, Copilot website with Send automatically
+    // on) sends a request longer than the site takes in one message as several,
+    // in order, and replaces data.prompt. The result then also says whether it
+    // went into the Copilot chat that was already open (continued) and what
+    // Copilot replied to the earlier parts (partReplies).
     api.handle("complete", async function (data) {
-      const prompt = data && typeof data.prompt === "string" ? data.prompt : "";
-      if (!prompt.trim()) return { error: "Nothing to send to the AI." };
-      if (prompt.length > MAX_COMPLETE_CHARS) return { error: "The request is too large to send to the AI." };
       const current = api.getSettings();
       const provider = current.aiProvider;
+      let parts = null;
+      if (data && data.parts !== undefined) {
+        const maxParts = partsLimit(provider, current);
+        const list = data.parts;
+        if (provider !== "copilotweb" || maxParts < 2) return { error: "This AI provider can't take a request in parts." };
+        if (!Array.isArray(list) || !list.length || list.length > maxParts || list.some((x) => typeof x !== "string" || !x.trim())) {
+          return { error: "A request can have 1 to " + maxParts + " parts." };
+        }
+        const limit = promptLimit(provider, current);
+        if (list.some((x) => x.length > limit)) return { error: "A part of the request is longer than the AI takes in one message." };
+        if (list.reduce((sum, x) => sum + x.length, 0) > MAX_COMPLETE_CHARS) return { error: "The request is too large to send to the AI." };
+        parts = list;
+      }
+      const prompt = parts ? parts[parts.length - 1] : data && typeof data.prompt === "string" ? data.prompt : "";
+      if (!prompt.trim()) return { error: "Nothing to send to the AI." };
+      if (prompt.length > MAX_COMPLETE_CHARS) return { error: "The request is too large to send to the AI." };
       const aiApiKey = await keyForProvider(current, provider);
       const notReady = await configError(provider, current, aiApiKey);
       if (notReady) return { error: notReady };
       try {
         // chatId: a chat website keeps one chat per caller conversation, so
         // follow-ups with the same id continue it instead of opening new chats.
-        const chatId = typeof data.chatId === "string" && /^[\w-]{1,64}$/.test(data.chatId) ? data.chatId : "";
+        let chatId = typeof data.chatId === "string" && /^[\w-]{1,64}$/.test(data.chatId) ? data.chatId : "";
+        // The parts must land in one Copilot chat, so a request with parts and no id gets a one-off id.
+        if (parts && !chatId) chatId = "parts-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         // format "markdown": the caller shows Markdown, so a chat website's reply
         // comes back with its links and formatting instead of as plain text.
         const format = data.format === "markdown" ? "markdown" : "";
-        return { result: await runPrompt(prompt, { aiProvider: provider, aiModelName: current.aiModelName, chatId, format }, aiApiKey) };
+        const report = {};
+        const result = await runPrompt(prompt, { aiProvider: provider, aiModelName: current.aiModelName, chatId, format, parts, report }, aiApiKey);
+        if (provider !== "copilotweb") return { result };
+        const out = { result };
+        if (report.continued === true) out.continued = true;
+        if (Array.isArray(report.partReplies) && report.partReplies.length) out.partReplies = report.partReplies;
+        return out;
       } catch (err) {
         return { error: err.message || String(err) };
       }
@@ -407,6 +435,12 @@ module.exports = {
       }
     });
 
+    // How many parts one request may be sent in: only on the Copilot website
+    // with Send automatically on (a person pressing Send for every part is too fiddly).
+    function partsLimit(provider, settings) {
+      return provider === "copilotweb" && settings.aiWebAutoSend === true ? MAX_PARTS : 1;
+    }
+
     // The most characters a prompt for this provider can have.
     function promptLimit(provider, settings) {
       return provider === "copilotweb" ? siteFor(settings).maxPromptChars : MAX_COMPLETE_CHARS;
@@ -418,7 +452,7 @@ module.exports = {
       const current = api.getSettings();
       const provider = current.aiProvider;
       const website = provider === "copilotweb";
-      return { provider, singleRequest: website, maxPromptChars: promptLimit(provider, current), tools: toolChat.supportsTools(provider) };
+      return { provider, singleRequest: website, maxPromptChars: promptLimit(provider, current), maxParts: partsLimit(provider, current), tools: toolChat.supportsTools(provider) };
     });
 
     api.handle("copilotweb-open", async function () {

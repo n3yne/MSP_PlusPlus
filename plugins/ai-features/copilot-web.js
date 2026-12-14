@@ -838,21 +838,112 @@ function createCopilotWeb(api, deps) {
     }
   }
 
+  // The parts of a long request, one after another in the same Copilot chat
+  // (hands-off only). Each part but the last is answered with a short
+  // acknowledgement; only the last reply is the answer. Returns once the
+  // request is finished, failed or cancelled.
+  async function sendParts(req, site, chatId, parts, ready, report) {
+    const n = parts.length;
+    const fail = async (message) => {
+      openChat = null;
+      await diagnose(message);
+      if (pending !== req) return;
+      setBar({ mode: "fallback", text: message });
+      show();
+      finishPending(new Error(message));
+    };
+    // → { text } | { lost: true } | { failed: index } | null when cancelled.
+    const run = async () => {
+      let replies = 0;
+      for (let i = 0; i < n; i++) {
+        if (pending !== req) return null;
+        const p = await page("probe");
+        if (i > 0 && !(p && p.hasInput && p.replyCount >= replies)) return { lost: true };
+        req.base = p || req.base;
+        req.prompt = parts[i];
+        setBar({ mode: "working", text: n > 1 ? "Sending part " + (i + 1) + " of " + n + " to Copilot…" : "Sending…" });
+        const typed = await typePrompt(parts[i], true);
+        if (pending !== req) return null;
+        if (!typed || !(await sendPrompt())) return { failed: i };
+        setBar({
+          mode: "working",
+          text: i < n - 1 ? "Part " + (i + 1) + " of " + n + " sent, waiting for Copilot to confirm…" : "Last part sent. Waiting for the answer…",
+        });
+        const text = await waitForReply(req, AUTO_REPLY_TIMEOUT_MS);
+        if (pending !== req) return null;
+        if (!text) return { failed: i };
+        if (i < n - 1) report.partReplies.push({ part: i + 1, text });
+        else return { text };
+        replies = ((await page("probe")) || { replyCount: replies }).replyCount;
+      }
+      return null;
+    };
+    let attempt = 0;
+    for (;;) {
+      if (!ready) {
+        await fail("Copilot didn't load (are you signed in?). Sign in in the Copilot window and try again.");
+        return;
+      }
+      openChat = chatId ? { siteUrl: site.url, chatId } : null;
+      const out = await run();
+      if (pending !== req) { openChat = null; return; }
+      if (out && out.text) {
+        finishPending(null, out.text);
+        setBar({ mode: "idle", text: "Reply sent to MSP++." });
+        return;
+      }
+      if (out && out.lost) {
+        if (attempt++ === 0) {
+          // Start again from part 1 in a new chat.
+          report.partReplies = [];
+          report.continued = false;
+          openChat = null;
+          ready = await loadSite(site, PAGE_LOAD_TIMEOUT_MS);
+          if (pending !== req) return;
+          continue;
+        }
+        await fail("Copilot lost the earlier parts. Try again, or ask a narrower question.");
+        return;
+      }
+      const k = out && typeof out.failed === "number" ? out.failed + 1 : n;
+      await fail(k < n
+        ? "Copilot didn't confirm part " + k + " of " + n + ". Try again, or ask a narrower question."
+        : "Copilot didn't answer after the last part (" + n + " of " + n + "). Try again, or ask a narrower question.");
+      return;
+    }
+  }
+
   // Runs one prompt through the site, in a new chat. With options.chatId (a
   // caller's conversation id), a later request with the same id continues that
   // chat while it's still the one open in the window, instead of opening
   // another; any other request opens a new chat as before.
+  //
+  // `prompt` may be an array of parts for a request longer than the site takes
+  // in one message (hands-off mode only): every part but the last is sent and
+  // answered in turn in the same Copilot chat, and the last part's reply is
+  // returned. options.report, when given, is filled in: { continued } (the
+  // request went into the chat that was already open) and { partReplies } (the
+  // replies to the earlier parts, for the caller's raw chat).
   async function chat(prompt, settings, options) {
     const site = siteFor(settings);
     if (!site.url) throw new Error("Enter the chat site's address in Settings → AI Features.");
-    if (prompt.length > site.maxPromptChars) {
-      throw new Error(`This request is ${prompt.length.toLocaleString("en-US")} characters, more than ${site.label} accepts ` +
-        `(${site.maxPromptChars.toLocaleString("en-US")}). Shorten the notes and try again.`);
+    const parts = (Array.isArray(prompt) ? prompt : [prompt]).map(String);
+    const multi = parts.length > 1;
+    prompt = parts[parts.length - 1];
+    for (const part of parts) {
+      if (part.length > site.maxPromptChars) {
+        throw new Error(`This request is ${part.length.toLocaleString("en-US")} characters, more than ${site.label} accepts ` +
+          `(${site.maxPromptChars.toLocaleString("en-US")}). Shorten the notes and try again.`);
+      }
     }
+    const report = options && options.report && typeof options.report === "object" ? options.report : {};
+    report.partReplies = [];
+    report.continued = false;
     // A newer request replaces one still waiting in the window.
     finishPending(new Error("Replaced by a newer AI request."));
 
     const autoSend = settings && settings.aiWebAutoSend === true;
+    if (multi && !autoSend) throw new Error("Sending a request in parts needs Send automatically turned on in Settings → AI Features.");
     const returnTo = electron.BrowserWindow.getFocusedWindow && electron.BrowserWindow.getFocusedWindow();
     applyDeviceSso(settings);
     ensureWindow();
@@ -868,11 +959,12 @@ function createCopilotWeb(api, deps) {
     pending = req;
     req.timer = setTimeout(() => {
       if (pending === req) finishPending(new Error("Copilot didn't reply in time. Try again."));
-    }, autoSend ? PAGE_LOAD_TIMEOUT_MS + AUTO_REPLY_TIMEOUT_MS + 30000 : ONE_CLICK_TIMEOUT_MS);
+    }, autoSend ? PAGE_LOAD_TIMEOUT_MS + parts.length * AUTO_REPLY_TIMEOUT_MS + 30000 : ONE_CLICK_TIMEOUT_MS);
     if (req.timer && req.timer.unref) req.timer.unref();
 
     const chatId = options && typeof options.chatId === "string" && /^[\w-]{1,64}$/.test(options.chatId) ? options.chatId : "";
     const continuing = !!(chatId && alive() && openChat && openChat.siteUrl === site.url && openChat.chatId === chatId);
+    report.continued = continuing;
     setBar({ mode: "working", text: continuing ? "Continuing the chat…" : "Opening a new chat…" });
     if (!autoSend) show();
 
@@ -888,6 +980,10 @@ function createCopilotWeb(api, deps) {
       }
       openChat = ready && chatId ? { siteUrl: site.url, chatId } : null;
       if (pending !== req) return;
+      if (multi) {
+        await sendParts(req, site, chatId, parts, ready, report);
+        return;
+      }
       if (ready) {
         req.base = (await page("probe")) || req.base;
       }
@@ -927,6 +1023,8 @@ function createCopilotWeb(api, deps) {
       }
     })().catch((err) => {
       api.log("Copilot website request failed:", err && err.message ? err.message : String(err));
+      // Half a sequence of parts can't be finished by hand: fail instead of the clipboard fallback.
+      if (multi && pending === req) { openChat = null; finishPending(err instanceof Error ? err : new Error(String(err))); return; }
       if (pending === req) {
         copyPrompt(prompt);
         oneClickBar(req, true);

@@ -72,6 +72,50 @@ describe("ai-assistant gather mode", () => {
   test("says when nothing was looked up", () => {
     expect(aa.buildGatherPrompt("hi", [], [], {}, 0)).toContain("Nothing was looked up");
   });
+
+  test("keeps a long question whole and shortens data, then old history, to fit the 16,000 character Copilot limit", () => {
+    const question = "q".repeat(8000);
+    const history = [
+      { role: "user", text: "u".repeat(2000) }, { role: "assistant", text: "a".repeat(2000) },
+      { role: "user", text: "v".repeat(2000) }, { role: "assistant", text: "b".repeat(2000) },
+      { role: "user", text: "w".repeat(2000) }, { role: "assistant", text: "c".repeat(2000) },
+    ];
+    const results = [{ tool: "get_ticket", label: "ticket #1", content: "x".repeat(20000) }];
+    const prompt = aa.buildGatherPrompt(question, history, results, { today: "2026-12-11" }, 16000);
+    expect(prompt.length).toBeLessThanOrEqual(16000);
+    expect(prompt).toContain(question);
+    expect(prompt).toContain("(cut short)");
+    expect(prompt).toContain("c".repeat(100));
+    expect(prompt).not.toContain("u".repeat(100));
+  });
+
+  test("a very long question leaves the looked-up data out rather than the question", () => {
+    const question = "q".repeat(14000);
+    const results = [1, 2, 3, 4].map((n) => ({ tool: "get_ticket", label: "ticket #" + n, content: "x".repeat(3000) }));
+    const prompt = aa.buildGatherPrompt(question, [], results, { today: "2026-12-11" }, 16000);
+    expect(prompt.length).toBeLessThanOrEqual(16000);
+    expect(prompt).toContain(question);
+    expect(prompt).toContain("left out because the question is very long");
+  });
+
+  test("the question limit is 50,000 characters and longer text is clipped", () => {
+    expect(aa.MAX_QUESTION_CHARS).toBe(50000);
+    const prompt = aa.buildGatherPrompt("z".repeat(55000), [], [], {}, 0);
+    expect(prompt).toContain("z".repeat(50000));
+    expect(prompt).not.toContain("z".repeat(50001));
+    expect(prompt.length).toBeLessThanOrEqual(aa.MAX_GATHER_PROMPT_CHARS);
+  });
+
+  test("a question too long for the provider fails with how far over it is, before anything is sent", async () => {
+    let sent = 0;
+    await expect(aa.runNegotiation(
+      { question: "q".repeat(12000), history: [], tools: [], results: [], maxChars: 10000, promptOptions: {} },
+      { complete: async () => { sent++; return { result: "hi" }; }, lookup: async () => ({}) },
+    )).rejects.toThrow(/too long for this AI provider.*over the 10,000-character limit/);
+    expect(sent).toBe(0);
+    expect(aa.promptOverflow("x".repeat(10500), 10000)).toBe(500);
+    expect(aa.promptOverflow("x".repeat(500), 10000)).toBe(0);
+  });
 });
 
 describe("ai-assistant tool loop", () => {

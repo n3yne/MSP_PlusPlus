@@ -31,11 +31,15 @@
   const RAW_TOTAL_CHARS = 300000;
   const MAX_HISTORY_MESSAGES = 6;
   const MAX_HISTORY_CHARS = 2000;
-  const MAX_QUESTION_CHARS = 2000;
+  // One question. Earlier turns kept in the prompt are clipped to MAX_HISTORY_CHARS
+  // each, and dropped oldest first if the question still wouldn't fit.
+  const MAX_QUESTION_CHARS = 50000;
   const MAX_TICKET_IDS = 3;
   const MAX_EMAILS = 2;
   const RECENT_DAYS = 90;
-  const MAX_GATHER_PROMPT_CHARS = 50000;
+  // The most a prompt for a provider with no site limit of its own can have
+  // (the same as AI Features' complete limit).
+  const MAX_GATHER_PROMPT_CHARS = 60000;
 
   const EMAIL_RE = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}/g;
   const ASSET_WORDS_RE = /\b(assets?|laptops?|desktops?|computers?|devices?|pcs?|phones?|monitors?|serials?|hardware|machines?|equipment)\b/i;
@@ -228,17 +232,27 @@
       "Lookups available (read-only):\n" + describeTools(o.tools);
   }
 
+  function promptLimitFor(maxChars) {
+    return maxChars > 0 ? Math.min(maxChars, MAX_GATHER_PROMPT_CHARS) : MAX_GATHER_PROMPT_CHARS;
+  }
+
+  // How many characters a built prompt is over the provider's limit (0 if it fits).
+  function promptOverflow(prompt, maxChars) {
+    return Math.max(0, String(prompt || "").length - promptLimitFor(maxChars));
+  }
+
   function buildGatherPrompt(question, history, results, opts, maxChars) {
     const o = opts || {};
     const canAsk = Array.isArray(o.tools) && o.tools.length > 0 && o.lookupsLeft > 0;
-    const limit = maxChars > 0 ? Math.min(maxChars, MAX_GATHER_PROMPT_CHARS) : MAX_GATHER_PROMPT_CHARS;
-    const build = function (list) {
-      const past = formatHistory(history);
+    const limit = promptLimitFor(maxChars);
+    const build = function (list, hist, omitted) {
+      const past = formatHistory(hist);
       const site = o.siteName || "the service desk";
       const data = list.length
         ? list.map((r) => "<data source=\"" + String(r.label || r.tool).replace(/["<>]/g, "") + "\">\n" +
           String(r.content || "").trim() + "\n</data>").join("\n\n")
-        : "(Nothing was looked up for this question yet.)";
+        : omitted ? "(The looked-up data was left out because the question is very long. Say that more data may be needed.)"
+          : "(Nothing was looked up for this question yet.)";
       const intro = canAsk
         ? "Below is data looked up from " + site + " for the agent's question so far."
         : o.tools
@@ -258,11 +272,22 @@
         (past ? "\n\nEarlier in this conversation:\n" + past : "") +
         "\n\nAgent's question:\n" + clip(question, MAX_QUESTION_CHARS);
     };
-    let prompt = build(results);
-    let extra = results.length * 20;
-    for (let tries = 0; tries < 4 && prompt.length > limit && results.length; tries++) {
-      prompt = build(fitResults(results, build(results).length - limit + extra));
-      extra += 200 + results.length * 20;
+    // Shorten the looked-up data first. If that isn't enough (a long question on
+    // a small prompt limit), drop the oldest earlier messages and try again, so
+    // the question itself is always kept whole.
+    let hist = (Array.isArray(history) ? history : []).slice(-MAX_HISTORY_MESSAGES);
+    let prompt = build(results, hist);
+    for (;;) {
+      let extra = results.length * 20;
+      for (let tries = 0; tries < 4 && prompt.length > limit && results.length; tries++) {
+        prompt = build(fitResults(results, build(results, hist).length - limit + extra), hist);
+        extra += 200 + results.length * 20;
+      }
+      if (prompt.length <= limit) break;
+      if (hist.length) { hist = hist.slice(1); prompt = build(results, hist); continue; }
+      // Last resort: leave the looked-up data out. The question stays whole.
+      if (results.length) prompt = build([], hist, true);
+      break;
     }
     return prompt;
   }
@@ -352,6 +377,12 @@
           lookupsUsed: lookupsLeft === 0 && results.length >= maxLookups ? results.length : 0,
           roundsUsed: lookupsLeft === 0 && rounds >= maxRounds && results.length < maxLookups ? rounds : 0,
         }), opts.maxChars);
+      const over = promptOverflow(prompt, opts.maxChars);
+      if (over > 0) {
+        throw new Error("Your question is too long for this AI provider: it is about " + over.toLocaleString("en-US") +
+          " characters over the " + promptLimitFor(opts.maxChars).toLocaleString("en-US") + "-character limit for one request " +
+          "(the instructions take part of it). Shorten it by about that much, or switch AI provider in AI Features.");
+      }
       raw.push({ role: "sent", text: prompt });
       const res = await deps.complete(prompt, rounds);
       if (!res || res.error) throw new Error((res && res.error) || "The AI returned nothing.");
@@ -697,7 +728,7 @@
     ONLY_PROVIDED_RULE, MAX_CUSTOM_INSTRUCTIONS,
     wantsMyTickets, planGather, requesterIdsFrom, followUpLookups, fitResults, buildGatherPrompt, runToolLoop, answerToHtml,
     describeTools, jsonObjects, parseLookupRequest, stripLookupRequest, runNegotiation,
-    MAX_LOOKUPS,
+    MAX_LOOKUPS, MAX_QUESTION_CHARS, MAX_GATHER_PROMPT_CHARS, promptOverflow,
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -750,7 +781,7 @@
     '    <label class="aa-ticket-toggle"><input type="checkbox" id="aa-use-ticket" checked /> Use the open ticket</label>' +
     '    <span id="aa-composer-note" class="aa-composer-note"></span>' +
     "  </div>" +
-    '  <textarea id="aa-input" class="aa-input" rows="3" maxlength="' + MAX_QUESTION_CHARS + '" ' +
+    '  <textarea id="aa-input" class="aa-input" rows="3" ' +
     '    placeholder="Ask about tickets, requesters, assets… (Enter to send, Shift+Enter for a new line)"></textarea>' +
     '  <button type="button" id="aa-send" class="btn btn-small btn-primary">Ask</button>' +
     "</div>";
@@ -915,6 +946,7 @@
     const r = rt(id);
     r.unread = false;
     elInput.value = r.draft || "";
+    inputCut = false;
     hideHistory();
     renderTabs();
     updateComposer();
@@ -1012,10 +1044,16 @@
     elHistoryBtn.textContent = "🕘 History" + (count ? " (" + count + ")" : "");
   }
 
+  // True after a paste was cut to the question limit, until the next edit that
+  // fits, a send or a tab switch.
+  let inputCut = false;
+
   function updateComposer() {
     const r = activeId ? rt(activeId) : null;
     elSend.disabled = !loaded || !!(r && r.busy);
-    if (r && r.busy) {
+    if (inputCut) {
+      elNote.textContent = "Pasted text was cut to the " + MAX_QUESTION_CHARS.toLocaleString("en-US") + " character limit.";
+    } else if (r && r.busy) {
       elNote.textContent = "Working on an answer…";
     } else if (lastProvider === "copilotweb" && websiteLock && websiteLock.chatId !== activeId) {
       const other = chatById(websiteLock.chatId);
@@ -1479,9 +1517,24 @@
     const q = elInput.value;
     if (!chat || !q.trim() || !canAsk(chat)) return;
     elInput.value = "";
+    inputCut = false;
+    updateComposer();
     rt(chat.id).draft = "";
     ask(chat, q);
   }
+
+  // The box has no maxlength: the browser would drop the extra characters of a
+  // long paste without a word. Cut it here instead and say so.
+  elInput.addEventListener("input", function () {
+    let cut = inputCut;
+    if (elInput.value.length > MAX_QUESTION_CHARS) {
+      elInput.value = elInput.value.substring(0, MAX_QUESTION_CHARS);
+      cut = true;
+    } else if (elInput.value.length < MAX_QUESTION_CHARS) {
+      cut = false;
+    }
+    if (cut !== inputCut) { inputCut = cut; updateComposer(); }
+  });
 
   elSend.addEventListener("click", send);
   elInput.addEventListener("keydown", function (e) {

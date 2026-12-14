@@ -48,6 +48,8 @@ Most of the app has only been run through automated tests and the Linux dev buil
 
 Nothing queued. Pick the next item from Feature ideas.
 
+- [ ] **AI Assistant attachments.** Text files are in (AI Assistant 0.8.14.1). Next: splitting long Copilot website requests into parts, uploading pictures and Office/PDF files on the Copilot website, then pictures on Azure OpenAI, OpenAI and Anthropic. Plan: project file `ai-attachments/plan.md`. Test live: attach a .log and an .eml, paste a file, drop a file.
+
 ## Fixes and gaps
 
 No open fixes right now.

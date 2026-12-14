@@ -20,12 +20,15 @@ module.exports = {
     aiAssistantInstructions: "",
     // Days a closed chat stays in the history list (0: closing deletes it).
     aiAssistantKeepDays: lib.DEFAULT_KEEP_DAYS,
+    // Let the agent attach files (and paste or drop them) to a question.
+    aiAssistantAttachments: true,
   },
 
   validateSettings: function (s) {
     if (s.aiAssistantOnlyProvidedData !== undefined && typeof s.aiAssistantOnlyProvidedData !== "boolean") return false;
     if (s.aiAssistantInstructions !== undefined &&
       (typeof s.aiAssistantInstructions !== "string" || s.aiAssistantInstructions.length > MAX_INSTRUCTIONS)) return false;
+    if (s.aiAssistantAttachments !== undefined && typeof s.aiAssistantAttachments !== "boolean") return false;
     if (s.aiAssistantKeepDays !== undefined && !lib.KEEP_DAYS_CHOICES.includes(s.aiAssistantKeepDays)) return false;
     return true;
   },

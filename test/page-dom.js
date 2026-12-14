@@ -80,8 +80,14 @@ class Event {
 class KeyboardEvent extends Event {}
 class MouseEvent extends Event {}
 class ClipboardEvent extends Event {}
+class DragEvent extends Event {}
 class DataTransfer {
-  constructor() { this.data = {}; }
+  constructor() {
+    this.data = {};
+    this.files = [];
+    // dt.items.add(file) puts a file in dt.files, as in a page.
+    this.items = { add: (file) => { this.files.push(file); } };
+  }
   setData(type, value) { this.data[type] = value; }
   getData(type) { return this.data[type] || ""; }
 }
@@ -359,7 +365,7 @@ function makePage(options) {
   const scope = {
     window, document, location, console,
     MutationObserver: makeMutationObserver(),
-    Event, KeyboardEvent, MouseEvent,
+    Event, KeyboardEvent, MouseEvent, DragEvent,
     DataTransfer: opts.clipboard === false ? undefined : DataTransfer,
     ClipboardEvent: opts.clipboard === false ? undefined : ClipboardEvent,
     setTimeout, clearTimeout,

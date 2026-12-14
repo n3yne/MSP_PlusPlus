@@ -18,7 +18,9 @@
 // Microsoft's terms forbid automated extraction from its AI services, which is
 // why one-click is the default and every prompt is one the user asked for.
 
+const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 
 const PARTITION = "persist:msp-copilot-web";
 const BAR_HEIGHT = 46;
@@ -30,6 +32,11 @@ const POLL_MS = 700;
 // The reply counts as finished once its text hasn't changed for this long and
 // no "Stop" button is showing.
 const STABLE_MS = 2500;
+// Files and pictures given to the site: how many, how big, and how long to wait for them to upload.
+const MAX_FILES = 5;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const UPLOAD_WAIT_MS = 30000;
+const ATTACH_TRY_WAIT_MS = 4000;
 
 // Where each site lives and how long a prompt it takes. Copilot's limits are
 // what its message box accepts today; a longer request is trimmed by the caller
@@ -80,6 +87,21 @@ const SELECTORS = {
     "button[title=\"Send\"]",
     "button[type=\"submit\"]",
   ],
+  // Files and pictures waiting in the message box (best guesses; "Page details" lists
+  // what the page really has so these can be fixed from a bug report).
+  attachment: [
+    ".fai-AttachmentItem",
+    "[data-testid*=\"attachment\" i]",
+    "[class*=\"fai-Attachment\"]",
+    "[class*=\"attachment\" i]",
+    "[class*=\"file-chip\" i]",
+  ],
+  // Signs an upload is still going.
+  uploading: [
+    "[role=\"progressbar\"]",
+    "[aria-busy=\"true\"]",
+    "[class*=\"uploading\" i]",
+  ],
   reply: [
     ".fai-CopilotMessage",
     "[data-testid=\"copilot-message-reply-div\"]",
@@ -91,6 +113,24 @@ const SELECTORS = {
     "[class*=\"assistant-message\"]",
   ],
 };
+
+// Cleans the files a caller wants uploaded: up to MAX_FILES of { name, mediaType, data
+// (base64) }, each at most MAX_FILE_BYTES, with a safe, unique file name. Throws a
+// readable error for anything else.
+function cleanFiles(list) {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list) || list.length > MAX_FILES) throw new Error("Up to " + MAX_FILES + " files can be sent to Copilot.");
+  const seen = new Set();
+  return list.map(function (f, i) {
+    if (!f || typeof f.data !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(f.data) || !f.data.length) throw new Error("A file couldn't be read.");
+    if (Math.floor(f.data.length * 3 / 4) > MAX_FILE_BYTES) throw new Error("A file is over 10 MB.");
+    let name = String(f.name || "file").replace(/[^\w .()-]/g, "_").trim().substring(0, 120) || "file";
+    if (seen.has(name.toLowerCase())) name = (i + 1) + "-" + name;
+    seen.add(name.toLowerCase());
+    const mediaType = /^[\w.+-]+\/[\w.+-]+$/.test(String(f.mediaType || "")) ? String(f.mediaType) : "application/octet-stream";
+    return { name, mediaType, data: f.data };
+  });
+}
 
 function siteFor(settings) {
   const key = settings && SITES[settings.aiWebSite] ? settings.aiWebSite : "copilot-work";
@@ -141,7 +181,12 @@ function isHttps(url) {
 //              keeps line breaks without the site treating them as Enter
 //   "enter":   presses Enter in the message box (sites that send on Enter)
 //   "diagnose": a summary of the page's structure (no message text) for bug reports
-/* global document, window, location, KeyboardEvent, DataTransfer, ClipboardEvent */
+//   "attach-paste" / "attach-input" / "attach-drop": give the page files (arg: [{ name,
+//              mediaType, data (base64) }]) the way a person would: pasting them into the
+//              message box, choosing them in the upload dialog, or dropping them on it.
+//              The files are built inside the page, so nothing touches the disk.
+//   "attach-open": clicks the page's attach / upload button, which makes a file input appear
+/* global document, window, location, KeyboardEvent, DataTransfer, ClipboardEvent, DragEvent */
 function pageAction(action, sel, arg) {
   function shown(el) {
     return !!el && el.getClientRects().length > 0;
@@ -280,6 +325,69 @@ function pageAction(action, sel, arg) {
     return walk(root).replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+(?![-\d])/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   }
 
+  function attachmentEls() {
+    for (const s of sel.attachment || []) {
+      let list;
+      try { list = Array.from(document.querySelectorAll(s)).filter(shown); } catch { continue; }
+      if (list.length) return list;
+    }
+    return [];
+  }
+  function attachButtons() {
+    return buttons().filter(function (b) {
+      return !b.disabled && /attach|upload|add (a )?(file|content|image|picture|photo)|add files|\bfiles?\b/.test(labelOf(b));
+    });
+  }
+  function makeTransfer(files) {
+    const dt = new DataTransfer();
+    for (const f of files) {
+      const bin = atob(String(f.data));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      dt.items.add(new File([bytes], String(f.name), { type: String(f.mediaType || "application/octet-stream") }));
+    }
+    return dt;
+  }
+  function filesApi() {
+    return typeof DataTransfer === "function" && typeof File === "function" && typeof atob === "function";
+  }
+
+  if (action === "attach-paste") {
+    const input = firstShown(sel.input);
+    if (!input || !filesApi() || typeof ClipboardEvent !== "function" || !Array.isArray(arg)) return false;
+    input.focus();
+    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: makeTransfer(arg), bubbles: true, cancelable: true }));
+    return true;
+  }
+
+  if (action === "attach-open") {
+    const btn = attachButtons()[0];
+    if (!btn) return false;
+    btn.click();
+    return true;
+  }
+
+  if (action === "attach-input") {
+    if (!filesApi() || !Array.isArray(arg)) return false;
+    const target = Array.from(document.querySelectorAll("input[type=file]")).find(function (i) { return !i.disabled; });
+    if (!target) return false;
+    target.files = makeTransfer(arg).files;
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+    target.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
+  if (action === "attach-drop") {
+    const input = firstShown(sel.input);
+    if (!input || !filesApi() || typeof DragEvent !== "function" || !Array.isArray(arg)) return false;
+    const zone = (input.closest && (input.closest("form") || input.closest("[role=group]"))) || input.parentElement || input;
+    const dt = makeTransfer(arg);
+    ["dragenter", "dragover", "drop"].forEach(function (type) {
+      zone.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    return true;
+  }
+
   if (action === "probe") {
     const input = firstShown(sel.input);
     const list = replies(input);
@@ -290,7 +398,13 @@ function pageAction(action, sel, arg) {
       try { markdown = toMarkdown(lastEl); } catch { markdown = ""; }
     }
     const busy = buttons().some(function (b) { return /\bstop\b/.test(labelOf(b)); });
-    return { hasInput: !!input, inputLength: inputText(input).trim().length, replyCount: list.length, lastReply: last, lastMarkdown: markdown, busy };
+    const uploading = (sel.uploading || []).some(function (s) {
+      try { return Array.from(document.querySelectorAll(s)).some(shown); } catch { return false; }
+    });
+    return {
+      hasInput: !!input, inputLength: inputText(input).trim().length, replyCount: list.length, lastReply: last, lastMarkdown: markdown, busy,
+      attachmentCount: attachmentEls().length, uploading,
+    };
   }
 
   if (action === "insert") {
@@ -340,13 +454,15 @@ function pageAction(action, sel, arg) {
   }
 
   if (action === "diagnose") {
-    const out = { page: location.host + location.pathname, frames: [], input: {}, reply: {}, send: {}, editors: [], buttons: [], testIds: [] };
+    const out = { page: location.host + location.pathname, frames: [], input: {}, reply: {}, send: {}, attachment: {}, editors: [], buttons: [], testIds: [], fileInputs: [], attachButtons: [] };
     document.querySelectorAll("iframe").forEach(function (f) {
       let host;
       try { host = new URL(f.getAttribute("src") || "", location.href).host; } catch { host = "?"; }
       out.frames.push(host + (shown(f) ? "" : " (hidden)"));
     });
-    ["input", "send", "reply"].forEach(function (group) {
+    document.querySelectorAll("input[type=file]").forEach(function (f) { if (out.fileInputs.length < 10) out.fileInputs.push(describe(f) + " accept=" + JSON.stringify(String(f.getAttribute("accept") || "").slice(0, 80))); });
+    attachButtons().forEach(function (b) { if (out.attachButtons.length < 10) out.attachButtons.push(describe(b)); });
+    ["input", "send", "reply", "attachment"].forEach(function (group) {
       sel[group].forEach(function (s) {
         let list = [];
         try { list = Array.from(document.querySelectorAll(s)); } catch { /* bad selector */ }
@@ -501,6 +617,8 @@ function createCopilotWeb(api, deps) {
   let pending = null;      // the request waiting on the window
   let openChat = null;     // { siteUrl, chatId } of the chat in the window, for options.chatId
   let closeWatchSet = false;
+  const stagedDirs = new Set();  // folders of files left for the user to drag in (fallback), deleted afterwards
+  let quitWatchSet = false;
 
   function chromeUserAgent() {
     return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" +
@@ -652,7 +770,91 @@ function createCopilotWeb(api, deps) {
     if (!p) return;
     pending = null;
     if (p.timer) clearTimeout(p.timer);
+    if (p.stagedDir) removeStaged(p.stagedDir);
     if (err) p.reject(err); else p.resolve(text);
+  }
+
+  function removeStaged(dir) {
+    stagedDirs.delete(dir);
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* already gone */ }
+  }
+
+  // Fallback when Copilot's page didn't take the files: a single picture goes on the
+  // clipboard (paste it with Ctrl+V); the files are written to a temporary folder to
+  // drag in, shown with the bar's "Show files" button, and deleted when the request
+  // ends. Returns true if the files are there for the user.
+  function stageForUser(req, files, typed) {
+    try {
+      const root = path.join(electron.app.getPath("userData"), "ai-attachments");
+      fs.rmSync(root, { recursive: true, force: true });
+      const dir = path.join(root, crypto.randomBytes(6).toString("hex"));
+      fs.mkdirSync(dir, { recursive: true });
+      const written = files.map((f) => {
+        const file = path.join(dir, f.name);
+        fs.writeFileSync(file, Buffer.from(f.data, "base64"));
+        return file;
+      });
+      req.stagedDir = dir;
+      req.stagedFirst = written[0];
+      stagedDirs.add(dir);
+      if (!quitWatchSet && electron.app && electron.app.on) {
+        quitWatchSet = true;
+        electron.app.on("before-quit", () => { Array.from(stagedDirs).forEach(removeStaged); });
+      }
+      if (typed && files.length === 1 && /^image\//.test(files[0].mediaType) && electron.nativeImage && electron.clipboard.writeImage) {
+        const img = electron.nativeImage.createFromBuffer(Buffer.from(files[0].data, "base64"));
+        if (img && !img.isEmpty()) { electron.clipboard.writeImage(img); req.imageOnClipboard = true; }
+      }
+      return true;
+    } catch (err) {
+      api.log("Copilot website: couldn't leave the files for you:", err && err.message ? err.message : String(err));
+      return false;
+    }
+  }
+
+  // Gives the page the files and waits for them to show up and finish uploading.
+  // Tries pasting them into the message box, then the page's file input (opening
+  // its attach button first when there is none), then dropping them on the box.
+  // → { ok: true } or { ok: false, reason }.
+  async function attachFiles(files) {
+    const before = (await page("probe")) || {};
+    const base = before.attachmentCount || 0;
+    const arrived = async () => {
+      for (let waited = 0; waited < ATTACH_TRY_WAIT_MS; waited += 500) {
+        await sleep(500);
+        const p = await page("probe");
+        if (p && p.attachmentCount > base) return true;
+      }
+      return false;
+    };
+    const techniques = [
+      async () => page("attach-paste", files),
+      async () => {
+        if (await page("attach-input", files)) return true;
+        if (!(await page("attach-open"))) return false;
+        await sleep(600);
+        return page("attach-input", files);
+      },
+      async () => page("attach-drop", files),
+    ];
+    let took = false;
+    for (const run of techniques) {
+      if (!alive()) break;
+      if ((await run()) && (await arrived())) { took = true; break; }
+    }
+    if (!took) {
+      await diagnose("Copilot didn't take the files");
+      return { ok: false, reason: "Copilot didn't take the files." };
+    }
+    const deadline = now() + UPLOAD_WAIT_MS;
+    for (;;) {
+      const p = await page("probe");
+      if (p && !p.uploading) return { ok: true };
+      if (now() >= deadline) break;
+      await sleep(POLL_MS);
+    }
+    await diagnose("files still uploading");
+    return { ok: false, reason: "Copilot is still uploading the files." };
   }
 
   // Types the prompt into the message box. Returns true if the box now holds it.
@@ -810,6 +1012,10 @@ function createCopilotWeb(api, deps) {
       });
       return;
     }
+    if (action === "files") {
+      if (req.stagedFirst && electron.shell && electron.shell.showItemInFolder) electron.shell.showItemInFolder(req.stagedFirst);
+      return;
+    }
     if (action === "copy") {
       copyPrompt(req.prompt);
       setBar({ mode: req.fallback ? "fallback" : "waiting", text: "Request copied. Paste it into Copilot (Ctrl+V) if it isn't there already." });
@@ -842,7 +1048,7 @@ function createCopilotWeb(api, deps) {
   // (hands-off only). Each part but the last is answered with a short
   // acknowledgement; only the last reply is the answer. Returns once the
   // request is finished, failed or cancelled.
-  async function sendParts(req, site, chatId, parts, ready, report) {
+  async function sendParts(req, site, chatId, parts, ready, report, files) {
     const n = parts.length;
     const fail = async (message) => {
       openChat = null;
@@ -857,6 +1063,13 @@ function createCopilotWeb(api, deps) {
       let replies = 0;
       for (let i = 0; i < n; i++) {
         if (pending !== req) return null;
+        // Files go with part 1, so Copilot holds them for the whole sequence.
+        if (i === 0 && files && files.length) {
+          setBar({ mode: "working", text: "Giving Copilot the " + (files.length === 1 ? "file" : "files") + "…" });
+          const attached = await attachFiles(files);
+          if (pending !== req) return null;
+          if (!attached.ok) return { attachFailed: attached.reason };
+        }
         const p = await page("probe");
         if (i > 0 && !(p && p.hasInput && p.replyCount >= replies)) return { lost: true };
         req.base = p || req.base;
@@ -890,6 +1103,10 @@ function createCopilotWeb(api, deps) {
       if (out && out.text) {
         finishPending(null, out.text);
         setBar({ mode: "idle", text: "Reply sent to MSP++." });
+        return;
+      }
+      if (out && out.attachFailed) {
+        await fail(out.attachFailed + " Try again, or ask without the files.");
         return;
       }
       if (out && out.lost) {
@@ -936,6 +1153,7 @@ function createCopilotWeb(api, deps) {
           `(${site.maxPromptChars.toLocaleString("en-US")}). Shorten the notes and try again.`);
       }
     }
+    const files = cleanFiles(options && options.attachments);
     const report = options && options.report && typeof options.report === "object" ? options.report : {};
     report.partReplies = [];
     report.continued = false;
@@ -959,7 +1177,7 @@ function createCopilotWeb(api, deps) {
     pending = req;
     req.timer = setTimeout(() => {
       if (pending === req) finishPending(new Error("Copilot didn't reply in time. Try again."));
-    }, autoSend ? PAGE_LOAD_TIMEOUT_MS + parts.length * AUTO_REPLY_TIMEOUT_MS + 30000 : ONE_CLICK_TIMEOUT_MS);
+    }, autoSend ? PAGE_LOAD_TIMEOUT_MS + parts.length * AUTO_REPLY_TIMEOUT_MS + 30000 + (files.length ? ATTACH_TRY_WAIT_MS * 3 + UPLOAD_WAIT_MS : 0) : ONE_CLICK_TIMEOUT_MS);
     if (req.timer && req.timer.unref) req.timer.unref();
 
     const chatId = options && typeof options.chatId === "string" && /^[\w-]{1,64}$/.test(options.chatId) ? options.chatId : "";
@@ -981,16 +1199,41 @@ function createCopilotWeb(api, deps) {
       openChat = ready && chatId ? { siteUrl: site.url, chatId } : null;
       if (pending !== req) return;
       if (multi) {
-        await sendParts(req, site, chatId, parts, ready, report);
+        await sendParts(req, site, chatId, parts, ready, report, files);
         return;
       }
       if (ready) {
         req.base = (await page("probe")) || req.base;
       }
+      // Files go in before the prompt is typed, and Send waits until they have uploaded.
+      let attachFailed = "";
+      if (ready && files.length) {
+        setBar({ mode: "working", text: "Giving Copilot the " + (files.length === 1 ? "file" : "files") + "…" });
+        const attached = await attachFiles(files);
+        if (pending !== req) return;
+        if (!attached.ok) attachFailed = attached.reason;
+        if (attached.ok) req.base = (await page("probe")) || req.base;
+      }
       const typed = ready && (await typePrompt(prompt, autoSend));
       if (pending !== req) return;
 
       if (autoSend && !typed) await diagnose(ready ? "couldn't type the request" : "message box not found");
+      if (attachFailed) {
+        // Don't send without the files: leave the request in the box and let the user add them.
+        const left = stageForUser(req, files, typed);
+        if (!typed) copyPrompt(prompt);
+        oneClickBar(req, !typed);
+        setBar({
+          mode: typed ? "waiting" : "fallback",
+          text: attachFailed + (left
+            ? (req.imageOnClipboard ? " The picture is on your clipboard: click the message box and paste it (Ctrl+V), " : " Drag the files in (Show files), ") +
+              "then press Send" + (typed ? "" : " (paste the request first, it's on your clipboard)") + ", then click Use this reply."
+            : " Add them yourself, then press Send, then click Use this reply."),
+          files: left && !req.imageOnClipboard,
+        });
+        show();
+        return;
+      }
       const sent = autoSend && typed && (await sendPrompt());
       if (autoSend && typed && !sent) await diagnose("couldn't send");
       if (sent) {
@@ -1104,6 +1347,7 @@ module.exports = {
   pageScript,
   replyFinished,
   pickReply,
+  cleanFiles,
   replyText,
   stripSpeakerLabel,
   isPromptEcho,

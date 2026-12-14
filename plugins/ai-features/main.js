@@ -2,7 +2,7 @@
 
 const { createM365Client, adminConsentUrl, TENANT_PATTERN, CLIENT_ID_PATTERN } = require("./m365");
 const { fetchWithTimeout } = require("./http");
-const { createCopilotWeb, siteFor, normalizeSiteUrl, SITES } = require("./copilot-web");
+const { createCopilotWeb, siteFor, normalizeSiteUrl, SITES, cleanFiles } = require("./copilot-web");
 const toolChat = require("./tool-chat");
 
 const PROVIDERS = ["hatz", "openai", "anthropic", "azure", "m365copilot", "copilotweb"];
@@ -114,7 +114,7 @@ module.exports = {
       }
 
       if (aiProvider === "copilotweb") {
-        return copilotWeb.chat(aiSettings.parts || prompt, api.getSettings(), { chatId: aiSettings.chatId || "", format: aiSettings.format || "", report: aiSettings.report });
+        return copilotWeb.chat(aiSettings.parts || prompt, api.getSettings(), { chatId: aiSettings.chatId || "", format: aiSettings.format || "", report: aiSettings.report, attachments: aiSettings.attachments });
       }
 
       if (aiProvider === "azure") {
@@ -367,6 +367,10 @@ module.exports = {
     // provider and model chosen in Settings → AI Features, so they don't need
     // their own keys or provider code.
     //
+    // data.attachments ([{ name, mediaType, data (base64) }], up to 5 of 10 MB, the
+    // Copilot website only) are uploaded into the Copilot chat before the prompt is
+    // typed. If the page doesn't take them, the user is asked to add them by hand.
+    //
     // data.parts (an array of strings, Copilot website with Send automatically
     // on) sends a request longer than the site takes in one message as several,
     // in order, and replaces data.prompt. The result then also says whether it
@@ -388,6 +392,11 @@ module.exports = {
         if (list.reduce((sum, x) => sum + x.length, 0) > MAX_COMPLETE_CHARS) return { error: "The request is too large to send to the AI." };
         parts = list;
       }
+      let attachments = [];
+      if (data && data.attachments !== undefined && !(Array.isArray(data.attachments) && !data.attachments.length)) {
+        if (provider !== "copilotweb") return { error: "This AI provider can't take files." };
+        try { attachments = cleanFiles(data.attachments); } catch (err) { return { error: err.message }; }
+      }
       const prompt = parts ? parts[parts.length - 1] : data && typeof data.prompt === "string" ? data.prompt : "";
       if (!prompt.trim()) return { error: "Nothing to send to the AI." };
       if (prompt.length > MAX_COMPLETE_CHARS) return { error: "The request is too large to send to the AI." };
@@ -404,7 +413,7 @@ module.exports = {
         // comes back with its links and formatting instead of as plain text.
         const format = data.format === "markdown" ? "markdown" : "";
         const report = {};
-        const result = await runPrompt(prompt, { aiProvider: provider, aiModelName: current.aiModelName, chatId, format, parts, report }, aiApiKey);
+        const result = await runPrompt(prompt, { aiProvider: provider, aiModelName: current.aiModelName, chatId, format, parts, report, attachments }, aiApiKey);
         if (provider !== "copilotweb") return { result };
         const out = { result };
         if (report.continued === true) out.continued = true;
@@ -435,6 +444,14 @@ module.exports = {
       }
     });
 
+    // What other plugins may attach to a request: the Copilot website takes pictures
+    // and files (uploaded into its page); the other providers take text only for now.
+    function attachmentCaps(provider) {
+      return provider === "copilotweb"
+        ? { images: true, files: true, maxImages: 5, maxFiles: 5, maxFileBytes: 10 * 1024 * 1024 }
+        : { images: false, files: false, maxImages: 0, maxFiles: 0, maxFileBytes: 0 };
+    }
+
     // How many parts one request may be sent in: only on the Copilot website
     // with Send automatically on (a person pressing Send for every part is too fiddly).
     function partsLimit(provider, settings) {
@@ -452,7 +469,7 @@ module.exports = {
       const current = api.getSettings();
       const provider = current.aiProvider;
       const website = provider === "copilotweb";
-      return { provider, singleRequest: website, maxPromptChars: promptLimit(provider, current), maxParts: partsLimit(provider, current), tools: toolChat.supportsTools(provider) };
+      return { provider, singleRequest: website, maxPromptChars: promptLimit(provider, current), maxParts: partsLimit(provider, current), attachments: attachmentCaps(provider), tools: toolChat.supportsTools(provider) };
     });
 
     api.handle("copilotweb-open", async function () {

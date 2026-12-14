@@ -1156,3 +1156,161 @@ describe("ai-assistant attachments", () => {
     expect(tight).toContain("left out, there was no room");
   });
 });
+
+// ===== Splitting long requests into parts =====
+
+describe("ai-assistant splitting into parts", () => {
+  const tools = [{ name: "get_ticket", description: "A ticket", parameters: { properties: { ticket_id: { type: "number" } }, required: ["ticket_id"] } }];
+  const opts = { siteName: "Freshservice", today: "2026-12-14", tools, lookupsLeft: 5 };
+  const data = (label, n) => ({ tool: "filter_tickets", label, content: Array.from({ length: n }, (_, i) => "row " + i + " " + "z".repeat(40)).join("\n") });
+
+  test("one part when everything fits", () => {
+    const parts = aa.splitGatherPrompt("What's up?", [], [data("small", 5)], opts, 16000, 3);
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toBe(aa.buildGatherPrompt("What's up?", [], [data("small", 5)], opts, 16000));
+  });
+
+  test("a provider with no parts gets the usual single, shortened prompt", () => {
+    const parts = aa.splitGatherPrompt("Q?", [], [data("big", 600)], opts, 8000, 1);
+    expect(parts).toHaveLength(1);
+    expect(parts[0].length).toBeLessThanOrEqual(8000);
+    expect(parts[0]).toContain("(cut short)");
+  });
+
+  test("splits at data boundaries: wrappers, whole blocks, the question and reminder last", () => {
+    const results = [data("alpha", 150), data("beta", 150), data("gamma", 150)];
+    const parts = aa.splitGatherPrompt("Why are there so many?", [], results, opts, 10000, 3);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const p of parts) expect(p.length).toBeLessThanOrEqual(10000);
+    expect(parts[0]).toContain("[MSP++ message, part 1 of " + parts.length + "]");
+    expect(parts[0]).toContain("Reply only with: Part 1 received.");
+    expect(parts[0]).toContain("You are an assistant");
+    const last = parts[parts.length - 1];
+    expect(last).toContain("the last part");
+    expect(last).toContain("Agent's question:\nWhy are there so many?");
+    expect(last).toContain("reply with ONLY a LOOKUP request");
+    expect(last).toContain("What the parts held: Part 1: instructions");
+    expect(parts.slice(0, -1).join("")).not.toContain("Why are there so many?");
+    // Every block is whole (opening and closing tags in the same part) and nothing is cut.
+    for (const label of ["alpha", "beta", "gamma"]) {
+      const holder = parts.filter((p) => p.includes("<data source=\"" + label + "\">"));
+      expect(holder).toHaveLength(1);
+      expect(holder[0]).toContain("row 149");
+    }
+    expect(parts.join("")).not.toContain("(cut short)");
+  });
+
+  test("a block bigger than a part is split at lines into numbered pieces", () => {
+    const parts = aa.splitGatherPrompt("Q?", [], [data("huge", 400)], Object.assign({}, opts, { lookupsLeft: 0 }), 10000, 3);
+    expect(parts.length).toBeGreaterThan(1);
+    const all = parts.join("\n");
+    const tags = all.match(/<data source="huge" part="(\d+) of (\d+)">/g);
+    expect(tags.length).toBeGreaterThan(1);
+    tags.forEach((t, i) => expect(t).toContain("part=\"" + (i + 1) + " of " + tags.length + "\""));
+    expect(all).toContain("row 0 ");
+    expect(all).toContain("row 399 ");
+    for (const p of parts) expect(p.length).toBeLessThanOrEqual(10000);
+  });
+
+  test("cuts the data only when even the most parts can't hold it, and keeps the question whole", () => {
+    const parts = aa.splitGatherPrompt("Keep me whole " + "q".repeat(500), [], [data("a", 900), data("b", 900)], opts, 10000, 3);
+    expect(parts.length).toBeLessThanOrEqual(3);
+    expect(parts.join("")).toContain("(cut short)");
+    expect(parts[parts.length - 1]).toContain("Keep me whole " + "q".repeat(500));
+    for (const p of parts) expect(p.length).toBeLessThanOrEqual(10000);
+  });
+
+  test("a question that can't fit in the last part is refused", () => {
+    expect(() => aa.splitGatherPrompt("q".repeat(12000), [], [data("a", 300)], opts, 10000, 3)).toThrow(/too long/);
+  });
+
+  test("attached files go in the parts before the question", () => {
+    let fitted = null;
+    const o = Object.assign({}, opts, {
+      attachments: { current: [{ name: "big.log", size: 30000, text: Array.from({ length: 600 }, (_, i) => "log line " + i + " " + "w".repeat(40)).join("\n") }], messages: [] },
+      onAttachments: (f) => { fitted = f; },
+    });
+    const parts = aa.splitGatherPrompt("What failed?", [], [data("a", 20)], o, 10000, 3);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(fitted[0].omitted).toBeUndefined();
+    const all = parts.join("\n");
+    expect(all).toContain("Attached file \"big.log\" (");
+    expect(all).toMatch(/part 1 of \d\)/);
+    expect(all.indexOf("Attached file")).toBeLessThan(all.indexOf("Agent's question:"));
+    for (const p of parts) expect(p.length).toBeLessThanOrEqual(10000);
+  });
+
+  test("buildDeltaParts sends only the new results and the question again", () => {
+    const parts = aa.buildDeltaParts("Why?", [data("new one", 10)], opts, 10000, 3);
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toContain("Here are the results of the lookups you asked for");
+    expect(parts[0]).toContain("<data source=\"new one\">");
+    expect(parts[0]).toContain("Agent's question again:\nWhy?");
+    expect(parts[0]).not.toContain("You are an assistant");
+    expect(parts[0]).toContain("up to 5 more lookups");
+  });
+});
+
+describe("ai-assistant negotiation with parts", () => {
+  const tools = [{ name: "get_ticket", description: "A ticket", parameters: { properties: { ticket_id: { type: "number" } }, required: ["ticket_id"] } }];
+  const bigResult = (label) => ({ tool: "filter_tickets", label, content: Array.from({ length: 150 }, (_, i) => "row " + i + " " + "z".repeat(40)).join("\n") });
+
+  test("sends parts as an array, records acknowledgements in the raw chat", async () => {
+    const complete = jest.fn(async () => ({ result: "The answer", partReplies: [{ part: 1, text: "Part 1 received." }, { part: 2, text: "Part 2 received." }] }));
+    const out = await aa.runNegotiation({
+      question: "Q?", history: [], tools, results: [bigResult("a"), bigResult("b"), bigResult("c")], maxChars: 10000, maxParts: 3,
+      promptOptions: { siteName: "FS", today: "2026-12-14" },
+    }, { complete, lookup: jest.fn() });
+    const payload = complete.mock.calls[0][0];
+    expect(Array.isArray(payload)).toBe(true);
+    expect(out.text).toBe("The answer");
+    expect(out.mostParts).toBe(payload.length);
+    expect(out.raw.map((e) => e.role)).toEqual(payload.slice(0, -1).flatMap(() => ["sent", "reply"]).concat(["sent", "reply"]));
+    expect(out.raw[1].text).toBe("Part 1 received.");
+  });
+
+  test("a provider without parts still gets a single string", async () => {
+    const complete = jest.fn(async () => ({ result: "Fine" }));
+    await aa.runNegotiation({ question: "Q?", history: [], tools, results: [], maxChars: 10000, maxParts: 1, promptOptions: {} }, { complete, lookup: jest.fn() });
+    expect(typeof complete.mock.calls[0][0]).toBe("string");
+  });
+
+  test("a later round sends only new results when the Copilot chat continued, the full prompt when not", async () => {
+    async function run(continued) {
+      const replies = [
+        { result: "LOOKUP [{\"tool\": \"get_ticket\", \"args\": {\"ticket_id\": 7}}]", continued },
+        { result: "Final", continued },
+      ];
+      const complete = jest.fn(async () => replies.shift());
+      const lookup = jest.fn(async () => ({ label: "ticket #7", content: "Ticket seven details" }));
+      await aa.runNegotiation({ question: "Tell me about 7", history: [], tools, results: [{ tool: "find_requester", label: "req", content: "OLD DATA" }],
+        maxChars: 10000, maxParts: 3, promptOptions: { siteName: "FS" } }, { complete, lookup });
+      return complete.mock.calls.map((c) => (Array.isArray(c[0]) ? c[0].join("\n") : c[0]));
+    }
+    const delta = await run(true);
+    expect(delta[1]).toContain("Ticket seven details");
+    expect(delta[1]).not.toContain("OLD DATA");
+    expect(delta[1]).not.toContain("You are an assistant");
+    const full = await run(false);
+    expect(full[1]).toContain("OLD DATA");
+    expect(full[1]).toContain("Ticket seven details");
+    expect(full[1]).toContain("You are an assistant");
+  });
+
+  test("stops asking for lookups once the sends for one question run out", async () => {
+    let n = 0;
+    const complete = jest.fn(async (payload) => {
+      const prompt = Array.isArray(payload) ? payload.join("\n") : payload;
+      n++;
+      return { result: /No more lookups are possible/.test(prompt) ? "Final answer"
+        : "LOOKUP [{\"tool\": \"get_ticket\", \"args\": {\"ticket_id\": " + n + "}}]", continued: true };
+    });
+    const lookup = jest.fn(async (t, a) => ({ label: "ticket #" + a.ticket_id, content: "d".repeat(9000) }));
+    const out = await aa.runNegotiation({
+      question: "Q?", history: [], tools, results: [bigResult("a"), bigResult("b")], maxChars: 10000, maxParts: 3, maxRounds: 6, maxLookups: 12,
+      promptOptions: { siteName: "FS" },
+    }, { complete, lookup });
+    expect(out.sends).toBeLessThanOrEqual(aa.MAX_SENDS);
+    expect(out.text).toBe("Final answer");
+  });
+});

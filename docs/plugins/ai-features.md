@@ -56,6 +56,7 @@ Suggest sends your note to the provider. Summarize sends the ticket's text, whic
 - The buttons live in the Notes tab, so [Note Backup](note-backup.md) has to be installed and turned on.
 - A saved key only works with the provider (or Azure endpoint) it was entered for. Switching provider means entering that provider's key; the old key is never sent to the new one.
 - Each click is one request to your provider and counts toward its usage and cost.
+- With the Copilot website and Send Automatically on, other plugins (the AI Assistant) can send a request longer than one message as up to 3 parts in the same Copilot chat: `info` reports `maxParts` (3, or 1 when Send Automatically is off) and `complete` accepts `parts` instead of `prompt`. `complete` also says whether the request went into the Copilot chat that was already open (`continued`) and returns Copilot's replies to the earlier parts (`partReplies`). A part Copilot doesn't confirm fails the request; see [AI Assistant](ai-assistant.md#long-requests-on-the-copilot-website-sent-in-parts).
 - With the Copilot website, each request waits for you to press Send in the Copilot window (unless Send Automatically is on), and prompts are shorter, so long notes lose some ticket context.
 
 ## See also

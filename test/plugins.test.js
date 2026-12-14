@@ -369,7 +369,7 @@ describe("ai-features Copilot website provider", () => {
     const settings = { aiProvider: "copilotweb", aiWebSite: "copilot-work" };
     const handlers = init(load(chat), settings);
     expect(await handlers.complete({ prompt: "Say OK" })).toEqual({ result: "OK" });
-    expect(chat).toHaveBeenCalledWith("Say OK", settings, { chatId: "", format: "" });
+    expect(chat).toHaveBeenCalledWith("Say OK", settings, expect.objectContaining({ chatId: "", format: "" }));
   });
 
   test("complete passes a conversation's chat id to the website", async () => {
@@ -378,8 +378,8 @@ describe("ai-features Copilot website provider", () => {
     const handlers = init(load(chat), settings);
     await handlers.complete({ prompt: "Again", chatId: "aa-1" });
     await handlers.complete({ prompt: "Bad id", chatId: "../x" });
-    expect(chat.mock.calls[0][2]).toEqual({ chatId: "aa-1", format: "" });
-    expect(chat.mock.calls[1][2]).toEqual({ chatId: "", format: "" });
+    expect(chat.mock.calls[0][2]).toMatchObject({ chatId: "aa-1", format: "" });
+    expect(chat.mock.calls[1][2]).toMatchObject({ chatId: "", format: "" });
   });
 
   test("complete passes the Markdown format through and ignores others", async () => {
@@ -394,9 +394,34 @@ describe("ai-features Copilot website provider", () => {
 
   test("info tells other plugins to make one request with a shorter prompt", async () => {
     const handlers = init(load(jest.fn()), { aiProvider: "copilotweb", aiWebSite: "copilot-consumer" });
-    expect(await handlers.info()).toEqual({ provider: "copilotweb", singleRequest: true, maxPromptChars: 10000, tools: false });
+    expect(await handlers.info()).toEqual({ provider: "copilotweb", singleRequest: true, maxPromptChars: 10000, maxParts: 1, tools: false });
     const apiHandlers = init(load(jest.fn()), { aiProvider: "openai" });
-    expect(await apiHandlers.info()).toEqual({ provider: "openai", singleRequest: false, maxPromptChars: 60000, tools: true });
+    expect(await apiHandlers.info()).toEqual({ provider: "openai", singleRequest: false, maxPromptChars: 60000, maxParts: 1, tools: true });
+  });
+
+  test("info offers parts only on the Copilot website with Send automatically on", async () => {
+    const on = init(load(jest.fn()), { aiProvider: "copilotweb", aiWebAutoSend: true });
+    expect((await on.info()).maxParts).toBe(3);
+    const off = init(load(jest.fn()), { aiProvider: "copilotweb", aiWebAutoSend: false });
+    expect((await off.info()).maxParts).toBe(1);
+  });
+
+  test("complete with parts checks the provider, the count and the sizes, then sends them in order", async () => {
+    const chat = jest.fn(async (parts, s, o) => { o.report.continued = true; o.report.partReplies = [{ part: 1, text: "Part 1 received." }]; return "Answer"; });
+    const settings = { aiProvider: "copilotweb", aiWebSite: "copilot-consumer", aiWebAutoSend: true };
+    const handlers = init(load(chat), settings);
+    const res = await handlers.complete({ parts: ["a".repeat(9000), "b".repeat(5000)] });
+    expect(res).toEqual({ result: "Answer", continued: true, partReplies: [{ part: 1, text: "Part 1 received." }] });
+    expect(chat.mock.calls[0][0]).toEqual(["a".repeat(9000), "b".repeat(5000)]);
+    expect(chat.mock.calls[0][2].chatId).toMatch(/^parts-/);
+    expect((await handlers.complete({ parts: ["a", "b", "c", "d"] })).error).toMatch(/1 to 3 parts/);
+    expect((await handlers.complete({ parts: ["a", ""] })).error).toMatch(/1 to 3 parts/);
+    expect((await handlers.complete({ parts: ["a".repeat(10001), "b"] })).error).toMatch(/longer than/);
+    expect(chat).toHaveBeenCalledTimes(1);
+    const manual = init(load(chat), { aiProvider: "copilotweb", aiWebAutoSend: false });
+    expect((await manual.complete({ parts: ["a", "b"] })).error).toMatch(/can't take a request in parts/);
+    const api = init(load(chat), { aiProvider: "openai", aiApiKey: "k" });
+    expect((await api.complete({ parts: ["a", "b"] })).error).toMatch(/can't take a request in parts/);
   });
 
   test("a custom site without an address is reported, not opened", async () => {

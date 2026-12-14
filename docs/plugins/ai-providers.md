@@ -47,7 +47,7 @@ When a request falls back to the window, the bar has a **Page details** button. 
 
 **Limits**
 
-- Prompts are capped at what the site's message box accepts: 16,000 characters for Copilot with a work account, 10,000 for copilot.microsoft.com, 30,000 for other sites. Summarize and Suggest leave out ticket context to fit.
+- Prompts are capped at what the site's message box accepts: 16,000 characters for Copilot with a work account, 10,000 for copilot.microsoft.com, 30,000 for other sites. Summarize and Suggest leave out ticket context to fit. The AI Assistant can send a longer request as up to 3 messages when Send Automatically is on ([details](ai-assistant.md#long-requests-on-the-copilot-website-sent-in-parts)).
 - Your company's sign-in rules may still block signing in inside MSP++, for example on a PC that isn't company-managed, on a Mac, or if Conditional Access requires Edge itself. See [Windows device sign-on](#copilot-website) above. If it's blocked, use Copilot in Edge and copy and paste.
 - Requests go to Microsoft like anything you type into Copilot, are covered by your organisation's [enterprise data protection](https://learn.microsoft.com/copilot/plan/enterprise-data-protection), and show in your Copilot history. Free Copilot Chat answers from the request and the web, not your mailbox or files.
 - **Sign out** clears the Copilot window's sign-in and cookies.

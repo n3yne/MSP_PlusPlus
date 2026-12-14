@@ -67,7 +67,8 @@
       '    <span class="settings-toggle-label">Let me attach files</span>' +
       "  </label>" +
       '  <p class="settings-description">Shows a 📎 button in the Assistant, and accepts files pasted or dropped on it. ' +
-      "Text files only for now (logs, CSV, JSON, config files and .eml emails; up to 5 files of 10 MB). What you attach is " +
+      "Text files (logs, CSV, JSON, config files and .eml emails) with any AI provider; pictures and PDF/Office files with the Copilot website. " +
+      "Up to 5 files of 10 MB. What you attach is " +
       "sent to your AI provider with the question and listed under the answer. Files are kept in memory only, never saved to disk.</p>" +
       "</div>" +
       '<h3 class="settings-section-title">Prompt</h3>' +

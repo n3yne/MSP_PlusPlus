@@ -54,7 +54,7 @@ describe("copilot-web sites", () => {
 describe("copilot-web page script", () => {
   test("probe finds the message box, replies and the Stop button", () => {
     const page = copilotPage();
-    expect(page.run(web.pageScript("probe"))).toEqual({ hasInput: true, inputLength: 0, replyCount: 0, lastReply: "", lastMarkdown: "", busy: false });
+    expect(page.run(web.pageScript("probe"))).toEqual({ hasInput: true, inputLength: 0, replyCount: 0, lastReply: "", lastMarkdown: "", busy: false, attachmentCount: 0, uploading: false });
     page.addReply("Hello! How can I help?");
     page.body.appendChild(el("button", { attrs: { "aria-label": "Stop responding" } }));
     const p = page.run(web.pageScript("probe"));
@@ -234,7 +234,7 @@ describe("copilot-web speaker label", () => {
 // ---------- The window and requests, with a fake Electron ----------
 
 function fakeElectron(page) {
-  const state = { clipboard: "", windows: [], loads: [], cleared: 0, inserted: [] };
+  const state = { clipboard: "", windows: [], loads: [], cleared: 0, inserted: [], shown: [], userData: require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "mspcw-")) };
   const listeners = {};
 
   function webContents(extra) {
@@ -312,7 +312,8 @@ function fakeElectron(page) {
       WebContentsView,
       session: { fromPartition: (name) => { state.partition = name; return ses; } },
       clipboard: { readText: async () => state.clipboard, writeText: async (t) => { state.clipboard = t; } },
-      app: { on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); } },
+      app: { on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); }, getPath: () => state.userData },
+      shell: { showItemInFolder: (f) => { state.shown.push(f); } },
     },
     ses,
     bar: () => state.windows[0] && state.windows[0].webContents.bar,
@@ -605,6 +606,150 @@ describe("copilot-web requests in parts", () => {
     await client._onBarAction("cancel");
     await expect(result).rejects.toThrow(/Cancelled/);
     expect(clicks).toBe(1);
+  });
+});
+
+describe("copilot-web files and pictures", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const auto = { aiWebAutoSend: true };
+  const PNG = Buffer.from("fake png bytes").toString("base64");
+  const files = () => [{ name: "shot.png", mediaType: "image/png", data: PNG }];
+
+  const chip = (name) => el("div.fai-AttachmentItem", { text: name });
+  // Copilot's page can take files by paste, by a file input, or by a drop; each test turns one on.
+  function onPaste(page, handler) { page.input.addEventListener("paste", (e) => { if (e.clipboardData.files.length) handler(e); }); }
+
+  function addChips(page, list) {
+    for (const f of list) page.thread.appendChild(chip(f.name));
+  }
+
+  test("cleanFiles keeps up to 5 safe, uniquely named files and refuses the rest", () => {
+    const ok = web.cleanFiles([{ name: "a b.png", mediaType: "image/png", data: PNG }, { name: "a b.png", mediaType: "bad", data: PNG }, { name: "../x?.log", data: PNG }]);
+    expect(ok.map((f) => f.name)).toEqual(["a b.png", "2-a b.png", ".._x_.log"]);
+    expect(ok[1].mediaType).toBe("application/octet-stream");
+    expect(web.cleanFiles(undefined)).toEqual([]);
+    expect(() => web.cleanFiles(Array(6).fill({ name: "a", data: PNG }))).toThrow(/Up to 5/);
+    expect(() => web.cleanFiles([{ name: "a", data: "not base64!" }])).toThrow(/couldn't be read/);
+    expect(() => web.cleanFiles([{ name: "a", data: "A".repeat(15 * 1024 * 1024) }])).toThrow(/over 10 MB/);
+  });
+
+  test("the page script builds files inside the page and pastes, picks or drops them", () => {
+    const page = copilotPage();
+    const seen = {};
+    onPaste(page, (e) => { seen.paste = e.clipboardData.files.map((f) => f.name); });
+    expect(page.run(web.pageScript("attach-paste", files()))).toBe(true);
+    expect(seen.paste).toEqual(["shot.png"]);
+    expect(page.run(web.pageScript("attach-input", files()))).toBe(false);
+    const fileInput = el("input", { attrs: { type: "file" } });
+    page.body.appendChild(fileInput);
+    fileInput.addEventListener("change", () => { seen.input = fileInput.files.map((f) => f.name); });
+    expect(page.run(web.pageScript("attach-input", files()))).toBe(true);
+    expect(seen.input).toEqual(["shot.png"]);
+    expect(fileInput.eventTypes()).toEqual(["input", "change"]);
+    page.body.addEventListener("drop", (e) => { seen.drop = e.dataTransfer.files.map((f) => f.name); });
+    expect(page.run(web.pageScript("attach-drop", files()))).toBe(true);
+    expect(seen.drop).toEqual(["shot.png"]);
+    expect(page.run(web.pageScript("attach-open"))).toBe(false);
+  });
+
+  test("probe counts attachment chips and spots an upload in progress", () => {
+    const page = copilotPage();
+    page.thread.appendChild(chip("a.png"));
+    page.body.appendChild(el("div", { attrs: { role: "progressbar" } }));
+    const p = page.run(web.pageScript("probe"));
+    expect(p.attachmentCount).toBe(1);
+    expect(p.uploading).toBe(true);
+  });
+
+  test("attaches by paste before typing, and sends only after the upload has finished", async () => {
+    const { page, client } = setup();
+    const order = [];
+    onPaste(page, (e) => {
+      order.push("attach");
+      addChips(page, e.clipboardData.files);
+      const bar = el("div", { attrs: { role: "progressbar" } });
+      page.body.appendChild(bar);
+      page.uploadBar = bar;
+    });
+    const realRun = page.run.bind(page);
+    let probesWhileUploading = 0;
+    page.run = (script) => {
+      if (page.uploadBar && /"probe"/.test(script)) { if (++probesWhileUploading === 4) { page.uploadBar.remove(); page.uploadBar = null; } }
+      return realRun(script);
+    };
+    page.sendButton.click = () => {
+      order.push(page.uploadBar ? "send while uploading" : "send");
+      page.addReply("Saw the picture");
+    };
+    const typedAt = () => page.input.value;
+    const result = await client.chat("Prompt text", auto, { attachments: files() });
+    expect(result).toBe("Saw the picture");
+    expect(order).toEqual(["attach", "send"]);
+    expect(typedAt()).toBeDefined();
+  });
+
+  test("falls back to the file input when pasting does nothing, opening the attach button if needed", async () => {
+    const { page, client } = setup();
+    const attach = el("button", { attrs: { "aria-label": "Attach files" } });
+    page.body.appendChild(attach);
+    attach.click = () => {
+      const input = el("input", { attrs: { type: "file" } });
+      input.addEventListener("change", () => addChips(page, input.files));
+      page.body.appendChild(input);
+    };
+    page.sendButton.click = () => { page.addReply("Got the file"); };
+    await expect(client.chat("Prompt", auto, { attachments: files() })).resolves.toBe("Got the file");
+    expect(page.thread.children.some((c) => c.textContent === "shot.png")).toBe(true);
+  });
+
+  test("falls back to a drop when paste and the file input do nothing", async () => {
+    const { page, client } = setup();
+    page.body.addEventListener("drop", (e) => addChips(page, e.dataTransfer.files));
+    page.sendButton.click = () => { page.addReply("Dropped fine"); };
+    await expect(client.chat("Prompt", auto, { attachments: files() })).resolves.toBe("Dropped fine");
+  });
+
+  test("when Copilot takes nothing, the request is left in the box, nothing is sent, and the files are left to drag in", async () => {
+    const { page, fake, client } = setup();
+    let sent = 0;
+    page.sendButton.click = () => { sent++; page.addReply("should not happen"); };
+    const result = client.chat("Prompt", auto, { attachments: [{ name: "a.log", mediaType: "text/plain", data: Buffer.from("log").toString("base64") }] });
+    await until(() => fake.bar() && fake.bar().mode === "waiting");
+    expect(fake.bar().text).toMatch(/Copilot didn't take the files/);
+    expect(fake.bar().files).toBe(true);
+    expect(fake.win().visible).toBe(true);
+    expect(sent).toBe(0);
+    expect(page.input.value).toBe("Prompt");
+    const dir = path.join(fake.state.userData, "ai-attachments");
+    const staged = fs.readdirSync(dir)[0];
+    expect(fs.readFileSync(path.join(dir, staged, "a.log"), "utf-8")).toBe("log");
+    await client._onBarAction("files");
+    expect(fake.state.shown[0]).toBe(path.join(dir, staged, "a.log"));
+    page.addReply("Manual answer");
+    await client._onBarAction("use");
+    await expect(result).resolves.toBe("Manual answer");
+    // The files are deleted once the request is over.
+    expect(fs.existsSync(path.join(dir, staged))).toBe(false);
+  });
+
+  test("a request with parts attaches the files first and gives up with a message when they aren't taken", async () => {
+    const { page, fake, client } = setup();
+    let sent = 0;
+    page.sendButton.click = () => { sent++; page.addReply("x"); };
+    await expect(client.chat(["a", "b"], auto, { attachments: files() })).rejects.toThrow(/didn't take the files/);
+    expect(sent).toBe(0);
+    expect(fake.win().visible).toBe(true);
+  });
+
+  test("a request with parts uploads once, with part 1", async () => {
+    const { page, client } = setup();
+    let pastes = 0;
+    onPaste(page, (e) => { pastes++; addChips(page, e.clipboardData.files); });
+    let n = 0;
+    page.sendButton.click = () => { page.addReply(++n < 2 ? "Part 1 received." : "Done"); };
+    await expect(client.chat(["a", "b"], auto, { attachments: files() })).resolves.toBe("Done");
+    expect(pastes).toBe(1);
   });
 });
 

@@ -394,9 +394,9 @@ describe("ai-features Copilot website provider", () => {
 
   test("info tells other plugins to make one request with a shorter prompt", async () => {
     const handlers = init(load(jest.fn()), { aiProvider: "copilotweb", aiWebSite: "copilot-consumer" });
-    expect(await handlers.info()).toEqual({ provider: "copilotweb", singleRequest: true, maxPromptChars: 10000, maxParts: 1, tools: false });
+    expect(await handlers.info()).toEqual({ provider: "copilotweb", singleRequest: true, maxPromptChars: 10000, maxParts: 1, attachments: { images: true, files: true, maxImages: 5, maxFiles: 5, maxFileBytes: 10485760 }, tools: false });
     const apiHandlers = init(load(jest.fn()), { aiProvider: "openai" });
-    expect(await apiHandlers.info()).toEqual({ provider: "openai", singleRequest: false, maxPromptChars: 60000, maxParts: 1, tools: true });
+    expect(await apiHandlers.info()).toEqual({ provider: "openai", singleRequest: false, maxPromptChars: 60000, maxParts: 1, attachments: { images: false, files: false, maxImages: 0, maxFiles: 0, maxFileBytes: 0 }, tools: true });
   });
 
   test("info offers parts only on the Copilot website with Send automatically on", async () => {
@@ -422,6 +422,21 @@ describe("ai-features Copilot website provider", () => {
     expect((await manual.complete({ parts: ["a", "b"] })).error).toMatch(/can't take a request in parts/);
     const api = init(load(chat), { aiProvider: "openai", aiApiKey: "k" });
     expect((await api.complete({ parts: ["a", "b"] })).error).toMatch(/can't take a request in parts/);
+  });
+
+  test("complete passes files to the Copilot website and refuses them elsewhere or when invalid", async () => {
+    const chat = jest.fn(async () => "Seen");
+    const handlers = init(load(chat), { aiProvider: "copilotweb" });
+    const file = { name: "shot.png", mediaType: "image/png", data: Buffer.from("png").toString("base64") };
+    expect(await handlers.complete({ prompt: "Look", attachments: [file] })).toEqual({ result: "Seen" });
+    expect(chat.mock.calls[0][2].attachments).toEqual([file]);
+    await handlers.complete({ prompt: "No files", attachments: [] });
+    expect(chat.mock.calls[1][2].attachments).toEqual([]);
+    expect((await handlers.complete({ prompt: "x", attachments: [{ name: "a", data: "bad data!" }] })).error).toMatch(/couldn't be read/);
+    expect((await handlers.complete({ prompt: "x", attachments: Array(6).fill(file) })).error).toMatch(/Up to 5/);
+    const api = init(load(chat), { aiProvider: "openai", aiApiKey: "k" });
+    expect((await api.complete({ prompt: "x", attachments: [file] })).error).toMatch(/can't take files/);
+    expect(chat).toHaveBeenCalledTimes(2);
   });
 
   test("a custom site without an address is reported, not opened", async () => {

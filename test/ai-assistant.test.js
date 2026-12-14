@@ -1314,3 +1314,33 @@ describe("ai-assistant negotiation with parts", () => {
     expect(out.text).toBe("Final answer");
   });
 });
+
+// ===== Pictures and files uploaded to the Copilot website =====
+
+describe("ai-assistant uploaded attachments", () => {
+  test("the Copilot website's capabilities allow pictures and Office/PDF files", () => {
+    const caps = { images: true, files: true };
+    expect(aa.classifyFile("shot.PNG", "image/png", 100, caps)).toEqual({ kind: "image" });
+    expect(aa.classifyFile("report.pdf", "application/pdf", 100, caps)).toEqual({ kind: "file" });
+    expect(aa.classifyFile("sheet.xlsx", "", 100, caps)).toEqual({ kind: "file" });
+    expect(aa.classifyFile("shot.png", "image/png", 100, { files: true }).error).toMatch(/pictures/);
+    expect(aa.classifyFile("a.exe", "", 100, caps).error).toMatch(/\.exe/);
+    expect(aa.classifyFile("huge.png", "image/png", 11 * 1024 * 1024, caps).error).toMatch(/Too big/);
+  });
+
+  test("saved messages keep a picture's name, kind and size but never its data", () => {
+    const chat = aa.sanitizeChat({ id: "aa-2", messages: [
+      { role: "user", text: "what is this", attachments: [{ name: "shot.png", kind: "image", size: 900, data: "AAAA", mediaType: "image/png", thumb: "blob:x" }] },
+    ] });
+    expect(chat.messages[0].attachments).toEqual([{ name: "shot.png", kind: "image", size: 900, cut: false }]);
+  });
+
+  test("history names pictures sent earlier so a follow-up knows about them", () => {
+    const history = aa.historyFromMessages([
+      { role: "user", text: "what is this", attachments: [{ name: "shot.png", kind: "image", size: 9 }, { name: "x.pdf", kind: "file", size: 9 }, { name: "a.log", kind: "text", size: 9, text: "t" }] },
+      { role: "assistant", text: "An error dialog" },
+    ]);
+    expect(history[0].text).toBe("what is this\n[picture sent earlier: shot.png]\n[file sent earlier: x.pdf]");
+    expect(aa.historyFromMessages([{ role: "user", text: "q" }, { role: "assistant", text: "a" }])[0].text).toBe("q");
+  });
+});

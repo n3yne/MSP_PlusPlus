@@ -1238,7 +1238,9 @@
       const m = list[i];
       const next = list[i + 1];
       if (m.role === "user" && next && next.role === "assistant") {
-        out.push({ role: "user", text: m.text }, { role: "assistant", text: next.text });
+        const natives = (Array.isArray(m.attachments) ? m.attachments : []).filter((a) => a && (a.kind === "image" || a.kind === "file"));
+        out.push({ role: "user", text: m.text + natives.map((a) => "\n[" + (a.kind === "image" ? "picture" : "file") + " sent earlier: " + cleanFileName(a.name) + "]").join("") },
+          { role: "assistant", text: next.text });
         i++;
       }
     }
@@ -1765,7 +1767,7 @@
 
   function userBubbleHtml(text, attachments) {
     const files = (Array.isArray(attachments) ? attachments : []).map(function (a) {
-      return '<span class="aa-file-chip" title="' + escapeHtml(a.name) + '">📄 ' + escapeHtml(clip(a.name, 40)) +
+      return '<span class="aa-file-chip" title="' + escapeHtml(a.name) + '">' + (a.kind === "image" ? "🖼 " : "📄 ") + escapeHtml(clip(a.name, 40)) +
         ' <span class="aa-chip-size">' + escapeHtml(formatSize(a.size)) + (a.cut ? ", cut" : "") + "</span></span>";
     }).join("");
     return "<p>" + escapeHtml(text).replace(/\n/g, "<br>") + "</p>" + (files ? '<div class="aa-bubble-files">' + files + "</div>" : "");
@@ -1778,7 +1780,7 @@
   // Records which of this question's files were cut, and stops when none of
   // them fit at all (the prompt has no room left for files).
   function noteFitted(userMessage, fitted) {
-    const own = userMessage.attachments || [];
+    const own = (userMessage.attachments || []).filter((a) => a.kind === "text");
     own.forEach(function (a, i) { if (fitted[i]) a.cut = !!fitted[i].cut; });
     if (own.length && own.every((a, i) => fitted[i] && fitted[i].omitted)) {
       throw new Error("There's no room for the attached " + (own.length === 1 ? "file" : "files") + " with this AI provider: " +
@@ -1809,7 +1811,14 @@
       chip.title = a.error || a.warning || a.name;
       const label = document.createElement("span");
       label.className = "aa-chip-label";
-      label.textContent = (a.error ? "⚠ " : "📄 ") + clip(a.name, 28) + " · " + formatSize(a.size);
+      label.textContent = (a.error ? "⚠ " : a.kind === "image" ? "🖼 " : "📄 ") + clip(a.name, 28) + " · " + formatSize(a.size);
+      if (a.thumb && !a.error) {
+        const img = document.createElement("img");
+        img.className = "aa-chip-thumb";
+        img.src = a.thumb;
+        img.alt = "";
+        chip.appendChild(img);
+      }
       const x = document.createElement("button");
       x.type = "button";
       x.className = "aa-chip-remove";
@@ -1817,6 +1826,7 @@
       x.textContent = "✕";
       x.addEventListener("click", function () {
         r.attachments = r.attachments.filter((f) => f !== a);
+        if (a.thumb && URL.revokeObjectURL) URL.revokeObjectURL(a.thumb);
         renderChips();
         updateComposer();
       });
@@ -1825,19 +1835,42 @@
     }
   }
 
+  function toBase64(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  // What the AI provider takes beyond text: the Copilot website uploads pictures and files.
+  async function providerCaps() {
+    const info = await call("ai-features", "info", {}, "AI Features");
+    return info && !info.error && info.provider === "copilotweb" && info.attachments ? info.attachments : {};
+  }
+
   // Reads picked, pasted or dropped files into the active chat's chips.
   async function addFiles(fileList) {
     if (!attachmentsOn() || !activeId) return;
     const r = rt(activeId);
+    const caps = await providerCaps();
     const files = Array.from(fileList || []);
     let tooMany = false;
     for (const file of files) {
       if (r.attachments.length >= MAX_ATTACHMENTS) { tooMany = true; break; }
       const name = cleanFileName(file.name);
       const att = { name, kind: "text", size: file.size, text: "", cut: false, error: "", warning: "" };
-      const c = classifyFile(name, file.type, file.size, {});
+      const c = classifyFile(name, file.type, file.size, caps);
       if (c.error) {
         att.error = c.error;
+      } else if (c.kind !== "text") {
+        // Pictures and Office/PDF files go to the Copilot website as real uploads.
+        att.kind = c.kind;
+        att.mediaType = file.type || "application/octet-stream";
+        try {
+          att.data = toBase64(new Uint8Array(await file.arrayBuffer()));
+          if (c.kind === "image" && typeof URL !== "undefined" && URL.createObjectURL) att.thumb = URL.createObjectURL(file);
+        } catch {
+          att.error = "Couldn't read this file.";
+        }
       } else {
         try {
           const text = decodeText(new Uint8Array(await file.arrayBuffer()));
@@ -1847,8 +1880,8 @@
           att.error = "Couldn't read this file.";
         }
       }
-      if (!att.error && !att.text.trim()) att.error = "The file is empty.";
-      if (att.error) att.text = "";
+      if (!att.error && att.kind === "text" && !att.text.trim()) att.error = "The file is empty.";
+      if (att.error) { att.text = ""; att.data = ""; }
       r.attachments.push(att);
     }
     renderChips();
@@ -1987,7 +2020,10 @@
   async function ask(chat, question, files) {
     question = String(question || "").trim().substring(0, MAX_QUESTION_CHARS);
     if (!question || !canAsk(chat)) return;
-    files = (Array.isArray(files) ? files : []).filter((f) => f && !f.error);
+    const allFiles = (Array.isArray(files) ? files : []).filter((f) => f && !f.error);
+    // Text goes in the prompt; pictures and other files are uploaded into the Copilot chat.
+    files = allFiles.filter((f) => f.kind === "text");
+    const nativeFiles = allFiles.filter((f) => f.kind === "image" || f.kind === "file");
     const r = rt(chat.id);
     const seq = ++r.seq;
     const stale = function () { return seq !== r.seq; };
@@ -1998,8 +2034,9 @@
     // The user message keeps the files' text in memory for follow-up questions;
     // storeToSave leaves it out of chats.json.
     const userMessage = { role: "user", text: question };
-    if (files.length) {
-      userMessage.attachments = files.map((f) => ({ name: f.name, kind: "text", size: f.size, cut: false, text: f.text }));
+    if (allFiles.length) {
+      userMessage.attachments = files.map((f) => ({ name: f.name, kind: "text", size: f.size, cut: false, text: f.text }))
+        .concat(nativeFiles.map((f) => ({ name: f.name, kind: f.kind, size: f.size, cut: false, data: f.data, mediaType: f.mediaType, thumb: f.thumb })));
     }
     chat.messages.push(userMessage);
     chat.updatedAt = new Date().toISOString();
@@ -2026,6 +2063,9 @@
       if (info.error) throw new Error(info.error);
       lastProvider = info.provider || "";
       const website = info.provider === "copilotweb";
+      if (nativeFiles.length && !(website && info.attachments && (info.attachments.images || info.attachments.files))) {
+        throw new Error("The AI provider has changed and can't take pictures or files any more. Remove them and ask again.");
+      }
       if (website) {
         if (websiteLock && websiteLock.chatId !== chat.id) {
           const other = chatById(websiteLock.chatId);
@@ -2118,6 +2158,10 @@
             // One Copilot chat per Assistant chat: its id is the Copilot chat's id.
             // format "markdown": keep the chat site's links and formatting.
             const payload = Array.isArray(prompt) ? { parts: prompt } : { prompt };
+            // Pictures and files go in with the first request only; the same Copilot chat keeps them.
+            if (round === 0 && nativeFiles.length) {
+              payload.attachments = nativeFiles.map((f) => ({ name: f.name, mediaType: f.mediaType, data: f.data }));
+            }
             return call("ai-features", "complete", Object.assign(payload, { chatId: chat.id, format: "markdown" }), "AI Features");
           },
           lookup: function (tool, args) {
@@ -2132,8 +2176,11 @@
         });
         if (stale()) return;
         answer = result.text;
-        raw = result.raw;
+        raw = nativeFiles.length
+          ? [{ role: "sent", text: "Uploaded into the Copilot chat: " + nativeFiles.map((f) => f.name + " (" + formatSize(f.size) + ")").join(", ") }].concat(result.raw)
+          : result.raw;
         fetched = attachedList(fittedNow).concat(
+          nativeFiles.map((f) => ({ tool: "attachment", label: "Uploaded to Copilot: " + f.name + " (" + formatSize(f.size) + ")", link: "", error: "" })),
           result.mostParts > 1 ? [{ tool: "parts", label: "Sent to Copilot in " + result.mostParts + " parts", link: "", error: "" }] : [],
           result.results.map((x) => ({ tool: x.tool, label: x.label || x.tool, link: x.link || "", error: x.error || "" })));
       }

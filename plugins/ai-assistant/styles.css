@@ -456,6 +456,66 @@
   align-self: flex-end;
 }
 
+.aa-send-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.aa-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.aa-chip,
+.aa-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--text);
+}
+
+.aa-chip-error {
+  border-color: var(--danger, #d9534f);
+  color: var(--danger, #d9534f);
+}
+
+.aa-chip-warn {
+  border-color: var(--warning, #e0a800);
+}
+
+.aa-chip-remove {
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 11px;
+}
+
+.aa-chip-size {
+  color: var(--text-muted);
+}
+
+.aa-bubble-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.aa-panel.aa-dragging {
+  outline: 2px dashed var(--primary);
+  outline-offset: -4px;
+}
+
 /* ===== AI Assistant: settings panel ===== */
 .aa-settings-checklist {
   list-style: none;

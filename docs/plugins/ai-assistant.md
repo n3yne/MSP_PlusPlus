@@ -10,6 +10,7 @@ A general AI chat in the side panel that can look things up in Freshservice to a
 
 - **Ask** – Type a question (up to 50,000 characters, enough for a long log; if a paste is longer, it is cut at the limit and a note under the box says so), for example "What else has this requester logged this month?", "Which laptop does jane@example.com use?", "Summarise ticket #4521" or "How many urgent tickets does the Network group have open?".
 - **Long questions and provider limits** – Providers that take one request with tool calling (Azure OpenAI, OpenAI, Anthropic) accept the full 50,000 characters, up to a 150,000-character total per request. The Copilot website and other providers that get one combined prompt have a smaller limit for the whole prompt: Microsoft Copilot work account 16,000, copilot.microsoft.com 10,000, other chat site 30,000, other providers 60,000. When a long question doesn't fit, your question is always kept whole: looked-up data is shortened first, then earlier messages are dropped, then the data is left out. If the question alone is still over, nothing is sent and the answer area says how many characters over you are. Earlier messages stay clipped to 2,000 characters each, so one big paste doesn't use up the room in later questions.
+- **Attach files** (AI Assistant 0.8.14.1) – Click **📎**, paste a file (for example one copied in Explorer) into the question box, or drop files on the Assistant. Up to 5 files of 10 MB each, shown as chips above the box with ✕ to remove one. Text files only for now: `.txt .log .csv .tsv .json .xml .yaml .yml .md .ini .cfg .conf .config .ps1 .psm1 .sh .bat .cmd .reg .sql .html .htm` and `.eml` emails (MSP++ reads the From/To/Date/Subject headers and the message text, and names any attachments inside). Pictures, PDFs and Office files are refused with a reason on the chip; a chip in error stops **Ask** until you remove it. See [Attachments](#attachments).
 - **Use the open ticket** – When ticked and a Freshservice ticket is open in the active tab, "this ticket" and "this requester" mean that ticket and its requester.
 - **Looked up** – Under every answer is a list of what was looked up, which is also exactly what was sent to the AI with your question. Items with a link open in a new tab; failed lookups are marked.
 - **Raw chat with the AI** – Also under every answer, collapsed. Click it to see exactly what MSP++ sent the AI (the instructions, your question, the lookup results) and what the AI replied, including any lookups it asked for, before MSP++ tidied the answer. Works with every provider, including the Copilot website. It is kept only in memory until MSP++ closes: it is not written to the saved chat history, so chats you reopen from History or after a restart don't have it. Very long entries are cut in the display.
@@ -17,6 +18,15 @@ A general AI chat in the side panel that can look things up in Freshservice to a
 - **Formatting and links** – Answers keep their bold, lists, headings, code, quotes and tables, and web links (http and https only) open in a new tab. On the Copilot website the reply's formatting and links are read from the page (AI Assistant 0.8.12.0 with AI Features 0.8.12.1). **➕ Add to note** keeps the links too.
 - **Copy** or **Add to note** puts the answer on the clipboard or into the [Notes tab](note-backup.md) (a snapshot is saved first).
 - **New chat** starts another conversation in a new tab. Within a chat, the last few questions and answers go with each new question.
+
+### Attachments
+
+The file's text is sent to your AI provider after your question, marked as data from you rather than instructions, and listed under the answer as "Attached file: …" with the rest of what was sent. A long file is shortened to fit: it keeps its first 20% and last 80% of its share, with a "… N lines cut …" line between (the end of a log matters most), and the chip in the chat shows "cut".
+
+- **Room.** With Azure OpenAI, OpenAI and Anthropic, up to 60,000 characters of file text go with each question. Other providers share their prompt limit: your question and the instructions come first, files get what is left (minus some room for looked-up data), and the data is shortened around them. If nothing is left for the files, nothing is sent and the answer area says so.
+- **Follow-up questions.** While the chat's tab is open, text files from earlier questions go with later questions too (newest first, same budget), marked as from an earlier question. Close the tab or restart MSP++ and they are gone.
+- **Nothing is saved.** File contents live in memory only. Saved chats keep just the file's name, size and whether it was cut, so a reopened chat shows its chips but can't re-send them.
+- **Privacy.** Logs and exports can hold passwords and customer data. Everything attached goes to your AI provider, which is why it is listed under the answer. Turn the feature off with **Let me attach files** in the plugin's settings.
 
 ### Chats, tabs and history
 
@@ -71,6 +81,12 @@ Under **Chats**:
 | Setting | Default | What it does |
 |---|---|---|
 | **Keep closed chats for** | 7 days | How long a closed chat stays in **🕘 History**: Don't keep, 7, 30 or 90 days. With **Don't keep**, closing a tab deletes the chat. Open tabs are always kept. |
+
+Under **Attachments**:
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Let me attach files** | On | Shows the 📎 button and accepts pasted or dropped files. Off hides it and ignores files. |
 
 Under **Prompt**:
 

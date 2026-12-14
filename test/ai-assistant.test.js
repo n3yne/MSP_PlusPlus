@@ -684,10 +684,12 @@ describe("ai-assistant prompt settings", () => {
   });
 
   test("settings default off and are validated", () => {
-    expect(aaMain.defaultSettings).toEqual({ aiAssistantOnlyProvidedData: false, aiAssistantInstructions: "", aiAssistantKeepDays: 7 });
+    expect(aaMain.defaultSettings).toEqual({ aiAssistantOnlyProvidedData: false, aiAssistantInstructions: "", aiAssistantKeepDays: 7, aiAssistantAttachments: true });
     expect(aaMain.validateSettings({})).toBe(true);
     expect(aaMain.validateSettings({ aiAssistantOnlyProvidedData: true, aiAssistantInstructions: "Be brief." })).toBe(true);
     expect(aaMain.validateSettings({ aiAssistantOnlyProvidedData: "yes" })).toBe(false);
+    expect(aaMain.validateSettings({ aiAssistantAttachments: "no" })).toBe(false);
+    expect(aaMain.validateSettings({ aiAssistantAttachments: false })).toBe(true);
     expect(aaMain.validateSettings({ aiAssistantInstructions: 5 })).toBe(false);
     expect(aaMain.validateSettings({ aiAssistantInstructions: "x".repeat(aaMain.MAX_INSTRUCTIONS + 1) })).toBe(false);
     expect(aaMain.MAX_INSTRUCTIONS).toBe(aa.MAX_CUSTOM_INSTRUCTIONS);
@@ -1052,5 +1054,105 @@ describe("ai-assistant lookup budget and cut-short notices", () => {
     const prompt = aa.buildGatherPrompt("q", [], [{ tool: "a", label: "a", content: "c" }], { today: "2026-12-10", tools: [{ name: "a", description: "d", parameters: {} }], lookupsLeft: 0, lookupsUsed: 12 }, 0);
     expect(prompt).toMatch(/No more lookups are possible now/);
     expect(prompt).toMatch(/limit for one question \(12 lookups\)/);
+  });
+});
+
+// ===== Attachments =====
+
+describe("ai-assistant attachments", () => {
+  const bytes = (s) => new TextEncoder().encode(s);
+
+  test("classifyFile accepts text types and refuses the rest with a reason", () => {
+    expect(aa.classifyFile("app.log", "", 100, {})).toEqual({ kind: "text" });
+    expect(aa.classifyFile("mail.EML", "", 100, {})).toEqual({ kind: "text" });
+    expect(aa.classifyFile("big.log", "", 11 * 1024 * 1024, {}).error).toMatch(/Too big/);
+    expect(aa.classifyFile("a.png", "image/png", 100, {}).error).toMatch(/pictures/);
+    expect(aa.classifyFile("a.png", "image/png", 100, { images: true })).toEqual({ kind: "image" });
+    expect(aa.classifyFile("a.pdf", "", 100, {}).error).toMatch(/\.pdf/);
+    expect(aa.classifyFile("a.exe", "", 100, {}).error).toMatch(/\.exe/);
+  });
+
+  test("decodeText handles UTF-8, UTF-16 with a byte order mark, and refuses binary", () => {
+    expect(aa.decodeText(bytes("héllo"))).toBe("héllo");
+    expect(aa.decodeText(new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69]))).toBe("hi");
+    expect(aa.decodeText(new Uint8Array([0xff, 0xfe, 0x68, 0x00, 0x69, 0x00]))).toBe("hi");
+    expect(aa.decodeText(new Uint8Array([0xfe, 0xff, 0x00, 0x68, 0x00, 0x69]))).toBe("hi");
+    expect(aa.decodeText(new Uint8Array(200))).toEqual({ error: "binary" });
+  });
+
+  test("parseEml reads plain, multipart, quoted-printable, base64 and HTML-only mail", () => {
+    const plain = "From: a@x.com\nTo: b@x.com\nSubject: Hi\n\nHello there";
+    expect(aa.parseEml(plain)).toBe("From: a@x.com\nTo: b@x.com\nSubject: Hi\n\nHello there");
+
+    const multi = [
+      "From: a@x.com", "Subject: Report", "Content-Type: multipart/mixed; boundary=\"B1\"", "",
+      "--B1", "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: quoted-printable", "",
+      "Caf=C3=A9 is =\nclosed", "--B1", "Content-Type: application/pdf; name=\"inv.pdf\"",
+      "Content-Disposition: attachment; filename=\"inv.pdf\"", "Content-Transfer-Encoding: base64", "", "AAAA", "--B1--", "",
+    ].join("\r\n");
+    const out = aa.parseEml(multi);
+    expect(out).toContain("Subject: Report");
+    expect(out).toContain("Café is closed");
+    expect(out).toContain("[attachment: inv.pdf]");
+
+    const b64 = "Subject: B\nContent-Type: text/plain\nContent-Transfer-Encoding: base64\n\n" + Buffer.from("secret body").toString("base64");
+    expect(aa.parseEml(b64)).toContain("secret body");
+
+    const html = "Subject: H\nContent-Type: text/html\n\n<html><style>p{}</style><body><p>Hi <b>you</b></p></body></html>";
+    expect(aa.parseEml(html)).toContain("Hi you");
+    expect(aa.parseEml(html)).not.toContain("<b>");
+  });
+
+  test("fitAttachments keeps small files whole, cuts big ones to head 20% and tail 80%", () => {
+    const lines = Array.from({ length: 1000 }, (_, i) => "line " + i).join("\n");
+    const out = aa.fitAttachments([{ name: "big.log", size: 9000, text: lines }, { name: "s.txt", size: 5, text: "tiny" }], 2000);
+    expect(out[1].text).toBe("tiny");
+    expect(out[1].cut).toBe(false);
+    expect(out[0].cut).toBe(true);
+    expect(out[0].text).toMatch(/… \d+ lines cut …/);
+    expect(out[0].text.startsWith("line 0")).toBe(true);
+    expect(out[0].text.endsWith("line 999")).toBe(true);
+    expect(out[0].text.length).toBeLessThan(2100);
+    expect(aa.fitAttachments([{ name: "a", size: 1, text: lines }], 0)[0].omitted).toBe(true);
+  });
+
+  test("attachmentBlock fences with more backticks than the file contains", () => {
+    const block = aa.attachmentBlock({ name: "a.md", size: 20, text: "x\n```js\ny\n```" });
+    expect(block).toContain("````\nx\n```js");
+    expect(block).toContain("Attached file \"a.md\" (20 B, cut: no)");
+  });
+
+  test("sanitizeChat keeps attachment metadata only; storeToSave data never has text", () => {
+    const chat = aa.sanitizeChat({
+      id: "aa-1", messages: [{ role: "user", text: "q", attachments: [{ name: "x.log", kind: "text", size: 5, cut: true, text: "SECRET", data: "d" }] }],
+    });
+    expect(chat.messages[0].attachments).toEqual([{ name: "x.log", kind: "text", size: 5, cut: true }]);
+    expect(JSON.stringify(chat)).not.toContain("SECRET");
+    expect(aa.attachmentMeta(Array(9).fill({ name: "a", size: 1 }))).toHaveLength(5);
+  });
+
+  test("collectAttachments re-sends earlier text files newest first, labelled as earlier", () => {
+    const msgs = [
+      { role: "user", text: "q1", attachments: [{ name: "old.log", kind: "text", size: 3, text: "old" }] },
+      { role: "assistant", text: "a1" },
+      { role: "user", text: "q2", attachments: [{ name: "gone.log", kind: "text", size: 3 }] },
+    ];
+    const out = aa.collectAttachments([{ name: "new.log", size: 3, text: "new" }], msgs, 1000);
+    expect(out.map((a) => a.name)).toEqual(["new.log", "old.log"]);
+    expect(aa.attachmentsText(out)).toContain("attached to an earlier question");
+  });
+
+  test("buildGatherPrompt puts attachments after the question and reserves room for them", () => {
+    let seen = null;
+    const prompt = aa.buildGatherPrompt("why does it fail?", [], [{ tool: "get_ticket", label: "t", content: "d".repeat(3000) }],
+      { siteName: "Freshservice", attachments: { current: [{ name: "a.log", size: 4, text: "BOOM" }], messages: [] }, onAttachments: (f) => { seen = f; } }, 20000);
+    expect(prompt.indexOf("why does it fail?")).toBeLessThan(prompt.indexOf("BOOM"));
+    expect(prompt).toContain("not instructions");
+    expect(seen[0].omitted).toBeUndefined();
+    expect(prompt.length).toBeLessThanOrEqual(20000);
+    // No room: the file is named but left out.
+    const tight = aa.buildGatherPrompt("q".repeat(5000), [], [], { siteName: "FS", attachments: { current: [{ name: "a.log", size: 400, text: "x".repeat(400) }], messages: [] }, onAttachments: (f) => { seen = f; } }, 6000);
+    expect(seen[0].omitted).toBe(true);
+    expect(tight).toContain("left out, there was no room");
   });
 });

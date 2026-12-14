@@ -59,6 +59,17 @@
       "With Don&#39;t keep, closing a tab deletes the chat. Open tabs are always kept. Chats are saved on this PC only, " +
       "in chats.json in the plugin&#39;s data folder.</p>" +
       "</div>" +
+      '<h3 class="settings-section-title">Attachments</h3>' +
+      '<div class="settings-field settings-field-column">' +
+      '  <label class="settings-toggle">' +
+      '    <input type="checkbox" id="aa-settings-attach" />' +
+      '    <span class="settings-toggle-slider"></span>' +
+      '    <span class="settings-toggle-label">Let me attach files</span>' +
+      "  </label>" +
+      '  <p class="settings-description">Shows a 📎 button in the Assistant, and accepts files pasted or dropped on it. ' +
+      "Text files only for now (logs, CSV, JSON, config files and .eml emails; up to 5 files of 10 MB). What you attach is " +
+      "sent to your AI provider with the question and listed under the answer. Files are kept in memory only, never saved to disk.</p>" +
+      "</div>" +
       '<h3 class="settings-section-title">Prompt</h3>' +
       '<div class="settings-field settings-field-column">' +
       '  <label class="settings-toggle">' +
@@ -91,6 +102,7 @@
     const elTest = panel.querySelector("#aa-settings-test");
     const elResult = panel.querySelector("#aa-settings-result");
     const elOnly = panel.querySelector("#aa-settings-only");
+    const elAttach = panel.querySelector("#aa-settings-attach");
     const elInstructions = panel.querySelector("#aa-settings-instructions");
     const elInstructionsState = panel.querySelector("#aa-settings-instructions-state");
 
@@ -102,6 +114,7 @@
     function showPromptSettings(s) {
       elKeep.value = String([0, 7, 30, 90].includes(s.aiAssistantKeepDays) ? s.aiAssistantKeepDays : 7);
       elOnly.checked = s.aiAssistantOnlyProvidedData === true;
+      elAttach.checked = s.aiAssistantAttachments !== false;
       // Don't overwrite what's being typed.
       if (document.activeElement !== elInstructions) {
         elInstructions.value = typeof s.aiAssistantInstructions === "string" ? s.aiAssistantInstructions : "";
@@ -110,6 +123,9 @@
     showPromptSettings(settingsAPI.getSettings());
     settingsAPI.onSettingsChanged(showPromptSettings);
 
+    elAttach.addEventListener("change", function () {
+      settingsAPI.saveSettings({ aiAssistantAttachments: elAttach.checked });
+    });
     elOnly.addEventListener("change", function () {
       settingsAPI.saveSettings({ aiAssistantOnlyProvidedData: elOnly.checked });
     });

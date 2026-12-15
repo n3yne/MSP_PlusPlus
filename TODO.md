@@ -10,40 +10,10 @@ Ground rules for new work: the core app stays site-agnostic, features go in plug
 
 Most of the app has only been run through automated tests and the Linux dev build. These need a real Windows PC and a real account.
 
-- [ ] Copilot website **Send Automatically** (AI Features 0.8.7.1, hands-off mode through DevTools input). Earlier attempts failed live.
-- [ ] Password Vault auto-fill (0.8.8.1), including Microsoft's two-step sign-in (email page, then password page).
-- [ ] Password Vault **Windows Hello** unlock, and what happens after a Windows Hello PIN reset.
-- [ ] Password Vault **security key (YubiKey)** unlock: add two keys, unlock at app start with the key and PIN only, re-prompt with a key, remove a key, change master password (keys are removed), and a key from another vendor. Needs a real FIDO2 key with `hmac-secret`.
-- [ ] Windows device sign-on (the Copilot error 53000 fix). Sign-in has worked once; check it still works after a restart and on a second PC.
-- [ ] Installer: "just me" and "all users" installs, then an automatic update from one version to the next.
-- [ ] Passkey sign-in and the account chooser.
 - [ ] **Sign-in profiles** (app 0.8.13): two accounts on the same site in different profiles, the Temporary profile (`Ctrl+Shift+N`), Reopen in Profile, pop-outs staying in their profile, device sign-on turned off in one profile, and deleting a profile.
-- [ ] Freshservice **Alias Host** (a custom portal address that points at `yourcompany.freshservice.com`): pages, sign-in, API features.
 - [ ] ConnectWise Manage **Custom URL**: Chrome user agent, sign-in pop-ups, note sync.
 - [ ] **Tray and Startup** (app 0.8.13): close to tray, tray menu, start with Windows and start hidden, in the installer, portable and Store builds (the Store startup task most of all).
-- [ ] Tabs & Windows settings **Middle-Click Opens Links in Background** and **Keep Pop-Out Windows on Top**, plus Bookmarks Bar's own middle-click setting.
-- [ ] First-run "Choose your plugins" dialog, and installing, updating and removing plugins from the directory.
 - [ ] **Settings pages** (app 0.8.18): the left list (App and Plugins headings, dimmed turned-off plugins), each of the six pages, every setting still saving, the in-page links (Bookmarks Bar, Updates), and the old open-at targets (profile menu "Manage Profiles", Ctrl+K commands, plugin notices).
-- [ ] **Customize Layout** (app 0.8.17): open it from Ctrl+K, Settings and the tab menu; drag tabs between panels and halves, reorder the bar items, Swap Sides, Reset, Cancel and Done; the layout after a restart.
-- [ ] **Two side panels** (app 0.8.17): Move Tab to Left/Right Panel, each panel's split and width kept after a restart, narrow window folding, your old top/bottom layout after upgrading.
-- [ ] **Side panel on the left** (app 0.8.17): Settings position, Ctrl+K command, drag-resize from the left edge, the hide/show button, ticket hover cards.
-- [ ] Each plugin, live, at least once. None of these has been tried against a real site yet:
-  - [ ] Freshservice (note sync, Copy Ticket Link, ticket hover preview)
-  - [ ] ConnectWise Manage (note sync, CW++ note import, API: search, previews, quick actions, time entries)
-  - [ ] Note Backup (including formatting, pictures and the signature with Freshservice, 0.8.12.1)
-  - [ ] Canned Responses
-  - [ ] Quick Actions
-  - [ ] Recent Tickets
-  - [ ] SLA Countdown
-  - [ ] Ticket Notifications
-  - [ ] Ticket Search
-  - [ ] Time Tracker (Freshservice logging, ConnectWise fill-in, daily summary, Freshservice timer sync 0.8.12.1, live pick-up 0.8.12.2, today-only timers: Freshservice 0.8.13.0)
-  - [ ] Follow-up Reminders
-  - [ ] Bookmarks Bar
-  - [ ] Tree Style Tabs
-  - [ ] Metrics Bar (API queries have been tried; dashboard reading and weekly targets haven't)
-  - [ ] AI Features and AI Assistant (through the Copilot website until the Azure app registration is ready)
-  - [ ] Password Vault
 
 ## Next up
 
@@ -66,5 +36,4 @@ No open fixes right now.
 
 ## Waiting on others
 
-- [ ] **Azure app registration** (waiting on the Azure admin). Unlocks the official Azure OpenAI and Microsoft 365 Copilot API for AI Features and AI Assistant, instead of the Copilot website. See [AI providers](docs/plugins/ai-providers.md).
-- [ ] **Code signing**, when a more finished release is ready. The free [SignPath Foundation](https://signpath.org/) program for open-source projects is the likely route; it wants a project with some verifiable reputation first. Until then Windows SmartScreen warns on first install.
+Nothing right now.

@@ -12,37 +12,247 @@ document.addEventListener("DOMContentLoaded", function () {
   // ==================== Category Navigation ====================
   // switchPanel queries the DOM live so plugin-added panels and nav items
   // (injected after DOMContentLoaded) are always included.
+  let currentPanel = "general";
   function switchPanel(id) {
+    if (searchInput && searchInput.value) clearSearch();
     document.querySelectorAll(".settings-nav-item").forEach(function (btn) {
       btn.classList.toggle("active", btn.dataset.panel === id);
     });
     document.querySelectorAll(".settings-panel").forEach(function (p) {
       p.classList.toggle("active", p.id === "panel-" + id);
     });
+    // A new page starts at its top, not wherever the last one was scrolled to.
+    if (id !== currentPanel) {
+      const content = document.querySelector(".settings-content");
+      if (content) content.scrollTop = 0;
+      currentPanel = id;
+    }
   }
-  // Opening Settings at a given part (from the command palette):
-  // { panel: "general" | "plugins" } or { plugin: id } for that plugin's tab,
-  // which exists once the plugin settings scripts have run (pluginPanelsReady).
+  // Opening Settings at a given part (from the command palette, menus and
+  // notices): { panel: <a page id from SettingsPages | "plugins" | "browse">,
+  // section?: <a section id on that page> } or { plugin: id } for that plugin's
+  // tab, which exists once the plugin settings scripts have run (pluginPanelsReady).
   let pluginPanelsReady = null;
-  function showSettingsTarget(target) {
+  function scrollToSection(sectionId) {
+    const section = sectionId && document.getElementById(sectionId);
+    if (section) section.scrollIntoView({ block: "start" });
+  }
+  function showSettingsTarget(raw) {
+    const target = window.SettingsPages.normalizeTarget(raw);
     if (!target) return;
-    if (target.panel === "general" || target.panel === "plugins") {
+    if (target.panel === "browse") { switchPanel("plugins"); showPluginView("browse"); return; }
+    if (target.panel) {
       switchPanel(target.panel);
-      // { panel: "general", section: "profiles" }: scroll to Sign-In Profiles.
-      if (target.panel === "general" && target.section === "profiles") {
-        const section = document.getElementById("profiles-section");
-        if (section) section.scrollIntoView({ block: "start" });
-      }
+      scrollToSection(target.section);
       return;
     }
-    if (target.panel === "browse") { switchPanel("plugins"); showPluginView("browse"); return; }
     if (typeof target.plugin !== "string" || !pluginPanelsReady) return;
     pluginPanelsReady.then(function () {
       const ids = pluginPanelIds.get(target.plugin);
       if (ids && ids.length) switchPanel("plugin-" + ids[0]);
     });
   }
+  // In-page links: <a href="#" data-settings-target='{"panel":"updates"}'>.
+  document.addEventListener("click", function (e) {
+    const link = e.target.closest && e.target.closest("[data-settings-target]");
+    if (!link) return;
+    e.preventDefault();
+    try { showSettingsTarget(JSON.parse(link.getAttribute("data-settings-target"))); } catch { /* bad target */ }
+  });
   window.backupAPI.onSettingsShow(showSettingsTarget);
+  // ==================== Search ====================
+  // Searches every page, core and plugin: the settings are read off the page
+  // each time (about 200 elements, so there's no index to keep in step), and
+  // SettingsSearch ranks them. Plugin tabs are found through the core classes
+  // (.settings-section-title, .settings-toggle-label, .settings-field-label,
+  // .settings-description) and an optional data-search-keywords attribute.
+  const searchInput = document.getElementById("settings-search");
+  const searchResults = document.getElementById("settings-search-results");
+  const searchPanel = document.getElementById("panel-search");
+  let searchTimer = null;
+
+  function elementText(el) {
+    return el ? (el.textContent || "").replace(/\s+/g, " ").trim() : "";
+  }
+
+  // Hidden by [hidden] or an inline display: none between the element and its panel.
+  function isHiddenIn(el, panel) {
+    for (let n = el; n && n !== panel; n = n.parentElement) {
+      if (n.hasAttribute("hidden") || (n.style && n.style.display === "none")) return true;
+    }
+    return false;
+  }
+
+  function descriptionAfter(el) {
+    const next = el.nextElementSibling;
+    if (!next || !next.classList.contains("settings-description")) return "";
+    const text = elementText(next);
+    return text.length > 140 ? text.slice(0, 137).trimEnd() + "…" : text;
+  }
+
+  function keywordsOf(el, extra) {
+    const attr = el.getAttribute("data-search-keywords");
+    const own = [];
+    const input = el.querySelector && el.querySelector("[data-search-keywords]");
+    if (attr) own.push(attr);
+    if (input && input !== el) own.push(input.getAttribute("data-search-keywords"));
+    return own.concat(extra || []);
+  }
+
+  function collectSettings() {
+    const entries = [];
+    const nav = document.querySelector(".settings-nav");
+    document.querySelectorAll(".settings-panel").forEach(function (panel) {
+      if (panel === searchPanel) return;
+      const panelKey = panel.id.replace(/^panel-/, "");
+      const navBtn = nav && nav.querySelector('.settings-nav-item[data-panel="' + panelKey + '"]');
+      const plugin = panel.dataset.pluginId ? findPlugin(panel.dataset.pluginId) : null;
+      let page = navBtn ? elementText(navBtn.firstChild && navBtn.firstChild.nodeType === 3 ? navBtn.firstChild : navBtn) : panelKey;
+      if (plugin) page = "Plugins › " + window.PluginCategories.categoryOf(plugin) + " › " + (plugin.name || plugin.id);
+      const corePage = window.SettingsPages.findPage(panelKey);
+      function push(el, label, section, description, extraKeywords) {
+        if (!label || isHiddenIn(el, panel)) return;
+        const sectionEl = el.closest(".settings-section");
+        const coreSection = corePage && sectionEl ? corePage.sections.find(function (c) { return c.id === sectionEl.id; }) : null;
+        entries.push({
+          label: label, page: page, section: section || "", description: description || "",
+          keywords: keywordsOf(el, (extraKeywords || []).concat(coreSection ? coreSection.keywords : [])),
+          panel: panelKey, el: el,
+        });
+      }
+      panel.querySelectorAll(".settings-section-title, .settings-toggle, .settings-field, .plugin-import-row .btn, summary").forEach(function (el) {
+        const sectionEl = el.closest(".settings-section");
+        const title = sectionEl ? elementText(sectionEl.querySelector(".settings-section-title")) : "";
+        if (el.classList.contains("settings-section-title")) {
+          // A plugin's own name is already listed once, from the plugin list.
+          if (!plugin || elementText(el) !== (plugin.name || plugin.id)) push(el, elementText(el), "", "");
+          return;
+        }
+        if (el.classList.contains("settings-toggle")) { push(el, elementText(el.querySelector(".settings-toggle-label")), title, descriptionAfter(el)); return; }
+        if (el.classList.contains("settings-field")) {
+          const label = el.querySelector(".settings-field-label");
+          const btn = el.querySelector("button");
+          push(el, elementText(label) || elementText(btn), title, descriptionAfter(el));
+          return;
+        }
+        push(el, elementText(el), title, "");
+      });
+    });
+    plugins.forEach(function (p) {
+      const ids = pluginPanelIds.get(p.id);
+      const panel = ids && ids.length ? document.getElementById("panel-plugin-" + ids[0]) : null;
+      if (!panel) return;
+      entries.push({
+        label: p.name || p.id, page: "Plugins › " + window.PluginCategories.categoryOf(p),
+        section: "", description: p.description || "", keywords: [p.id, p.enabled === false ? "off" : "on"],
+        panel: "plugin-" + ids[0], el: panel,
+      });
+    });
+    return entries;
+  }
+
+  function crumbOf(e) {
+    return e.section && e.section !== e.page ? e.page + " › " + e.section : e.page;
+  }
+
+  function showSearchPanel(on) {
+    document.querySelectorAll(".settings-panel").forEach(function (p) {
+      p.classList.toggle("active", on ? p === searchPanel : p.id === "panel-" + currentPanel);
+    });
+  }
+
+  function clearSearch() {
+    clearTimeout(searchTimer);
+    searchInput.value = "";
+    searchResults.textContent = "";
+    showSearchPanel(false);
+  }
+
+  function openSearchResult(entry) {
+    clearSearch();
+    switchPanel(entry.panel);
+    const node = entry.el;
+    for (let n = node; n; n = n.parentElement) { if (n.tagName === "DETAILS") n.open = true; }
+    node.scrollIntoView({ block: "center" });
+    node.classList.remove("settings-flash");
+    void node.offsetWidth;
+    node.classList.add("settings-flash");
+    const focusable = node.matches("button, input, select, textarea, summary") ? node : node.querySelector("input, select, textarea, button");
+    if (focusable && typeof focusable.focus === "function") focusable.focus({ preventScroll: true });
+    node.addEventListener("animationend", function done() {
+      node.classList.remove("settings-flash");
+      node.removeEventListener("animationend", done);
+    });
+  }
+
+  function renderSearch() {
+    const query = searchInput.value;
+    if (!query.trim()) { clearSearch(); return; }
+    const found = window.SettingsSearch.search(collectSettings(), query);
+    searchResults.textContent = "";
+    if (!found.length) {
+      const none = document.createElement("div");
+      none.className = "settings-search-empty";
+      none.textContent = "No settings match \u201C" + query.trim() + "\u201D.";
+      searchResults.appendChild(none);
+    }
+    found.forEach(function (entry) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "settings-search-result";
+      row.setAttribute("role", "listitem");
+      const label = document.createElement("span");
+      label.className = "settings-search-result-label";
+      label.textContent = entry.label;
+      const crumb = document.createElement("span");
+      crumb.className = "settings-search-result-crumb";
+      crumb.textContent = crumbOf(entry);
+      row.appendChild(label);
+      row.appendChild(crumb);
+      if (entry.description) {
+        const desc = document.createElement("span");
+        desc.className = "settings-search-result-desc";
+        desc.textContent = entry.description;
+        row.appendChild(desc);
+      }
+      row.addEventListener("click", function () { openSearchResult(entry); });
+      searchResults.appendChild(row);
+    });
+    showSearchPanel(true);
+  }
+
+  if (searchInput && searchResults && searchPanel) {
+    searchInput.addEventListener("input", function () {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(renderSearch, 120);
+    });
+    searchInput.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { e.preventDefault(); clearSearch(); return; }
+      if (e.key === "Enter") { e.preventDefault(); clearTimeout(searchTimer); renderSearch(); const first = searchResults.querySelector(".settings-search-result"); if (first) first.click(); return; }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        clearTimeout(searchTimer); renderSearch();
+        const first = searchResults.querySelector(".settings-search-result");
+        if (first) first.focus();
+      }
+    });
+    searchResults.addEventListener("keydown", function (e) {
+      const rows = Array.from(searchResults.querySelectorAll(".settings-search-result"));
+      const i = rows.indexOf(document.activeElement);
+      if (e.key === "ArrowDown" && i < rows.length - 1) { e.preventDefault(); rows[i + 1].focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); if (i > 0) rows[i - 1].focus(); else searchInput.focus(); }
+      else if (e.key === "Escape") { e.preventDefault(); clearSearch(); searchInput.focus(); }
+    });
+    // Ctrl+F jumps to the search box.
+    document.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "f" || e.key === "F")) {
+        e.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+      }
+    });
+  }
+
   // The part to show when the window opened, from its address (?panel= or ?plugin=).
   const startTarget = (function () {
     try {
@@ -969,9 +1179,24 @@ document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll(".plugin-panel-restart").forEach(function (el) { el.classList.add("visible"); });
   }
 
+  // Turned-off plugins stay in the nav, dimmed; links to a plugin's tab are
+  // hidden when it isn't installed.
+  function refreshNavState() {
+    document.querySelectorAll(".settings-nav-subitem").forEach(function (btn) {
+      const panel = document.getElementById("panel-" + btn.dataset.panel);
+      const plugin = findPlugin(panel && panel.dataset.pluginId);
+      const off = !!plugin && plugin.enabled === false;
+      btn.classList.toggle("plugin-off", off);
+      if (off) btn.title = "Turned off"; else btn.removeAttribute("title");
+    });
+    const seeAlso = document.getElementById("tabs-see-also-bookmarks");
+    if (seeAlso) seeAlso.hidden = !findPlugin("bookmarks-bar");
+  }
+
   function setPluginEnabled(plugin, enabled) {
     return window.backupAPI.setPluginEnabled(plugin.id, enabled).then(function () {
       plugin.enabled = enabled;
+      refreshNavState();
       showRestartNotice();
       renderPluginList();
       (pluginToggles.get(plugin.id) || []).forEach(function (cb) { cb.checked = enabled; });
@@ -1536,6 +1761,7 @@ document.addEventListener("DOMContentLoaded", function () {
       anchor = item.btn;
     });
     applyNavCollapsed();
+    refreshNavState();
   }
 
   // ---- Collapsible category headings in the nav ----
@@ -1587,6 +1813,7 @@ document.addEventListener("DOMContentLoaded", function () {
       plugins = window.PluginCategories.sortPlugins(Array.isArray(info) ? info : []);
       renderPluginList();
       renderSiteColorList();
+      refreshNavState();
       if (pluginRestartPending && pluginRestartNotice) pluginRestartNotice.classList.add("visible");
       return plugins;
     }).catch(function (err) {
@@ -2099,6 +2326,8 @@ document.addEventListener("DOMContentLoaded", function () {
         if (!pluginPanelIds.has(p.id)) addDefaultPluginPanel(p);
       });
       sortPluginNav();
+      // Plugin tabs arrive after the window opens; refresh results that are showing.
+      if (searchInput && searchInput.value.trim()) renderSearch();
     });
     showSettingsTarget(startTarget);
 

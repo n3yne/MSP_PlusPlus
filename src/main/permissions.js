@@ -142,7 +142,7 @@ function createPermissionPolicy(dialog, getParentWindow, store) {
       message: site.host + " wants to " + described.label + ".",
       detail: (described.detail ? described.detail + "\n\n" : "") +
         (store
-          ? "Your answer is remembered for this site. You can reset it under Settings → General."
+          ? "Your answer is remembered for this site. You can reset it under Settings → Sign-In & Permissions."
           : "Your answer applies to this site until you close MSP++."),
       buttons: ["Allow", "Block"],
       defaultId: 1,

@@ -39,7 +39,7 @@ Where the ticket text comes from:
 | Directory (Tenant) ID, Application (Client) ID, Sign in, Copy admin consent link | Microsoft 365 Copilot (API) only. Empty IDs use MSP++'s own app registration with any work account (AI Features 0.8.12.0+); enter your company's own to override. See [AI provider setup](ai-providers.md#microsoft-365-copilot). | empty |
 | Chat site | Copilot website only: which site to use. | Microsoft Copilot (work account) |
 | Chat site address | Copilot website with **Other chat site** only. | empty |
-| Use Windows Device Sign-On | Copilot website on Windows only, MSP++ 0.8.6 to 0.8.8: prove this company PC to Microsoft sign-in, like Edge, for Conditional Access. From MSP++ 0.8.9 it's in [General settings](../settings.md#general) and covers the whole app; this page just points there. See [AI provider setup](ai-providers.md#copilot-website). | on |
+| Use Windows Device Sign-On | Copilot website on Windows only, MSP++ 0.8.6 to 0.8.8: prove this company PC to Microsoft sign-in, like Edge, for Conditional Access. From MSP++ 0.8.9 it's in [Sign-In & Permissions settings](../settings.md#sign-in--permissions) and covers the whole app; this page just points there. See [AI provider setup](ai-providers.md#copilot-website). | on |
 | Send Automatically (experimental) | Copilot website only: send and read replies in a hidden window. See [AI provider setup](ai-providers.md#copilot-website). | off |
 
 ## Data

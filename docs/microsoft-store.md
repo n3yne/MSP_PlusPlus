@@ -27,7 +27,7 @@ MSP++ is reserved in Partner Center as `Esscey.MSP` (publisher `Esscey`, Store I
 
 ### Updates
 
-The Store installs updates. The Store copy never checks GitHub and never downloads an installer (`src/main/updater.js`, mode `"store"`, detected with Electron's `process.windowsStore`). **Settings → General → Updates** says "Installed from the Microsoft Store" and hides **Check for Updates**. Plugins still update from the plugin directory as usual.
+The Store installs updates. The Store copy never checks GitHub and never downloads an installer (`src/main/updater.js`, mode `"store"`, detected with Electron's `process.windowsStore`). **Settings → Updates** says "Installed from the Microsoft Store" and hides **Check for Updates**. Plugins still update from the plugin directory as usual.
 
 ### Install folder
 
@@ -39,7 +39,7 @@ The Store copy runs with Windows' AppData redirection (Windows 10 1903 and later
 
 - **Files that already exist** in `%APPDATA%\MSP++\` (or the old `Freshservice++` folder) are read and changed in place. So a Store copy installed on a PC that had the installer build picks up the same settings, plugins and note backups.
 - **New files and folders** are written to a private per-app folder, `%LOCALAPPDATA%\Packages\Esscey.MSP_xj933ga3cdbrj\LocalCache\Roaming\MSP++\`, but MSP++ still sees them at the normal path. Explorer, other programs and the installer build don't see them at `%APPDATA%\MSP++\`.
-- **Uninstalling the Store app deletes the private folder.** That includes any note backups, plugin data and settings files created by the Store copy. Before uninstalling, use **Settings → General → Export Settings** (tick **Include saved notes** to take your notes along), and copy anything you need from the private folder.
+- **Uninstalling the Store app deletes the private folder.** That includes any note backups, plugin data and settings files created by the Store copy. Before uninstalling, use **Settings → Backup & Help → Export Settings** (tick **Include saved notes** to take your notes along), and copy anything you need from the private folder.
 - Running the Store copy and the installer build on the same PC isn't recommended: they share the files that existed before, but each keeps its own new ones.
 
 ### Start with Windows

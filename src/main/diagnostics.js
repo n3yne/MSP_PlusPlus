@@ -1,6 +1,6 @@
 "use strict";
 
-// Copy Diagnostics (Settings → General → Troubleshooting, Help menu): one block
+// Copy Diagnostics (Settings → Backup & Help → Troubleshooting, Help menu): one block
 // of text with what's needed to look into a problem: app and install type,
 // Windows version and build, Electron, every plugin with its version, stage and
 // state, a few settings that change behaviour, and the end of the log file.

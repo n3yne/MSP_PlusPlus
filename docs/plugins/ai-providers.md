@@ -23,7 +23,7 @@ If MSP++ can't find Copilot's message box (it hasn't loaded, you're signed out, 
 
 **Windows device sign-on**
 
-*MSP++ 0.8.6 and later, Windows.* Many companies only allow Microsoft sign-in from a managed or compliant device (Conditional Access). Edge proves the device to Microsoft automatically; plain browser windows can't, so sign-in fails with error **53000** ("Your device is required to be managed"). With **Use Windows Device Sign-On** on (the default; in [General settings](../settings.md#general) from MSP++ 0.8.9, where it also covers tabs and pop-out windows), the Copilot window does what Edge does: on a PC registered with your company's Microsoft Entra ID, MSP++ asks Windows for a short-lived signed proof of the device and sends it to Microsoft's sign-in page.
+*MSP++ 0.8.6 and later, Windows.* Many companies only allow Microsoft sign-in from a managed or compliant device (Conditional Access). Edge proves the device to Microsoft automatically; plain browser windows can't, so sign-in fails with error **53000** ("Your device is required to be managed"). With **Use Windows Device Sign-On** on (the default; in [Sign-In & Permissions settings](../settings.md#sign-in--permissions) from MSP++ 0.8.9, where it also covers tabs and pop-out windows), the Copilot window does what Edge does: on a PC registered with your company's Microsoft Entra ID, MSP++ asks Windows for a short-lived signed proof of the device and sends it to Microsoft's sign-in page.
 
 - It only works on a PC your company already manages (if Copilot signs in in Edge without asking about the device, it should work here). On any other PC Windows has no proof to give, and nothing changes.
 - The proof goes only to `login.microsoftonline.com` and `login.microsoft.com`, over https, on page loads. It's made fresh by Windows for each request and never saved or shown to plugins.
@@ -104,7 +104,7 @@ After consent, admins can limit who uses it by turning on **Assignment required*
 >
 > **Optional:** turn on "Assignment required" for the MSP++ enterprise app and assign the users who should have it.
 >
-> **Conditional Access:** Edge proves the device is managed; a plain window can't. From AI Features 0.8.12.4 the sign-in window follows **Use Windows Device Sign-On** ([General settings](../settings.md#general), on by default), so on a PC registered with your company's Microsoft Entra ID it sends Windows' proof of the device, as for the [Copilot website](#copilot-website). On any other PC, or with the setting off, a policy requiring a compliant or managed device fails with error 53000, and the app may need to be excluded from that policy.
+> **Conditional Access:** Edge proves the device is managed; a plain window can't. From AI Features 0.8.12.4 the sign-in window follows **Use Windows Device Sign-On** ([Sign-In & Permissions settings](../settings.md#sign-in--permissions), on by default), so on a PC registered with your company's Microsoft Entra ID it sends Windows' proof of the device, as for the [Copilot website](#copilot-website). On any other PC, or with the setting off, a policy requiring a compliant or managed device fails with error 53000, and the app may need to be excluded from that policy.
 >
 > **Passkeys and security keys** (AI Features 0.8.12.3+, Windows): the sign-in window supports passkeys, Windows Hello and FIDO2 security keys. It identifies itself to Microsoft as Chrome, since Entra hides the passkey option from other browsers. If you have several passkeys for the site, MSP++ asks which account to use.
 

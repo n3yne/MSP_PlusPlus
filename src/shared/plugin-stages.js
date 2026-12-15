@@ -1,6 +1,6 @@
 // Plugin release stages: how finished a plugin version is, so people know what
 // they're getting into, and so they can choose the lowest stage they'll take
-// updates at (Settings > General > Plugin Updates, with a per-plugin override).
+// updates at (Settings > Updates > Plugin Updates, with a per-plugin override).
 //
 // A plugin names its stage in its manifest ("stage": "beta"). No stage, or one
 // this app doesn't know, counts as stable, so every plugin published before

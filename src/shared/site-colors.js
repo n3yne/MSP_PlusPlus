@@ -3,7 +3,7 @@
 // from each other and from everything else.
 //
 // Each site plugin can suggest a colour in its manifest ("site.color"). The user
-// can change it, or turn it off for one site, in Settings → General; those
+// can change it, or turn it off for one site, in Settings → Tabs & Windows; those
 // choices are saved as siteTabColorOverrides: { "<site id>": "#rrggbb" | "" },
 // where "" means no stripe for that site. siteTabColors: false turns the stripes
 // off everywhere.

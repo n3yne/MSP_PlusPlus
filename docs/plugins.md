@@ -275,7 +275,7 @@ Both reject with an error whose `code` is `passkey-unavailable`, `passkey-cancel
 
 #### `api.windowsSso`
 
-*App 0.8.6 and later, Windows only.* Windows device sign-on for Microsoft sign-in pages in one of your plugin's own `persist:` sessions, the way Edge does it. On a PC registered with Microsoft Entra ID, MSP++ asks Windows for short-lived signed proofs (`x-ms-RefreshTokenCredential`, `x-ms-DeviceCredential`) and adds them to page loads on `https://login.microsoftonline.com` and `https://login.microsoft.com` only, so Conditional Access sees a known, compliant device. Your plugin never sees the proofs. Check that `api.windowsSso` exists before using it, for older apps. From app 0.8.9 the app's own tabs and pop-outs get the proofs too, and the user's **Use Windows Device Sign-On** switch is in General settings (`windowsDeviceSignOn` in `getSettings()`, a boolean; `undefined` on older apps): respect it when you turn this on.
+*App 0.8.6 and later, Windows only.* Windows device sign-on for Microsoft sign-in pages in one of your plugin's own `persist:` sessions, the way Edge does it. On a PC registered with Microsoft Entra ID, MSP++ asks Windows for short-lived signed proofs (`x-ms-RefreshTokenCredential`, `x-ms-DeviceCredential`) and adds them to page loads on `https://login.microsoftonline.com` and `https://login.microsoft.com` only, so Conditional Access sees a known, compliant device. Your plugin never sees the proofs. Check that `api.windowsSso` exists before using it, for older apps. From app 0.8.9 the app's own tabs and pop-outs get the proofs too, and the user's **Use Windows Device Sign-On** switch is in Settings → Sign-In & Permissions (`windowsDeviceSignOn` in `getSettings()`, a boolean; `undefined` on older apps): respect it when you turn this on.
 
 | Method | What it does |
 |---|---|
@@ -292,7 +292,7 @@ See `plugins/ai-features/copilot-web.js` for an example.
 
 #### `api.registerTransferData(opts)`
 
-*App 0.8.13 and later.* Offers your plugin's own data as an optional part of **Settings → General → Export Settings**: a checkbox named after `label` appears there, and the data is only in the file when it's ticked. Note Backup uses it for its saved notes (`plugins/note-backup/transfer.js`).
+*App 0.8.13 and later.* Offers your plugin's own data as an optional part of **Settings → Backup & Help → Export Settings**: a checkbox named after `label` appears there, and the data is only in the file when it's ticked. Note Backup uses it for its saved notes (`plugins/note-backup/transfer.js`).
 
 ```js
 if (typeof api.registerTransferData === "function") {
@@ -684,6 +684,8 @@ const heading = await window.pluginAPI.browser.executeInActiveTab(
 
 ## Settings window component (`settings.js`)
 
+*App 0.8.18 and later.* The Settings window's search box finds a plugin's settings by reading its panel, so build it with the core classes (`settings-section-title`, `settings-toggle` with `settings-toggle-label`, `settings-field` with `settings-field-label`, and a `settings-description` paragraph right after the control). Add `data-search-keywords="other words people might type"` to a control (or its row) to make it findable by words that aren't in its label. Anything inside an element with the `hidden` attribute or `display: none` is skipped.
+
 The settings file is a plain browser-environment script injected into the Settings window. Use it to add a nav item and content panel to the Settings UI.
 
 ```js
@@ -927,7 +929,7 @@ In a development checkout (`npm start`) every folder here loads as a bundled plu
 
 ### The plugin directory
 
-**Settings → Plugins → Browse** lists plugins from the MSP++ plugin directory, grouped by the same categories as the Installed list. Each one can be installed, updated or removed there.
+**Settings → Manage Plugins → Browse** lists plugins from the MSP++ plugin directory, grouped by the same categories as the Installed list. Each one can be installed, updated or removed there.
 
 - The directory is `index.json` on the `plugin-directory` release of this repo: `https://github.com/n3yne/MSP_PlusPlus/releases/download/plugin-directory/index.json`. That release is a pre-release, so the app updater (which follows the latest release) never mistakes it for an app version.
 - Each entry gives the plugin's id, name, description, category, version, `stage` (only when not stable; see [Plugin release stages](plugin-release-stages.md)), `minAppVersion`, `requires` (ids of other plugins it needs; installing it installs those too), the package file name, its SHA-256 and its size in bytes. A download that doesn't match the size and SHA-256 exactly is refused before anything is unpacked. Package URLs have to stay inside the same release folder.

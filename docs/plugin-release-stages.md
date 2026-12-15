@@ -20,7 +20,7 @@ The badge shows next to the version number in **Settings → Plugins** (Installe
 
 ## Choosing which updates you get
 
-**Settings → Plugins → Browse → Advanced settings → Update Plugins To** sets the lowest stage an update has to be at before MSP++ offers it:
+**Settings → Updates → Plugin Updates → Update Plugins To** (MSP++ 0.8.18 and later; before that, **Settings → Plugins → Browse → Advanced settings**) sets the lowest stage an update has to be at before MSP++ offers it:
 
 - **Stable only**
 - **RC or better**

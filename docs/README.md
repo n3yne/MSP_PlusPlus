@@ -11,7 +11,7 @@ Start with the page that matches what you want to do.
 | [Getting started](getting-started.md) | Installing on Windows, the first-start plugin picker, signing in |
 | [The browser](browser.md) | Tabs, sign-in profiles, the address bar, the command palette, zoom, find, downloads, passkeys |
 | [The side panel](side-panel.md) | The panel on the right, its tabs and split view |
-| [Settings](settings.md) | Settings → General, sign-in profiles, themes, tab colours, moving settings to another PC |
+| [Settings](settings.md) | The Settings pages (General, Tabs & Windows, Side Panel, Sign-In & Permissions, Updates, Backup & Help), sign-in profiles, themes, tab colours, moving settings to another PC |
 | [Updates and notifications](updates-and-notifications.md) | The bell, automatic updates, alerts |
 | [Keyboard shortcuts](keyboard-shortcuts.md) | Every shortcut in one table |
 | [Troubleshooting](troubleshooting.md) | Common problems and fixes |

@@ -78,7 +78,7 @@ const DEFAULT_SETTINGS = {
   // pop-outs (and the Copilot window), as Edge does, so Conditional Access sees a
   // known device. See windows-sso.js. Replaces AI Features' aiWebDeviceSso.
   windowsDeviceSignOn: true,
-  // Sign-in profiles (Settings > General > Profiles): [{ id, name, color,
+  // Sign-in profiles (Settings > Sign-In & Permissions > Sign-In Profiles): [{ id, name, color,
   // deviceSignOn }]. Each tab uses Default, one of these or Temporary; see
   // profiles.js. deviceSignOn: false keeps device sign-on out of that profile.
   profiles: [],

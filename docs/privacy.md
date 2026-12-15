@@ -32,7 +32,7 @@ MSP++ only connects to:
 - **Websites you open** in its tabs, such as your Freshservice or ConnectWise Manage site. They receive what any browser would send them. Their own privacy policies apply. When [Note Backup](plugins/note-backup.md#formatting-and-pictures) copies a picture from a note into its backup, it asks for that picture from the same address the page shows it from, without your sign-in cookies when the page itself couldn't copy it.
 - **Your ticketing system's API** (Freshservice, ConnectWise Manage), using the API key you provide, to show tickets and counts and to make changes you ask for.
 - **AI services you set up**, if you use an AI plugin: Hatz AI, OpenAI, Anthropic, Azure OpenAI, Microsoft 365 Copilot or the Copilot website. When you ask for a summary, a suggested note or a chat answer, the text you send and the ticket details needed for it go to that service under your own account. Nothing goes to an AI service until you set one up and use it. Their own privacy policies apply.
-- **Microsoft sign-in pages**, on Windows with **Use Windows Device Sign-On** on. MSP++ asks Windows for a short-lived proof that the PC is registered with your organisation and sends it only to Microsoft's sign-in pages, the same way Microsoft Edge does. You can turn this off in Settings → General.
+- **Microsoft sign-in pages**, on Windows with **Use Windows Device Sign-On** on. MSP++ asks Windows for a short-lived proof that the PC is registered with your organisation and sends it only to Microsoft's sign-in pages, the same way Microsoft Edge does. You can turn this off in Settings → Sign-In & Permissions.
 - **GitHub**, to download plugins from the MSP++ plugin directory and, outside the Microsoft Store version, to check for app updates. GitHub sees a normal download request (such as your IP address). MSP++ sends no personal information with it.
 
 MSP++ doesn't sell, rent or share your information with anyone else, and doesn't use it for advertising.
@@ -49,7 +49,7 @@ MSP++ is a work tool for IT staff and isn't directed at children.
 
 - Don't set up AI services, or remove their keys, to keep ticket data from going to them.
 - Remove a plugin and tick **Also delete its saved data** to delete its data, or delete the data folder to remove everything.
-- Turn off Use Windows Device Sign-On in Settings → General.
+- Turn off Use Windows Device Sign-On in Settings → Sign-In & Permissions.
 
 Because the publisher doesn't receive or hold your information, there is nothing held by the publisher to access, correct or delete. Your data is on your PC and under your control.
 

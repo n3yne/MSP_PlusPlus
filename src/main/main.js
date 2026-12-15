@@ -1750,6 +1750,18 @@ function registerIpcHandlers() {
     return true;
   });
 
+  // The page history of one of this window's webviews, for the Back/Forward menus.
+  electron.ipcMain.handle("get-nav-history", (event, webContentsId) => {
+    if (!Number.isInteger(webContentsId)) return null;
+    const wc = electron.webContents.fromId(webContentsId);
+    if (!wc || wc.isDestroyed() || wc.hostWebContents !== event.sender) return null;
+    const nav = wc.navigationHistory;
+    return {
+      index: nav.getActiveIndex(),
+      entries: nav.getAllEntries().map((e) => ({ url: String(e.url || ""), title: String(e.title || "") })),
+    };
+  });
+
   electron.ipcMain.handle("open-settings-window", (event, target) => {
     createSettingsWindow(target);
   });

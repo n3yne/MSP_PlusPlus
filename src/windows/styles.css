@@ -3000,3 +3000,30 @@ body.layout-editing .bar-strip {
   font-size: 12px;
   color: var(--text-muted);
 }
+
+/* Back/Forward history menu */
+.nav-history-menu {
+  max-width: 420px;
+}
+
+.nav-history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-history-mark {
+  width: 12px;
+  flex: none;
+  text-align: center;
+}
+
+.nav-history-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-history-current {
+  font-weight: 600;
+}

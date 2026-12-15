@@ -143,6 +143,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
   btnBack.addEventListener("click", function () { try { webview.goBack(); } catch { /* ignore */ } });
   btnForward.addEventListener("click", function () { try { webview.goForward(); } catch { /* ignore */ } });
+  window.NavHistory.attach({
+    backBtn: btnBack,
+    forwardBtn: btnForward,
+    getHistory: function () { return window.backupAPI.getNavHistory(webview.getWebContentsId()); },
+    goToIndex: function (i) { webview.goToIndex(i); },
+  });
   btnRefresh.addEventListener("click", function () { try { webview.reload(); } catch { /* ignore */ } });
   zoomBadge.addEventListener("click", function () { zoom("reset"); });
 

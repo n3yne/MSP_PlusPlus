@@ -54,6 +54,7 @@ Limits:
 
 The row under the tab bar shows the active tab's address, with back, forward and reload beside it.
 
+- **Page history:** right-click (or press and hold) **Back** or **Forward** to see the tab's pages, newest first with the current one ticked. Click one to jump straight there. The same works in pop-out windows.
 - Type an address and press `Enter`. `Ctrl+L` jumps to the bar, `Escape` puts the page's address back.
 - Only `http` and `https` pages open. A bare host such as `example.com` gets `https://` added. There is no web search, so plain words are ignored.
 - **Type a ticket number to jump to it:** `12345` (or `INC-12345`, `CHN-45`, `PRB-67`, `RL-89`) opens it in Freshservice, and `CW-12345` opens a ConnectWise Manage ticket. A bare number goes to the site of the tab you're on. The instance is taken from an open tab on that site (for Freshservice, also the API domain or Home URL), so ConnectWise needs a CW tab open.

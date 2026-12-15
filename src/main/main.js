@@ -1316,6 +1316,16 @@ function setApplicationMenu() {
         ...pluginEditItems,
         { type: "separator" },
         {
+          label: "Customize Layout...",
+          click: () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.show();
+            mainWindow.focus();
+            mainWindow.webContents.send("layout-edit");
+          },
+        },
+        {
           label: "Settings",
           accelerator: "CmdOrCtrl+,",
           click: () => { createSettingsWindow(); },

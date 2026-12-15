@@ -40,7 +40,7 @@ Right-click a side panel tab and choose **Move Tab to Left Panel** (or **Right P
 
 ## Customize Layout
 
-Press `Ctrl+K` and choose **Customize Layout**, or use **Settings → General → Customize Layout…**, or right-click a side panel tab and choose **Customize Layout…**. The page dims and a bar at the bottom of the window appears.
+Press `Ctrl+K` and choose **Customize Layout**, or use **Edit → Customize Layout…** in the menu bar, or **Settings → General → Customize Layout…**, or right-click a side panel tab and choose **Customize Layout…**. The page dims and a bar at the bottom of the window appears.
 
 - Drag a side panel tab onto any of the panels' tab rows (the top or bottom half of either panel, including empty ones) to move it there, or along its row to reorder it.
 - Drag the items in the bar above the tabs (for example the Metrics Bar and the running timer) to reorder them.

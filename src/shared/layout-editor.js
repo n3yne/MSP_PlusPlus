@@ -50,11 +50,9 @@
       return region.items().find(function (it) { return it.el === target || (it.el.contains && it.el.contains(target)); }) || null;
     }
 
-    function midpoints(items) {
-      return items.map(function (it) {
-        const r = it.el.getBoundingClientRect();
-        return r.left + r.width / 2;
-      });
+    // Where in `items` a drop at the pointer lands; items may wrap onto several rows.
+    function indexAt(items, e) {
+      return PanelLayout.dropIndexRows(items.map(function (it) { return it.el.getBoundingClientRect(); }), e.clientX, e.clientY);
     }
 
     function clearMarkers() {
@@ -114,14 +112,14 @@
         if (!active || !r || !dragging || dragging.kind !== r.kind) return;
         e.preventDefault();
         const others = r.items().filter(function (it) { return it.id !== dragging.id; });
-        showMarker(r, PanelLayout.dropIndex(midpoints(others), e.clientX));
+        showMarker(r, indexAt(others, e));
       });
       region.el.addEventListener("drop", function (e) {
         const r = current();
         if (!active || !r || !dragging || dragging.kind !== r.kind) return;
         e.preventDefault();
         const others = r.items().filter(function (it) { return it.id !== dragging.id; });
-        const index = PanelLayout.dropIndex(midpoints(others), e.clientX);
+        const index = indexAt(others, e);
         const drag = dragging;
         dragging = null;
         clearMarkers();

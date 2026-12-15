@@ -235,6 +235,34 @@
     return n;
   }
 
+  // Like dropIndex, for items that wrap onto several rows. `rects` are the items' boxes in
+  // order ({ left, right, top, bottom }). The pointer picks a row by y (above the first row
+  // means the first, below the last means the last), then counts the items in that row whose
+  // middle is left of x, plus every item in the rows above it.
+  function dropIndexRows(rects, x, y) {
+    const rows = [];
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      const row = rows[rows.length - 1];
+      if (row && r.top < row.bottom - 1) {
+        row.bottom = Math.max(row.bottom, r.bottom);
+        row.end = i + 1;
+      } else {
+        rows.push({ start: i, end: i + 1, top: r.top, bottom: r.bottom });
+      }
+    }
+    if (!rows.length) return 0;
+    let chosen = rows[rows.length - 1];
+    for (let i = 0; i < rows.length; i++) {
+      if (y < rows[i].bottom) { chosen = rows[i]; break; }
+    }
+    let n = chosen.start;
+    for (let i = chosen.start; i < chosen.end; i++) {
+      if ((rects[i].left + rects[i].right) / 2 < x) n++; else break;
+    }
+    return n;
+  }
+
   function clone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
 
   // A copy of the layout settings out of `settings` (defaults for missing ones).
@@ -256,7 +284,7 @@
     return out;
   }
 
-  const api = { LAYOUT_KEYS, layoutDefaults, validTabOrder, validSlotOrder, applySavedOrder, reorderWithin, dropIndex,
+  const api = { LAYOUT_KEYS, layoutDefaults, validTabOrder, validSlotOrder, applySavedOrder, reorderWithin, dropIndex, dropIndexRows,
     snapshotLayout, changedLayoutKeys, DOCKS, PANE_IDS, MAX_PANE_TABS, WEBVIEW_MIN, HANDLE_PX, paneId, parsePane, validPanes, validActive,
     validSplits, validWidths, widthOf, splitOf, secondDockFits, placeTabs, moveTab, migrateLegacy, SIDES, DEFAULT_SIDE, MIN_WIDTH, MAX_WIDTH, DEFAULT_WIDTH, validSide, sideOf, otherSide, clampWidth, widthFromPointer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -396,7 +396,10 @@ describe("ai-features Copilot website provider", () => {
     const handlers = init(load(jest.fn()), { aiProvider: "copilotweb", aiWebSite: "copilot-consumer" });
     expect(await handlers.info()).toEqual({ provider: "copilotweb", singleRequest: true, maxPromptChars: 10000, maxParts: 1, attachments: { images: true, files: true, maxImages: 5, maxFiles: 5, maxFileBytes: 10485760 }, tools: false });
     const apiHandlers = init(load(jest.fn()), { aiProvider: "openai" });
-    expect(await apiHandlers.info()).toEqual({ provider: "openai", singleRequest: false, maxPromptChars: 60000, maxParts: 1, attachments: { images: false, files: false, maxImages: 0, maxFiles: 0, maxFileBytes: 0 }, tools: true });
+    expect(await apiHandlers.info()).toEqual({ provider: "openai", singleRequest: false, maxPromptChars: 60000, maxParts: 1, attachments: { images: true, files: false, inline: true, maxImages: 10, maxImageBytes: 4194304, maxFiles: 0, maxFileBytes: 0 }, tools: true });
+    // Microsoft 365 Copilot's API takes no pictures.
+    const m365 = init(load(jest.fn()), { aiProvider: "m365copilot" });
+    expect((await m365.info()).attachments).toEqual({ images: false, files: false, maxImages: 0, maxFiles: 0, maxFileBytes: 0 });
   });
 
   test("info offers parts only on the Copilot website with Send automatically on", async () => {

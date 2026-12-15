@@ -201,7 +201,7 @@ module.exports = {
         }, REQUEST_TIMEOUT_MS, label);
         if (!resp.ok) {
           const body = await resp.text().catch(() => "");
-          throw new Error(`${label} error ${resp.status}${body ? ": " + body.substring(0, 200) : ""}`);
+          throw new Error(toolChat.visionError(label, resp.status, body, req) || `${label} error ${resp.status}${body ? ": " + body.substring(0, 200) : ""}`);
         }
         return toolChat.fromOpenAiResponse(await resp.json());
       }
@@ -213,7 +213,7 @@ module.exports = {
         }, REQUEST_TIMEOUT_MS, "Anthropic");
         if (!resp.ok) {
           const body = await resp.text().catch(() => "");
-          throw new Error(`Anthropic API error ${resp.status}${body ? ": " + body.substring(0, 200) : ""}`);
+          throw new Error(toolChat.visionError("Anthropic", resp.status, body, req) || `Anthropic API error ${resp.status}${body ? ": " + body.substring(0, 200) : ""}`);
         }
         return toolChat.fromAnthropicResponse(await resp.json());
       }
@@ -445,11 +445,15 @@ module.exports = {
     });
 
     // What other plugins may attach to a request: the Copilot website takes pictures
-    // and files (uploaded into its page); the other providers take text only for now.
+    // and files (uploaded into its page); Azure OpenAI, OpenAI and Anthropic take
+    // pictures inside the request (inline: true, 4 MB each, 10 per request); the
+    // others take text only (Microsoft 365 Copilot's API has no picture input).
     function attachmentCaps(provider) {
-      return provider === "copilotweb"
-        ? { images: true, files: true, maxImages: 5, maxFiles: 5, maxFileBytes: 10 * 1024 * 1024 }
-        : { images: false, files: false, maxImages: 0, maxFiles: 0, maxFileBytes: 0 };
+      if (provider === "copilotweb") return { images: true, files: true, maxImages: 5, maxFiles: 5, maxFileBytes: 10 * 1024 * 1024 };
+      if (toolChat.supportsTools(provider)) {
+        return { images: true, files: false, inline: true, maxImages: toolChat.MAX_IMAGES, maxImageBytes: toolChat.MAX_IMAGE_BYTES, maxFiles: 0, maxFileBytes: 0 };
+      }
+      return { images: false, files: false, maxImages: 0, maxFiles: 0, maxFileBytes: 0 };
     }
 
     // How many parts one request may be sent in: only on the Copilot website

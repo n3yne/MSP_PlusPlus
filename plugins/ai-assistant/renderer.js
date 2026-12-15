@@ -697,10 +697,17 @@
   async function runToolLoop(opts, deps) {
     const maxLookups = opts.maxLookups || MAX_LOOKUPS;
     const maxRounds = opts.maxRounds || MAX_ROUNDS;
-    const messages = historyToMessages(opts.history).concat([{ role: "user", text: opts.question }]);
+    const first = { role: "user", text: opts.question };
+    const images = (Array.isArray(opts.images) ? opts.images : []).filter((im) => im && im.data);
+    if (images.length) first.images = images.map((im) => ({ mediaType: im.mediaType, data: im.data, name: im.name }));
+    const messages = historyToMessages(opts.history).concat([first]);
     const fetched = [];
     const raw = [{ role: "system", text: String(opts.system || "") }].concat(
-      messages.map((m) => ({ role: m.role === "assistant" ? "reply" : "sent", text: String(m.text || "") })));
+      messages.map((m) => ({
+        role: m.role === "assistant" ? "reply" : "sent",
+        // Pictures show as their names and sizes, never as base64.
+        text: String(m.text || "") + (m.images ? m.images.map((im) => "\n[picture: " + cleanFileName(im.name) + ", " + formatSize(Math.floor(im.data.length * 3 / 4)) + "]").join("") : ""),
+      })));
     let used = 0;
     let last = null;
     for (let round = 0; round < maxRounds; round++) {
@@ -897,7 +904,10 @@
     const ext = fileExt(name);
     if (size > MAX_ATTACH_BYTES) return { error: "Too big (over 10 MB)." };
     if (IMAGE_EXTENSIONS.has(ext) || /^image\//.test(String(type || ""))) {
-      return c.images ? { kind: "image" } : { error: "This AI provider can't read pictures." };
+      if (c.images) return { kind: "image" };
+      return { error: c.provider === "m365copilot"
+        ? "Microsoft 365 Copilot can't read pictures (its API takes text only). Use the Copilot website or Azure OpenAI."
+        : "This AI provider can't read pictures." };
     }
     if (TEXT_EXTENSIONS.has(ext)) return { kind: "text" };
     if (["pdf", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "msg", "rtf"].includes(ext)) {
@@ -905,6 +915,30 @@
     }
     if (!ext && /^text\//.test(String(type || ""))) return { kind: "text" };
     return { error: ext ? "Can't read ." + ext + " files." : "Can't read this kind of file." };
+  }
+
+  // Pictures for Azure OpenAI, OpenAI and Anthropic are shrunk first (cheaper, and
+  // under the 4 MB each AI Features takes): longest side at most 2,048 px.
+  const MAX_IMAGE_SIDE = 2048;
+  const MAX_SEND_IMAGE_BYTES = 4 * 1024 * 1024;
+
+  // The size a picture is drawn at: unchanged when it already fits, else scaled to
+  // MAX_IMAGE_SIDE on its longest side, keeping the shape.
+  function fitImageSize(width, height, maxSide) {
+    const max = maxSide || MAX_IMAGE_SIDE;
+    const w = Math.max(1, Math.round(Number(width) || 1));
+    const h = Math.max(1, Math.round(Number(height) || 1));
+    const longest = Math.max(w, h);
+    if (longest <= max) return { width: w, height: h, scaled: false };
+    const f = max / longest;
+    return { width: Math.max(1, Math.round(w * f)), height: Math.max(1, Math.round(h * f)), scaled: true };
+  }
+
+  // Which format a shrunk picture is saved as: JPEG stays JPEG, everything else
+  // (PNG, GIF, WEBP, BMP) becomes PNG, then JPEG at 0.85 when the PNG is over 4 MB.
+  function imageOutputType(sourceType, pngTooBig) {
+    if (/^image\/jpe?g$/i.test(String(sourceType || ""))) return "image/jpeg";
+    return pngTooBig ? "image/jpeg" : "image/png";
   }
 
   // Bytes → text, or { error: "binary" }. Sniffs a byte order mark (UTF-8 or
@@ -1279,7 +1313,7 @@
     newChatId, chatTitle, sanitizeChat, sanitizeStore, pruneStore, historyFromMessages, tabToRetire, historyDate,
     MAX_OPEN_CHATS, MAX_CLOSED_CHATS, MAX_CHAT_MESSAGES, KEEP_DAYS_CHOICES, DEFAULT_KEEP_DAYS,
     cleanRaw, rawReply,
-    classifyFile, decodeText, parseEml, fitAttachments, attachmentBlock, attachmentsText, collectAttachments, attachmentMeta,
+    classifyFile, fitImageSize, imageOutputType, decodeText, parseEml, fitAttachments, attachmentBlock, attachmentsText, collectAttachments, attachmentMeta,
     questionWithAttachments, formatSize, cleanFileName, fileExt, stripHtml,
     MAX_ATTACHMENTS, MAX_ATTACH_BYTES, ATTACH_TEXT_BUDGET,
     extractTicketIds, extractEmails, wantsAssets, formatHistory, historyToMessages, buildSystemPrompt, answerRules,
@@ -1841,10 +1875,47 @@
     return btoa(bin);
   }
 
-  // What the AI provider takes beyond text: the Copilot website uploads pictures and files.
+  // What the AI provider takes beyond text: the Copilot website uploads pictures and
+  // files; Azure OpenAI, OpenAI and Anthropic take pictures in the request (inline).
+  // An older AI Features without the field means text only.
   async function providerCaps() {
     const info = await call("ai-features", "info", {}, "AI Features");
-    return info && !info.error && info.provider === "copilotweb" && info.attachments ? info.attachments : {};
+    if (!info || info.error) return {};
+    const a = info.attachments;
+    const usable = a && (info.provider === "copilotweb" || a.inline === true);
+    return Object.assign({}, usable ? a : {}, { provider: info.provider || "" });
+  }
+
+  // Draws a picture at its sending size and returns { mediaType, data (base64), size },
+  // or throws. Pictures already small enough and in a format the APIs take go as they are.
+  async function shrinkImage(file) {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const fit = fitImageSize(bitmap.width, bitmap.height);
+      const keep = !fit.scaled && file.size <= MAX_SEND_IMAGE_BYTES && /^image\/(png|jpeg|webp)$/.test(file.type);
+      if (keep) return { mediaType: file.type, data: toBase64(new Uint8Array(await file.arrayBuffer())), size: file.size };
+      const canvas = document.createElement("canvas");
+      canvas.width = fit.width;
+      canvas.height = fit.height;
+      const ctx = canvas.getContext("2d");
+      if (/^image\/jpe?g$/i.test(file.type)) { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, fit.width, fit.height); }
+      ctx.drawImage(bitmap, 0, 0, fit.width, fit.height);
+      const blobOf = (type, q) => new Promise((res) => canvas.toBlob(res, type, q));
+      let type = imageOutputType(file.type, false);
+      let blob = await blobOf(type, 0.85);
+      if (blob && type === "image/png" && blob.size > MAX_SEND_IMAGE_BYTES) {
+        type = imageOutputType(file.type, true);
+        // Flatten onto white: JPEG has no transparency.
+        ctx.globalCompositeOperation = "destination-over";
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, fit.width, fit.height);
+        blob = await blobOf(type, 0.85);
+      }
+      if (!blob || blob.size > MAX_SEND_IMAGE_BYTES) throw new Error("Too big even after shrinking.");
+      return { mediaType: type, data: toBase64(new Uint8Array(await blob.arrayBuffer())), size: blob.size };
+    } finally {
+      if (bitmap.close) bitmap.close();
+    }
   }
 
   // Reads picked, pasted or dropped files into the active chat's chips.
@@ -1866,7 +1937,15 @@
         att.kind = c.kind;
         att.mediaType = file.type || "application/octet-stream";
         try {
-          att.data = toBase64(new Uint8Array(await file.arrayBuffer()));
+          if (c.kind === "image" && caps.inline) {
+            // Azure OpenAI, OpenAI and Anthropic: shrink, then send inside the request.
+            const small = await shrinkImage(file);
+            att.mediaType = small.mediaType;
+            att.data = small.data;
+            att.sendSize = small.size;
+          } else {
+            att.data = toBase64(new Uint8Array(await file.arrayBuffer()));
+          }
           if (c.kind === "image" && typeof URL !== "undefined" && URL.createObjectURL) att.thumb = URL.createObjectURL(file);
         } catch {
           att.error = "Couldn't read this file.";
@@ -2063,7 +2142,9 @@
       if (info.error) throw new Error(info.error);
       lastProvider = info.provider || "";
       const website = info.provider === "copilotweb";
-      if (nativeFiles.length && !(website && info.attachments && (info.attachments.images || info.attachments.files))) {
+      const inline = info.tools === true && !!(info.attachments && info.attachments.inline && info.attachments.images);
+      if (nativeFiles.length && !(inline && nativeFiles.every((f) => f.kind === "image")) &&
+          !(website && info.attachments && (info.attachments.images || info.attachments.files))) {
         throw new Error("The AI provider has changed and can't take pictures or files any more. Remove them and ask again.");
       }
       if (website) {
@@ -2095,6 +2176,7 @@
           system: buildSystemPrompt(Object.assign({ siteName, today, openTicketId: openId }, promptSettings)),
           history: pastTurns,
           question: questionWithAttachments(question, fitted),
+          images: nativeFiles.filter((f) => f.kind === "image").map((f) => ({ mediaType: f.mediaType, data: f.data, name: f.name })),
           tools: target.tools,
         }, {
           chat: function (req) {
@@ -2110,7 +2192,9 @@
         });
         if (stale()) return;
         answer = result.text;
-        fetched = attachedList(fitted).concat(result.fetched);
+        fetched = attachedList(fitted).concat(
+          nativeFiles.map((f) => ({ tool: "attachment", label: "Picture sent to the AI: " + f.name + " (" + formatSize(f.sendSize || f.size) + ")", link: "", error: "" })),
+          result.fetched);
         raw = result.raw;
       } else {
         // Gather what the question names, then let the AI ask for more.

@@ -226,6 +226,18 @@ describe("panel layout: Customize Layout rules", () => {
     expect(P.reorderWithin(["a", "b", "c"], ["b"], "a", -4)).toEqual(["a", "b", "c"]);
   });
 
+  test("dropIndexRows picks the row by y, then counts by x", () => {
+    const box = (l, t) => ({ left: l, right: l + 40, top: t, bottom: t + 20 });
+    const rects = [box(0, 0), box(40, 0), box(80, 0), box(0, 20), box(40, 20)];
+    expect(P.dropIndexRows(rects, 50, 5)).toBe(1);
+    expect(P.dropIndexRows(rects, 500, 5)).toBe(3);
+    expect(P.dropIndexRows(rects, 5, 25)).toBe(3);
+    expect(P.dropIndexRows(rects, 500, 25)).toBe(5);
+    expect(P.dropIndexRows(rects, 500, 999)).toBe(5);
+    expect(P.dropIndexRows(rects, 5, -10)).toBe(0);
+    expect(P.dropIndexRows([], 5, 5)).toBe(0);
+  });
+
   test("dropIndex counts the items whose middle is left of the pointer", () => {
     expect(P.dropIndex([10, 50, 90], 0)).toBe(0);
     expect(P.dropIndex([10, 50, 90], 30)).toBe(1);

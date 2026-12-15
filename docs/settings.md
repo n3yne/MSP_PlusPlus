@@ -8,6 +8,10 @@ The left-hand list has two groups. **App** holds six pages: [General](#general),
 
 *Before MSP++ 0.8.18, the six App pages were one long General page, and Manage Plugins was called Plugins.*
 
+### Finding a setting
+
+*MSP++ 0.8.18 and later.* Type in the **Search settings** box at the top of the left list (or press `Ctrl+F` in Settings). It searches every App page and every plugin tab, including settings you can't see because their page is closed, and lists matches with the page and section each is on. Click one, or press `Enter` for the first, to jump to it; the setting is highlighted for a moment. `Esc` clears the box. Turned-off plugins are listed by name too, so you can find and turn them on. `Ctrl+K` also has a command for each page and section, such as **Settings: Tray and Startup**.
+
 ### Links in Settings
 
 Settings never leaves its own page. From MSP++ 0.8.11, a web link clicked anywhere in Settings, including in a plugin's settings tab, opens in a [pop-out window](browser.md#open-in-new-window) instead, so Settings stays where it was. **Keep Pop-Out Windows on Top** applies to these windows too. Links that aren't web pages (files on this PC, for example) are blocked. Before 0.8.11, links opened in your default browser or did nothing.

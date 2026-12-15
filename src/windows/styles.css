@@ -940,7 +940,7 @@ body.settings-page {
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  padding: 10px 0;
+  padding: 0 0 10px;
   overflow-y: auto;
 }
 
@@ -976,6 +976,96 @@ body.settings-page {
 }
 
 /* "App" and "Plugins" labels in the left list (not buttons). */
+.settings-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 10px 6px;
+  background: var(--header-bg);
+}
+
+.settings-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.settings-search-input:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: -1px;
+}
+
+.settings-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-search-result {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.settings-search-result:hover,
+.settings-search-result:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.settings-search-result-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-search-result-crumb {
+  display: block;
+  font-size: 11px;
+  color: var(--primary);
+}
+
+.settings-search-result-desc {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.settings-search-empty {
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* The setting a search result jumped to: a ring that fades out. */
+.settings-flash {
+  animation: settings-flash 1.6s ease-out;
+  border-radius: 4px;
+}
+
+@keyframes settings-flash {
+  0%, 40% { outline: 2px solid var(--primary); outline-offset: 3px; }
+  100% { outline: 2px solid transparent; outline-offset: 3px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-flash { animation: none; outline: 2px solid var(--primary); outline-offset: 3px; }
+}
+
 .settings-nav-heading {
   padding: 10px 16px 3px 14px;
   font-size: 10px;

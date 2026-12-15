@@ -684,6 +684,8 @@ const heading = await window.pluginAPI.browser.executeInActiveTab(
 
 ## Settings window component (`settings.js`)
 
+*App 0.8.18 and later.* The Settings window's search box finds a plugin's settings by reading its panel, so build it with the core classes (`settings-section-title`, `settings-toggle` with `settings-toggle-label`, `settings-field` with `settings-field-label`, and a `settings-description` paragraph right after the control). Add `data-search-keywords="other words people might type"` to a control (or its row) to make it findable by words that aren't in its label. Anything inside an element with the `hidden` attribute or `display: none` is skipped.
+
 The settings file is a plain browser-environment script injected into the Settings window. Use it to add a nav item and content panel to the Settings UI.
 
 ```js

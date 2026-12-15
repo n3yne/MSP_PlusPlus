@@ -11,6 +11,9 @@
     <div class="settings-layout">
 
       <nav class="settings-nav" aria-label="Settings categories">
+        <div class="settings-search">
+          <input type="search" id="settings-search" class="settings-search-input" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false" />
+        </div>
         <div class="settings-nav-heading">App</div>
         <button type="button" class="settings-nav-item active" data-panel="general">General</button>
         <button type="button" class="settings-nav-item" data-panel="tabs">Tabs &amp; Windows</button>
@@ -24,6 +27,11 @@
 
       <!-- Right content panels -->
       <div class="settings-content">
+
+        <!-- Search results (shown while the search box has text; not a nav page) -->
+        <div class="settings-panel" id="panel-search">
+          <div id="settings-search-results" class="settings-search-results" role="list"></div>
+        </div>
 
         <!-- General: start page, appearance, tray and startup -->
         <div class="settings-panel active" id="panel-general">
@@ -46,7 +54,7 @@
             </p>
 
             <label class="settings-toggle settings-toggle-spaced">
-              <input type="checkbox" id="setting-restore-tabs" />
+              <input type="checkbox" id="setting-restore-tabs" data-search-keywords="session reopen startup" />
               <span class="settings-toggle-slider"></span>
               <span class="settings-toggle-label">Restore Tabs from Last Session</span>
             </label>
@@ -60,7 +68,7 @@
             <h3 class="settings-section-title">Appearance</h3>
 
             <label class="settings-toggle">
-              <input type="checkbox" id="setting-theme" />
+              <input type="checkbox" id="setting-theme" data-search-keywords="theme dark mode colour" />
               <span class="settings-toggle-slider"></span>
               <span class="settings-toggle-label">Light Mode</span>
             </label>
@@ -73,7 +81,7 @@
             <h3 class="settings-section-title">Tray and Startup</h3>
 
             <label class="settings-toggle">
-              <input type="checkbox" id="setting-close-to-tray" />
+              <input type="checkbox" id="setting-close-to-tray" data-search-keywords="minimize close background system tray" />
               <span class="settings-toggle-slider"></span>
               <span class="settings-toggle-label">Keep Running in the Tray</span>
             </label>
@@ -257,7 +265,7 @@
             <h3 class="settings-section-title">Microsoft Sign-In</h3>
 
             <label class="settings-toggle">
-              <input type="checkbox" id="setting-windows-sso" />
+              <input type="checkbox" id="setting-windows-sso" data-search-keywords="device sign-on single sign-on sso passkey windows hello conditional access" />
               <span class="settings-toggle-slider"></span>
               <span class="settings-toggle-label">Use Windows Device Sign-On</span>
             </label>
@@ -279,7 +287,7 @@
             </p>
 
             <div class="plugin-import-row settings-update-row">
-              <button type="button" id="btn-clear-site-permissions" class="btn btn-small btn-secondary">
+              <button type="button" id="btn-clear-site-permissions" data-search-keywords="microphone camera location notifications clipboard reset" class="btn btn-small btn-secondary">
                 Forget Saved Answers
               </button>
               <span id="site-permissions-status" class="plugin-import-status"></span>
@@ -507,6 +515,7 @@
     <script src="../shared/plugin-categories.js"></script>
     <script src="../shared/plugin-stages.js"></script>
     <script src="../shared/settings-pages.js"></script>
+    <script src="../shared/settings-search.js"></script>
     <script src="settings_renderer.js"></script>
   </body>
 </html>

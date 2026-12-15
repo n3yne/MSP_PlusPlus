@@ -46,7 +46,7 @@
 
     async function show(button) {
       hide();
-      let history = null;
+      let history;
       try { history = await opts.getHistory(); } catch { history = null; }
       if (!history) return;
       const items = buildItems(history.entries, history.index);

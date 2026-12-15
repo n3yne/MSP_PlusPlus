@@ -22,6 +22,7 @@ const Logger = require("./logger");
 const Diagnostics = require("./diagnostics");
 const { createNetFetch } = require("./net-fetch");
 const Profiles = require("../shared/profiles");
+const SettingsPages = require("../shared/settings-pages");
 const { createProfileSessions } = require("./profile-sessions");
 const TrayStartup = require("./tray-startup");
 
@@ -704,17 +705,17 @@ function openInMainTab(url, openerId, background, partition) {
   }
 }
 
-// Settings > General > "Keep Pop-Out Windows on Top". Kept here because
+// Settings > Tabs & Windows > "Keep Pop-Out Windows on Top". Kept here because
 // createChildBrowserWindow is synchronous; applyCoreWindowSettings updates it.
 let popOutAlwaysOnTop = false;
 
-// The settings device sign-on depends on: Settings > General > "Use Windows
+// The settings device sign-on depends on: Settings > Sign-In & Permissions > "Use Windows
 // Device Sign-On" (on by default) and each sign-in profile's own switch. Read
 // for every Microsoft sign-in page load in tabs and pop-outs; see
 // installSiteUserAgent and Profiles.deviceSignOnFor.
 let signOnSettings = { windowsDeviceSignOn: true, profiles: [], temporaryProfileDeviceSignOn: true };
 
-// Settings > General > "Update Plugins To" and the per-plugin overrides, read by
+// Settings > Updates > "Update Plugins To" and the per-plugin overrides, read by
 // the plugin directory to hold back updates below the chosen release stage.
 let pluginStageSettings = { pluginUpdateStage: PluginStages.DEFAULT_UPDATE_STAGE, pluginUpdateStageOverrides: {} };
 
@@ -1466,16 +1467,11 @@ function saveMainWindowState(bounds, maximized) {
   }
 }
 
-// target (optional): the part of Settings to show, { panel: "general" | "plugins" }
-// or { plugin: "<plugin id>" } for that plugin's tab. From the command palette.
+// target (optional): the part of Settings to show, { panel, section? } for one
+// of the pages in src/shared/settings-pages.js (or "plugins" / "browse"), or
+// { plugin: "<plugin id>" } for that plugin's tab. From the command palette.
 function settingsTarget(target) {
-  if (!target || typeof target !== "object") return null;
-  if (["general", "plugins", "browse"].includes(target.panel)) {
-    // section: a part of the panel to scroll to (Settings > General > Profiles).
-    return target.panel === "general" && target.section === "profiles" ? { panel: "general", section: "profiles" } : { panel: target.panel };
-  }
-  if (typeof target.plugin === "string" && /^[a-z0-9][a-z0-9_-]{0,62}$/.test(target.plugin)) return { plugin: target.plugin };
-  return null;
+  return SettingsPages.normalizeTarget(target);
 }
 
 // Settings is a single page with no back button, so nothing may ever replace it.
@@ -2239,14 +2235,14 @@ function registerIpcHandlers() {
   // status; the same status is also pushed to the windows as "app-update-status".
   electron.ipcMain.handle("check-for-updates", () => (updater ? updater.check() : null));
 
-  // Settings > General > Site Permissions: how many answers are saved, and reset.
+  // Settings > Sign-In & Permissions > Site Permissions: how many answers are saved, and reset.
   electron.ipcMain.handle("get-site-permissions", () =>
     (permissionPolicy ? permissionPolicy.summary() : { answers: 0, sites: 0 }));
   electron.ipcMain.handle("clear-site-permissions", () => {
     if (permissionPolicy) permissionPolicy.clear();
     return { answers: 0, sites: 0 };
   });
-  // Settings > General: whether device sign-on works in this build (Windows, addon
+  // Settings > Sign-In & Permissions: whether device sign-on works in this build (Windows, addon
   // loaded) and whether this PC has a proof to send.
   electron.ipcMain.handle("windows-sso-status", async () => {
     const sso = WindowsSso.getShared();
@@ -2267,7 +2263,7 @@ function registerIpcHandlers() {
     return true;
   });
   electron.ipcMain.handle("get-update-status", () => (updater ? updater.getStatus() : null));
-  // Settings > General > Troubleshooting.
+  // Settings > Backup & Help > Troubleshooting.
   electron.ipcMain.handle("copy-diagnostics", () => copyDiagnostics());
   electron.ipcMain.handle("open-log-folder", () => openLogFolder());
   electron.ipcMain.handle("get-log-info", () => ({ file: log.file || "" }));
@@ -2303,7 +2299,7 @@ function siteUrlFilter(hosts, exactHosts) {
 // Windows sign-in instead of asking for something the page can't do.
 //
 // Each sign-in profile's session gets the same listener. Device sign-on also
-// follows the profile's own switch (Settings > General > Profiles).
+// follows the profile's own switch (Settings > Sign-In & Permissions > Sign-In Profiles).
 function installSiteUserAgent() {
   if (profileSessions) profileSessions.forEach(installSiteUserAgentOn);
 }
@@ -2477,7 +2473,7 @@ function registerProfileIpcHandlers() {
     if (!fromMainWindow(event) || !Profiles.isTempPartition(partition)) return;
     scheduleTemporaryCleanup(partition);
   });
-  // Settings > General > Profiles > Delete: wipes the sign-ins of a profile
+  // Settings > Sign-In & Permissions > Sign-In Profiles > Delete: wipes the sign-ins of a profile
   // already removed from the settings.
   electron.ipcMain.handle("profile-forget-data", async (event, id) => {
     if (!fromSettingsWindow(event) || !Profiles.isProfileId(id)) return { success: false };

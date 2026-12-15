@@ -473,7 +473,7 @@ function buildPluginApi(pluginId, ipcMain) {
     },
 
     // Offers this plugin's data (saved notes, say) as an optional part of
-    // Settings → General → Export Settings. exportData() returns something JSON
+    // Settings → Backup & Help → Export Settings. exportData() returns something JSON
     // can hold; importData(data) gets it back on the other PC (it must check
     // everything: the file may have been edited) and returns a short sentence
     // saying what it did. One registration per plugin; a later call replaces it.

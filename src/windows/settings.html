@@ -10,20 +10,26 @@
   <body class="settings-page">
     <div class="settings-layout">
 
-      <!-- Left category nav -->
       <nav class="settings-nav" aria-label="Settings categories">
+        <div class="settings-nav-heading">App</div>
         <button type="button" class="settings-nav-item active" data-panel="general">General</button>
-        <button type="button" class="settings-nav-item" data-panel="plugins">Plugins <span id="nav-plugin-update-count" class="plugin-update-count" hidden></span></button>
+        <button type="button" class="settings-nav-item" data-panel="tabs">Tabs &amp; Windows</button>
+        <button type="button" class="settings-nav-item" data-panel="side-panel">Side Panel</button>
+        <button type="button" class="settings-nav-item" data-panel="sign-in">Sign-In &amp; Permissions</button>
+        <button type="button" class="settings-nav-item" data-panel="updates">Updates</button>
+        <button type="button" class="settings-nav-item" data-panel="backup">Backup &amp; Help</button>
+        <div class="settings-nav-heading">Plugins</div>
+        <button type="button" class="settings-nav-item" data-panel="plugins">Manage Plugins <span id="nav-plugin-update-count" class="plugin-update-count" hidden></span></button>
       </nav>
 
       <!-- Right content panels -->
       <div class="settings-content">
 
-        <!-- General panel: Navigation + Features -->
+        <!-- General: start page, appearance, tray and startup -->
         <div class="settings-panel active" id="panel-general">
 
-          <div class="settings-section">
-            <h3 class="settings-section-title">Navigation</h3>
+          <div class="settings-section" id="section-start">
+            <h3 class="settings-section-title">Start Page</h3>
             <div class="settings-field settings-field-column">
               <label class="settings-field-label" for="setting-default-url">Home URL</label>
               <input
@@ -48,76 +54,10 @@
               When the app starts, reopen the tabs that were open when it last closed. Turn it off to
               start on the Home URL instead. Pinned tabs always come back.
             </p>
-
-            <label class="settings-toggle settings-toggle-spaced">
-              <input type="checkbox" id="setting-link-click-background" />
-              <span class="settings-toggle-slider"></span>
-              <span class="settings-toggle-label">Middle-Click Opens Links in Background</span>
-            </label>
-            <p class="settings-description">
-              When you middle-click (or Ctrl+click) a link on a page, open it in a new tab
-              but stay on the tab you're on, like Chrome. Turn it off to switch to the new tab straight away.
-            </p>
-
-            <label class="settings-toggle settings-toggle-spaced">
-              <input type="checkbox" id="setting-pop-out-on-top" />
-              <span class="settings-toggle-slider"></span>
-              <span class="settings-toggle-label">Keep Pop-Out Windows on Top</span>
-            </label>
-            <p class="settings-description">
-              Keep windows opened with <strong>Open in New Window</strong> in front of other windows,
-              including the main MSP++ window. Changing this also applies to windows already open.
-            </p>
-
-            <label class="settings-toggle settings-toggle-spaced">
-              <input type="checkbox" id="setting-unread-tab-badges" />
-              <span class="settings-toggle-slider"></span>
-              <span class="settings-toggle-label">Unread Badge on Tabs</span>
-            </label>
-            <p class="settings-description">
-              Put a dot on a background tab when its page changes on its own, such as a new reply
-              changing the page title. The dot goes when you switch to the tab.
-            </p>
-
-            <label class="settings-toggle settings-toggle-spaced">
-              <input type="checkbox" id="setting-site-tab-colors" />
-              <span class="settings-toggle-slider"></span>
-              <span class="settings-toggle-label">Colour Tabs by Site</span>
-            </label>
-            <p class="settings-description">
-              Put a coloured stripe along the top of tabs open on a site, such as Freshservice or
-              ConnectWise Manage, so you can tell them apart at a glance. Pick each site's colour below.
-            </p>
-            <div id="site-tab-color-list" class="site-color-list"></div>
           </div>
 
-          <div class="settings-section" id="profiles-section">
-            <h3 class="settings-section-title">Sign-In Profiles</h3>
-            <p class="settings-description settings-description-field settings-description-field-spaced">
-              Each profile keeps its own sign-ins, so you can be signed in to the same site with two accounts at
-              once, such as your own Microsoft 365 admin account in one tab and a customer&#39;s tenant in another.
-              Tabs start on <strong>Default</strong>. Pick a profile with the <strong>&#9662;</strong> beside the
-              new tab button, or right-click a tab and choose <strong>Reopen in Profile</strong>. Links and
-              sign-in windows opened from a tab stay in its profile, and a coloured letter on the tab shows which
-              one it is.
-            </p>
-
-            <div id="profile-list" class="profile-list"></div>
-
-            <div class="plugin-import-row settings-update-row">
-              <button type="button" id="btn-add-profile" class="btn btn-small btn-secondary">Add Profile</button>
-              <span id="profile-status" class="plugin-import-status"></span>
-            </div>
-
-            <p class="settings-description settings-description-field">
-              <strong>Temporary</strong> (Ctrl+Shift+N) is a profile for one-off sign-ins: nothing is saved,
-              and everything is forgotten when you close its last tab. Deleting a profile signs it out of
-              everything and closes its tabs.
-            </p>
-          </div>
-
-          <div class="settings-section">
-            <h3 class="settings-section-title">Appearance &amp; Features</h3>
+          <div class="settings-section" id="section-appearance">
+            <h3 class="settings-section-title">Appearance</h3>
 
             <label class="settings-toggle">
               <input type="checkbox" id="setting-theme" />
@@ -127,68 +67,9 @@
             <p class="settings-description">
               Switch between the default dark color scheme and a light color scheme.
             </p>
-
-            <label class="settings-toggle settings-toggle-spaced">
-              <input type="checkbox" id="setting-side-panel" />
-              <span class="settings-toggle-slider"></span>
-              <span class="settings-toggle-label">Side Panel</span>
-            </label>
-            <p class="settings-description">
-              Show the side panel. Plugins add their tabs to it, such as
-              Notes from Note Backup and Search from Ticket Search.
-            </p>
-
-            <div class="settings-field">
-              <label class="settings-field-label" for="setting-side-panel-side">Side Panel Position</label>
-              <select id="setting-side-panel-side" class="settings-select-input">
-                <option value="right">Right</option>
-                <option value="left">Left</option>
-              </select>
-            </div>
-            <p class="settings-description">
-              Which side of the window the side panel is on. You can also use Ctrl+K and type
-              &ldquo;side panel&rdquo;.
-            </p>
-
-            <div class="settings-field">
-              <button type="button" id="btn-customize-layout" class="btn btn-small btn-secondary">Customize Layout&hellip;</button>
-            </div>
-            <p class="settings-description">
-              Drag side panel tabs between the two side panels and rearrange the items in the bar above the
-              tabs. The change shows in the main window while you do it; <strong>Done</strong> keeps it and
-              <strong>Cancel</strong> goes back.
-            </p>
-
-            <label class="settings-toggle settings-toggle-spaced">
-              <input type="checkbox" id="setting-side-panel-tab-scroll" />
-              <span class="settings-toggle-slider"></span>
-              <span class="settings-toggle-label">Scroll Side Panel Tabs</span>
-            </label>
-            <p class="settings-description">
-              Keep the side panel's tabs on one row and scroll through them with the arrow buttons or
-              the mouse wheel. Turn it off to wrap the tabs onto more rows so they are all visible.
-            </p>
-
           </div>
 
-          <!-- Shown only where device sign-on works (Windows, addon built) -->
-          <div class="settings-section" id="windows-sso-section" hidden>
-            <h3 class="settings-section-title">Microsoft Sign-In</h3>
-
-            <label class="settings-toggle">
-              <input type="checkbox" id="setting-windows-sso" />
-              <span class="settings-toggle-slider"></span>
-              <span class="settings-toggle-label">Use Windows Device Sign-On</span>
-            </label>
-            <p class="settings-description">
-              Sign in to Microsoft the way Edge does: Windows vouches for this PC and your work account, so
-              sign-in rules that need a company device, a passkey or Windows Hello let you in. Applies to tabs,
-              pop-out windows and the Copilot window. The proof only goes to Microsoft&#39;s sign-in page.
-            </p>
-            <p class="settings-description" id="windows-sso-state"></p>
-          </div>
-
-          <div class="settings-section">
+          <div class="settings-section" id="section-tray">
             <h3 class="settings-section-title">Tray and Startup</h3>
 
             <label class="settings-toggle">
@@ -230,8 +111,188 @@
             </p>
           </div>
 
-          <div class="settings-section">
-            <h3 class="settings-section-title">Updates</h3>
+        </div><!-- #panel-general -->
+
+        <!-- Tabs &amp; Windows: links, pop-outs and the tab bar -->
+        <div class="settings-panel" id="panel-tabs">
+
+          <div class="settings-section" id="section-links">
+            <h3 class="settings-section-title">Links and Pop-Outs</h3>
+
+            <label class="settings-toggle">
+              <input type="checkbox" id="setting-link-click-background" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Middle-Click Opens Links in Background</span>
+            </label>
+            <p class="settings-description">
+              When you middle-click (or Ctrl+click) a link on a page, open it in a new tab
+              but stay on the tab you're on, like Chrome. Turn it off to switch to the new tab straight away.
+            </p>
+
+            <label class="settings-toggle settings-toggle-spaced">
+              <input type="checkbox" id="setting-pop-out-on-top" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Keep Pop-Out Windows on Top</span>
+            </label>
+            <p class="settings-description">
+              Keep windows opened with <strong>Open in New Window</strong> in front of other windows,
+              including the main MSP++ window. Changing this also applies to windows already open.
+            </p>
+
+            <p class="settings-description" id="tabs-see-also-bookmarks" hidden>
+              See also: <a href="#" data-settings-target='{"plugin":"bookmarks-bar"}'>Bookmarks Bar</a> has its own setting for middle-clicking a bookmark.
+            </p>
+          </div>
+
+          <div class="settings-section" id="section-tab-bar">
+            <h3 class="settings-section-title">Tab Bar</h3>
+
+            <label class="settings-toggle">
+              <input type="checkbox" id="setting-unread-tab-badges" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Unread Badge on Tabs</span>
+            </label>
+            <p class="settings-description">
+              Put a dot on a background tab when its page changes on its own, such as a new reply
+              changing the page title. The dot goes when you switch to the tab.
+            </p>
+
+            <label class="settings-toggle settings-toggle-spaced">
+              <input type="checkbox" id="setting-site-tab-colors" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Colour Tabs by Site</span>
+            </label>
+            <p class="settings-description">
+              Put a coloured stripe along the top of tabs open on a site, such as Freshservice or
+              ConnectWise Manage, so you can tell them apart at a glance. Pick each site's colour below.
+            </p>
+            <div id="site-tab-color-list" class="site-color-list"></div>
+          </div>
+
+        </div><!-- #panel-tabs -->
+
+        <!-- Side Panel: position, tabs and layout -->
+        <div class="settings-panel" id="panel-side-panel">
+
+          <div class="settings-section" id="section-side-panel">
+            <h3 class="settings-section-title">Side Panel</h3>
+
+            <label class="settings-toggle">
+              <input type="checkbox" id="setting-side-panel" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Side Panel</span>
+            </label>
+            <p class="settings-description">
+              Show the side panel. Plugins add their tabs to it, such as
+              Notes from Note Backup and Search from Ticket Search.
+            </p>
+
+            <div class="settings-field">
+              <label class="settings-field-label" for="setting-side-panel-side">Side Panel Position</label>
+              <select id="setting-side-panel-side" class="settings-select-input">
+                <option value="right">Right</option>
+                <option value="left">Left</option>
+              </select>
+            </div>
+            <p class="settings-description">
+              Which side of the window the side panel is on. You can also use Ctrl+K and type
+              &ldquo;side panel&rdquo;.
+            </p>
+
+            <label class="settings-toggle settings-toggle-spaced">
+              <input type="checkbox" id="setting-side-panel-tab-scroll" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Scroll Side Panel Tabs</span>
+            </label>
+            <p class="settings-description">
+              Keep the side panel's tabs on one row and scroll through them with the arrow buttons or
+              the mouse wheel. Turn it off to wrap the tabs onto more rows so they are all visible.
+            </p>
+          </div>
+
+          <div class="settings-section" id="section-layout">
+            <h3 class="settings-section-title">Layout</h3>
+
+            <div class="settings-field">
+              <button type="button" id="btn-customize-layout" class="btn btn-small btn-secondary">Customize Layout&hellip;</button>
+            </div>
+            <p class="settings-description">
+              Drag side panel tabs between the two side panels and rearrange the items in the bar above the
+              tabs. The change shows in the main window while you do it; <strong>Done</strong> keeps it and
+              <strong>Cancel</strong> goes back.
+            </p>
+          </div>
+
+        </div><!-- #panel-side-panel -->
+
+        <!-- Sign-In &amp; Permissions: profiles, Microsoft sign-in, site permissions -->
+        <div class="settings-panel" id="panel-sign-in">
+
+          <div class="settings-section" id="profiles-section">
+            <h3 class="settings-section-title">Sign-In Profiles</h3>
+            <p class="settings-description settings-description-field settings-description-field-spaced">
+              Each profile keeps its own sign-ins, so you can be signed in to the same site with two accounts at
+              once, such as your own Microsoft 365 admin account in one tab and a customer&#39;s tenant in another.
+              Tabs start on <strong>Default</strong>. Pick a profile with the <strong>&#9662;</strong> beside the
+              new tab button, or right-click a tab and choose <strong>Reopen in Profile</strong>. Links and
+              sign-in windows opened from a tab stay in its profile, and a coloured letter on the tab shows which
+              one it is.
+            </p>
+
+            <div id="profile-list" class="profile-list"></div>
+
+            <div class="plugin-import-row settings-update-row">
+              <button type="button" id="btn-add-profile" class="btn btn-small btn-secondary">Add Profile</button>
+              <span id="profile-status" class="plugin-import-status"></span>
+            </div>
+
+            <p class="settings-description settings-description-field">
+              <strong>Temporary</strong> (Ctrl+Shift+N) is a profile for one-off sign-ins: nothing is saved,
+              and everything is forgotten when you close its last tab. Deleting a profile signs it out of
+              everything and closes its tabs.
+            </p>
+          </div>
+
+          <div class="settings-section" id="windows-sso-section" hidden>
+            <h3 class="settings-section-title">Microsoft Sign-In</h3>
+
+            <label class="settings-toggle">
+              <input type="checkbox" id="setting-windows-sso" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Use Windows Device Sign-On</span>
+            </label>
+            <p class="settings-description">
+              Sign in to Microsoft the way Edge does: Windows vouches for this PC and your work account, so
+              sign-in rules that need a company device, a passkey or Windows Hello let you in. Applies to tabs,
+              pop-out windows and the Copilot window. The proof only goes to Microsoft&#39;s sign-in page.
+            </p>
+            <p class="settings-description" id="windows-sso-state"></p>
+          </div>
+
+          <div class="settings-section" id="section-permissions">
+            <h3 class="settings-section-title">Site Permissions</h3>
+            <h3 class="settings-section-title">Site Permissions</h3>
+            <p class="settings-description settings-description-field settings-description-field-spaced">
+              A site in a tab has to ask before it uses your microphone, camera, location, notifications or
+              clipboard, or opens a link in another program. Your Allow or Block answer is remembered for that
+              site. Forget the saved answers to be asked again.
+            </p>
+
+            <div class="plugin-import-row settings-update-row">
+              <button type="button" id="btn-clear-site-permissions" class="btn btn-small btn-secondary">
+                Forget Saved Answers
+              </button>
+              <span id="site-permissions-status" class="plugin-import-status"></span>
+            </div>
+          </div>
+
+        </div><!-- #panel-sign-in -->
+
+        <!-- Updates: the app and its plugins -->
+        <div class="settings-panel" id="panel-updates">
+
+          <div class="settings-section" id="section-app-updates">
+            <h3 class="settings-section-title">App Updates</h3>
 
             <label class="settings-toggle">
               <input type="checkbox" id="setting-auto-update" />
@@ -253,23 +314,42 @@
             </div>
           </div>
 
-          <div class="settings-section">
-            <h3 class="settings-section-title">Site Permissions</h3>
-            <p class="settings-description settings-description-field settings-description-field-spaced">
-              A site in a tab has to ask before it uses your microphone, camera, location, notifications or
-              clipboard, or opens a link in another program. Your Allow or Block answer is remembered for that
-              site. Forget the saved answers to be asked again.
+          <div class="settings-section" id="section-plugin-updates">
+            <h3 class="settings-section-title">Plugin Updates</h3>
+
+            <label class="settings-toggle">
+              <input type="checkbox" id="setting-plugin-auto-update" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Install Plugin Updates Automatically</span>
+            </label>
+            <p class="settings-description">
+              MSP++ checks the plugin directory 30 seconds after it starts and once a day. With this on, updates for
+              your plugins download by themselves and apply the next time you start MSP++. With it off, they're
+              listed in Manage Plugins and in the notifications.
             </p>
 
-            <div class="plugin-import-row settings-update-row">
-              <button type="button" id="btn-clear-site-permissions" class="btn btn-small btn-secondary">
-                Forget Saved Answers
-              </button>
-              <span id="site-permissions-status" class="plugin-import-status"></span>
+            <div class="settings-field plugin-update-stage-field">
+              <label class="settings-field-label" for="setting-plugin-update-stage">Update Plugins To</label>
+              <select id="setting-plugin-update-stage" class="settings-select-input"></select>
             </div>
+            <p class="settings-description">
+              Plugins can be marked pre-alpha, alpha, beta, RC (release candidate) or stable. An update below the
+              stage you pick here isn't announced or installed automatically; you stay on the version you have until
+              one at your stage comes out. You can still install it yourself from Manage Plugins. A plugin's own
+              settings tab can change this for that plugin.
+            </p>
+
+            <p class="settings-description">
+              <a href="#" data-settings-target='{"panel":"browse"}'>See available plugin updates</a>
+            </p>
           </div>
 
-          <div class="settings-section">
+        </div><!-- #panel-updates -->
+
+        <!-- Backup &amp; Help: move settings, troubleshooting -->
+        <div class="settings-panel" id="panel-backup">
+
+          <div class="settings-section" id="section-transfer">
             <h3 class="settings-section-title">Move Settings to Another PC</h3>
             <p class="settings-description settings-description-field settings-description-field-spaced">
               Export your settings to a file, then import it in MSP++ on the other PC. The file has your app and
@@ -297,7 +377,7 @@
             </div>
           </div>
 
-          <div class="settings-section">
+          <div class="settings-section" id="section-troubleshooting">
             <h3 class="settings-section-title">Troubleshooting</h3>
             <p class="settings-description settings-description-field settings-description-field-spaced">
               MSP++ keeps a log of warnings and errors from the app, its plugins and the sites in your tabs.
@@ -316,7 +396,7 @@
             </div>
           </div>
 
-        </div><!-- #panel-general -->
+        </div><!-- #panel-backup -->
 
         <!-- Plugins panel -->
         <div class="settings-panel" id="panel-plugins">
@@ -392,32 +472,15 @@
 
               <div id="plugin-browse-list" class="plugin-list"></div>
 
-              <label class="settings-toggle">
-                <input type="checkbox" id="setting-plugin-auto-update" />
-                <span class="settings-toggle-slider"></span>
-                <span class="settings-toggle-label">Install Plugin Updates Automatically</span>
-              </label>
               <p class="settings-description">
-                MSP++ checks the plugin directory 30 seconds after it starts and once a day. With this on, updates for
-                your plugins download by themselves and apply the next time you start MSP++. With it off, they're
-                listed here and in the notifications.
+                Update settings (automatic installs and which stage to update to) are under
+                <a href="#" data-settings-target='{"panel":"updates","section":"section-plugin-updates"}'>Updates</a>.
               </p>
 
               <!-- Starts collapsed every time Settings opens. -->
               <details id="plugin-browse-advanced" class="plugin-advanced">
                 <summary class="plugin-advanced-summary">Advanced settings</summary>
                 <div class="plugin-advanced-body">
-                  <div class="settings-field plugin-update-stage-field">
-                    <label class="settings-field-label" for="setting-plugin-update-stage">Update Plugins To</label>
-                    <select id="setting-plugin-update-stage" class="settings-select-input"></select>
-                  </div>
-                  <p class="settings-description">
-                    Plugins can be marked pre-alpha, alpha, beta, RC (release candidate) or stable. An update below the
-                    stage you pick here isn't announced or installed automatically; you stay on the version you have until
-                    one at your stage comes out. You can still install it yourself from the list above. A plugin's own
-                    settings tab can change this for that plugin.
-                  </p>
-
                   <label class="settings-toggle plugin-show-deprecated-toggle">
                     <input type="checkbox" id="setting-plugin-show-deprecated" />
                     <span class="settings-toggle-slider"></span>
@@ -443,6 +506,7 @@
     <script src="../shared/profiles.js"></script>
     <script src="../shared/plugin-categories.js"></script>
     <script src="../shared/plugin-stages.js"></script>
+    <script src="../shared/settings-pages.js"></script>
     <script src="settings_renderer.js"></script>
   </body>
 </html>

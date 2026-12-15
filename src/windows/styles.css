@@ -933,8 +933,8 @@ body.settings-page {
 }
 
 .settings-nav {
-  width: 156px;
-  min-width: 130px;
+  width: 176px;
+  min-width: 150px;
   flex-shrink: 0;
   background: var(--header-bg);
   border-right: 1px solid var(--border);
@@ -947,7 +947,7 @@ body.settings-page {
 .settings-nav-item {
   display: block;
   width: 100%;
-  padding: 9px 16px;
+  padding: 7px 16px;
   text-align: left;
   background: none;
   border: none;
@@ -971,8 +971,29 @@ body.settings-page {
 }
 
 .settings-nav-subitem {
-  padding-left: 26px;
+  padding: 6px 16px 6px 26px;
   font-size: 12px;
+}
+
+/* "App" and "Plugins" labels in the left list (not buttons). */
+.settings-nav-heading {
+  padding: 10px 16px 3px 14px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  opacity: 0.8;
+  user-select: none;
+}
+
+.settings-nav-heading:not(:first-child) {
+  margin-top: 8px;
+}
+
+/* A plugin that's turned off stays in the list, dimmed. */
+.settings-nav-subitem.plugin-off:not(.active) {
+  opacity: 0.55;
 }
 
 .settings-content {
@@ -2451,7 +2472,7 @@ body[data-theme="light"] .plugin-badge-stage-stable    { color: #1e8449; }
   color: #e74c3c;
 }
 
-/* Settings > General > Move Settings: plugin data to include in an export */
+/* Settings > Backup & Help > Move Settings: plugin data to include in an export */
 .settings-transfer-data {
   margin-bottom: 10px;
 }

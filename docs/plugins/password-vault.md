@@ -122,7 +122,7 @@ Needs a MSP++ release newer than 0.8.13 beta 1 (the one that adds `api.windowsPa
 
 `plugins\password-vault\vault.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id), and `vault.json.bak`, the version before the last save. Both are fully encrypted: entry names, usernames, websites, notes, folders and the vault's settings included. Only the format version, the Argon2 settings and, if you've registered security keys, each key's name, date and credential id (not secrets) are readable.
 
-The vault is never included in **Settings → General → Move Settings to Another PC**. To move it, copy `vault.json` (or an encrypted copy) to the same place on the other PC; it opens with the same master password. Removing the plugin keeps the file unless you tick **Also delete its saved data**.
+The vault is never included in **Settings → Backup & Help → Move Settings to Another PC**. To move it, copy `vault.json` (or an encrypted copy) to the same place on the other PC; it opens with the same master password. Removing the plugin keeps the file unless you tick **Also delete its saved data**.
 
 ### Encryption
 

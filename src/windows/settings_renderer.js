@@ -12,6 +12,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // ==================== Category Navigation ====================
   // switchPanel queries the DOM live so plugin-added panels and nav items
   // (injected after DOMContentLoaded) are always included.
+  let currentPanel = "";
   function switchPanel(id) {
     document.querySelectorAll(".settings-nav-item").forEach(function (btn) {
       btn.classList.toggle("active", btn.dataset.panel === id);
@@ -19,29 +20,44 @@ document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll(".settings-panel").forEach(function (p) {
       p.classList.toggle("active", p.id === "panel-" + id);
     });
+    // A new page starts at its top, not wherever the last one was scrolled to.
+    if (id !== currentPanel) {
+      const content = document.querySelector(".settings-content");
+      if (content) content.scrollTop = 0;
+      currentPanel = id;
+    }
   }
-  // Opening Settings at a given part (from the command palette):
-  // { panel: "general" | "plugins" } or { plugin: id } for that plugin's tab,
-  // which exists once the plugin settings scripts have run (pluginPanelsReady).
+  // Opening Settings at a given part (from the command palette, menus and
+  // notices): { panel: <a page id from SettingsPages | "plugins" | "browse">,
+  // section?: <a section id on that page> } or { plugin: id } for that plugin's
+  // tab, which exists once the plugin settings scripts have run (pluginPanelsReady).
   let pluginPanelsReady = null;
-  function showSettingsTarget(target) {
+  function scrollToSection(sectionId) {
+    const section = sectionId && document.getElementById(sectionId);
+    if (section) section.scrollIntoView({ block: "start" });
+  }
+  function showSettingsTarget(raw) {
+    const target = window.SettingsPages.normalizeTarget(raw);
     if (!target) return;
-    if (target.panel === "general" || target.panel === "plugins") {
+    if (target.panel === "browse") { switchPanel("plugins"); showPluginView("browse"); return; }
+    if (target.panel) {
       switchPanel(target.panel);
-      // { panel: "general", section: "profiles" }: scroll to Sign-In Profiles.
-      if (target.panel === "general" && target.section === "profiles") {
-        const section = document.getElementById("profiles-section");
-        if (section) section.scrollIntoView({ block: "start" });
-      }
+      scrollToSection(target.section);
       return;
     }
-    if (target.panel === "browse") { switchPanel("plugins"); showPluginView("browse"); return; }
     if (typeof target.plugin !== "string" || !pluginPanelsReady) return;
     pluginPanelsReady.then(function () {
       const ids = pluginPanelIds.get(target.plugin);
       if (ids && ids.length) switchPanel("plugin-" + ids[0]);
     });
   }
+  // In-page links: <a href="#" data-settings-target='{"panel":"updates"}'>.
+  document.addEventListener("click", function (e) {
+    const link = e.target.closest && e.target.closest("[data-settings-target]");
+    if (!link) return;
+    e.preventDefault();
+    try { showSettingsTarget(JSON.parse(link.getAttribute("data-settings-target"))); } catch { /* bad target */ }
+  });
   window.backupAPI.onSettingsShow(showSettingsTarget);
   // The part to show when the window opened, from its address (?panel= or ?plugin=).
   const startTarget = (function () {
@@ -969,9 +985,24 @@ document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll(".plugin-panel-restart").forEach(function (el) { el.classList.add("visible"); });
   }
 
+  // Turned-off plugins stay in the nav, dimmed; links to a plugin's tab are
+  // hidden when it isn't installed.
+  function refreshNavState() {
+    document.querySelectorAll(".settings-nav-subitem").forEach(function (btn) {
+      const panel = document.getElementById("panel-" + btn.dataset.panel);
+      const plugin = findPlugin(panel && panel.dataset.pluginId);
+      const off = !!plugin && plugin.enabled === false;
+      btn.classList.toggle("plugin-off", off);
+      if (off) btn.title = "Turned off"; else btn.removeAttribute("title");
+    });
+    const seeAlso = document.getElementById("tabs-see-also-bookmarks");
+    if (seeAlso) seeAlso.hidden = !findPlugin("bookmarks-bar");
+  }
+
   function setPluginEnabled(plugin, enabled) {
     return window.backupAPI.setPluginEnabled(plugin.id, enabled).then(function () {
       plugin.enabled = enabled;
+      refreshNavState();
       showRestartNotice();
       renderPluginList();
       (pluginToggles.get(plugin.id) || []).forEach(function (cb) { cb.checked = enabled; });
@@ -1536,6 +1567,7 @@ document.addEventListener("DOMContentLoaded", function () {
       anchor = item.btn;
     });
     applyNavCollapsed();
+    refreshNavState();
   }
 
   // ---- Collapsible category headings in the nav ----
@@ -1587,6 +1619,7 @@ document.addEventListener("DOMContentLoaded", function () {
       plugins = window.PluginCategories.sortPlugins(Array.isArray(info) ? info : []);
       renderPluginList();
       renderSiteColorList();
+      refreshNavState();
       if (pluginRestartPending && pluginRestartNotice) pluginRestartNotice.classList.add("visible");
       return plugins;
     }).catch(function (err) {

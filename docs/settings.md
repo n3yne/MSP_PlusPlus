@@ -4,7 +4,9 @@
 
 Open Settings with `Ctrl+,` or **Edit → Settings**. It opens in its own window, so the main window stays usable. Pressing the shortcut again brings the existing window forward.
 
-The left-hand list has **General** and **Plugins**, with a tab for every installed plugin under Plugins, grouped by category. Click a category heading (such as **Tickets**) to hide or show its plugin tabs; MSP++ 0.8.11+ remembers which ones you've collapsed. The tab you're on stays visible even when its category is collapsed. Each plugin's own settings are described on its page (see [All plugins](plugins/README.md)). Changes are saved straight away and applied to the main window.
+The left-hand list has two groups. **App** holds six pages: [General](#general), [Tabs & Windows](#tabs--windows), [Side Panel](#side-panel), [Sign-In & Permissions](#sign-in--permissions), [Updates](#updates) and [Backup & Help](#backup--help). **Plugins** holds [Manage Plugins](#plugins) and a tab for every installed plugin, grouped by category. Plugins that are turned off stay in the list, dimmed. Click a category heading (such as **Tickets**) to hide or show its plugin tabs; MSP++ 0.8.11+ remembers which ones you've collapsed. The tab you're on stays visible even when its category is collapsed. Each plugin's own settings are described on its page (see [All plugins](plugins/README.md)). Changes are saved straight away and applied to the main window.
+
+*Before MSP++ 0.8.18, the six App pages were one long General page, and Manage Plugins was called Plugins.*
 
 ### Links in Settings
 
@@ -12,37 +14,14 @@ Settings never leaves its own page. From MSP++ 0.8.11, a web link clicked anywhe
 
 ## General
 
+Start page, theme, and how MSP++ runs in the background.
+
 | Setting | What it does |
 |---|---|
 | **Home URL** | The page new tabs open. Starts as the Freshservice sign-in page when the Freshservice plugin is installed. |
 | **Restore Tabs from Last Session** | Reopens the tabs you had open. Off: start on the Home URL (pinned tabs still come back). |
-| **Sign-In Profiles** | Separate sets of sign-ins for tabs. See [Sign-in profiles](#sign-in-profiles). |
-| **Middle-Click Opens Links in Background** | Off (default): middle-clicking or `Ctrl`+clicking a link on a page opens a new tab and switches to it. On: the new tab opens behind the one you're on, like Chrome. Bookmarks have [their own setting](plugins/bookmarks-bar.md#settings). |
-| **Use Windows Device Sign-On** | Windows only, on by default (MSP++ 0.8.9+; shown under **Microsoft Sign-In** where it works). On a PC registered with your organisation's Microsoft Entra ID, Microsoft sign-in pages in tabs, pop-out windows and the Copilot window get Windows' proof of this PC and your work account, as Edge sends. Sign-in rules that need a company device, a passkey or Windows Hello then let you in. Before 0.8.9 this was in AI Features and only covered the Copilot window; if you'd turned it off there, it stays off. |
-| **Keep Pop-Out Windows on Top** | Off by default. On: windows from [Open in New Window](browser.md#open-in-new-window) and [links in Settings](#links-in-settings) stay in front of other windows, including the main window. Applies to windows already open too. |
-| **Unread Badge on Tabs** | Shows a dot on a background tab whose page changed on its own. |
-| **Colour Tabs by Site** | A coloured stripe on tabs that belong to a site plugin. See [Tab colours](#tab-colours). |
 | **Light Mode** | Light theme instead of dark. |
-| **Side Panel** | Shows the [side panel](side-panel.md). |
-| **Side Panel Position** | Puts the main side panel on the right (default) or the left of the window. A second side panel, opened from a tab's right-click menu, is on the other side. |
-| **Customize Layout…** | Starts [Customize Layout](side-panel.md#customize-layout) in the main window: move side panel tabs between panels and reorder the bar above the tabs. |
-| **Scroll Side Panel Tabs** | Keeps side panel tabs on one scrolling row instead of wrapping. |
 | **Keep Running in the Tray**, **Start with Windows**, **Start Hidden in the Tray** | Off by default (app 0.8.13+). See [Tray and startup](#tray-and-startup). |
-| **Download Updates Automatically** | See [Updates](updates-and-notifications.md#updates). |
-| **Site Permissions** | See [Site permissions](#site-permissions). |
-| **Move Settings to Another PC** | See [below](#move-settings-to-another-pc). |
-| **Troubleshooting** | **Copy Diagnostics** and **Open Log Folder** (0.8.13+). See [Reporting a problem](troubleshooting.md#reporting-a-problem). |
-
-### Sign-in profiles
-
-*0.8.13 and later.* Each profile keeps its own sign-ins, so a site can be open with two accounts at once (see [The browser → Sign-in profiles](browser.md#sign-in-profiles) for using them in tabs).
-
-- **Add Profile** adds one with the next free colour, ready to name. Up to 20.
-- Each row has the profile's **colour** (its tab badge), **name** and, on Windows where device sign-on works, a **Device sign-on** box: on by default; untick it for a profile that signs in as someone other than your Windows work account. It does nothing while **Use Windows Device Sign-On** is off.
-- **Delete** asks first, then signs the profile out of everything (its cookies and site data are wiped) and closes its tabs. The emptied folder is removed at the next start.
-- **Temporary** is built in and can't be renamed or deleted. Only its **Device sign-on** box can be changed.
-
-Profiles are part of the settings, so [Export Settings](#move-settings-to-another-pc) takes their names and colours but not their sign-ins.
 
 ### Tray and startup
 
@@ -57,29 +36,77 @@ Profiles are part of the settings, so [Export Settings](#move-settings-to-anothe
 
 A hidden window's pages are slowed down by Chromium the same way a minimized one's are, so plugins that check on a timer may run up to a minute late.
 
+## Tabs & Windows
+
+| Setting | What it does |
+|---|---|
+| **Middle-Click Opens Links in Background** | Off (default): middle-clicking or `Ctrl`+clicking a link on a page opens a new tab and switches to it. On: the new tab opens behind the one you're on, like Chrome. Bookmarks have [their own setting](plugins/bookmarks-bar.md#settings). |
+| **Keep Pop-Out Windows on Top** | Off by default. On: windows from [Open in New Window](browser.md#open-in-new-window) and [links in Settings](#links-in-settings) stay in front of other windows, including the main window. Applies to windows already open too. |
+| **Unread Badge on Tabs** | Shows a dot on a background tab whose page changed on its own. |
+| **Colour Tabs by Site** | A coloured stripe on tabs that belong to a site plugin. See [Tab colours](#tab-colours). |
+
 ### Tab colours
 
 Each site plugin brings a colour (Freshservice green, ConnectWise Manage orange). Under **Colour Tabs by Site** you can pick another colour for each site, turn the stripe off for one site, or reset it to the site's own colour. Turning the setting off removes every stripe.
+
+## Side Panel
+
+| Setting | What it does |
+|---|---|
+| **Side Panel** | Shows the [side panel](side-panel.md). |
+| **Side Panel Position** | Puts the main side panel on the right (default) or the left of the window. A second side panel, opened from a tab's right-click menu, is on the other side. |
+| **Scroll Side Panel Tabs** | Keeps side panel tabs on one scrolling row instead of wrapping. |
+| **Customize Layout…** | Starts [Customize Layout](side-panel.md#customize-layout) in the main window: move side panel tabs between panels and reorder the bar above the tabs. |
+
+## Sign-In & Permissions
+
+| Setting | What it does |
+|---|---|
+| **Sign-In Profiles** | Separate sets of sign-ins for tabs. See [Sign-in profiles](#sign-in-profiles). |
+| **Use Windows Device Sign-On** | Windows only, on by default (MSP++ 0.8.9+; shown under **Microsoft Sign-In** where it works). On a PC registered with your organisation's Microsoft Entra ID, Microsoft sign-in pages in tabs, pop-out windows and the Copilot window get Windows' proof of this PC and your work account, as Edge sends. Sign-in rules that need a company device, a passkey or Windows Hello then let you in. Before 0.8.9 this was in AI Features and only covered the Copilot window; if you'd turned it off there, it stays off. |
+| **Forget Saved Answers** | See [Site permissions](#site-permissions). |
+
+### Sign-in profiles
+
+*0.8.13 and later.* Each profile keeps its own sign-ins, so a site can be open with two accounts at once (see [The browser → Sign-in profiles](browser.md#sign-in-profiles) for using them in tabs).
+
+- **Add Profile** adds one with the next free colour, ready to name. Up to 20.
+- Each row has the profile's **colour** (its tab badge), **name** and, on Windows where device sign-on works, a **Device sign-on** box: on by default; untick it for a profile that signs in as someone other than your Windows work account. It does nothing while **Use Windows Device Sign-On** is off.
+- **Delete** asks first, then signs the profile out of everything (its cookies and site data are wiped) and closes its tabs. The emptied folder is removed at the next start.
+- **Temporary** is built in and can't be renamed or deleted. Only its **Device sign-on** box can be changed.
+
+Profiles are part of the settings, so [Export Settings](#move-settings-to-another-pc) takes their names and colours but not their sign-ins.
 
 ### Site permissions
 
 When a site asks to use the microphone, camera, location, notifications or clipboard, your **Allow** or **Block** answer is saved for that site. Click **Forget Saved Answers** to be asked again. The answers live in `site-permissions.json` (see [Files and folders](data-files.md#app-files-datanote-backups)).
 
-## Plugins
+## Updates
 
-**Settings → Plugins** lists installed plugins by category, with a **Browse** list of plugins you can install. How to install, update, import and remove plugins is on [All plugins](plugins/README.md#installing-and-managing-plugins). **Advanced settings**, a collapsed section at the bottom of Browse, holds **Update Plugins To** (default **Beta or better**), the lowest release stage that plugins update to automatically, and **Show Deprecated Plugins** (default off), which lists [deprecated plugins](plugin-release-stages.md#deprecated-plugins) you don't have; installing one warns you first. Each directory plugin's settings tab has an **Updates** choice that overrides it for that plugin. See [Plugin release stages](plugin-release-stages.md).
+| Setting | What it does |
+|---|---|
+| **Download Updates Automatically**, **Check for Updates** | The app's own updates. See [Updates](updates-and-notifications.md#updates). |
+| **Install Plugin Updates Automatically**, **Update Plugins To** | Plugin updates (before 0.8.18 these were at the bottom of Browse). See [Plugins](#plugins). |
 
-Every plugin has an **Enabled** switch at the top of its settings tab. Plugin changes need a restart; Settings shows **Restart Now**.
+## Backup & Help
+
+Move settings to another PC, and what to send when you report a problem. **Troubleshooting** has **Copy Diagnostics** and **Open Log Folder** (0.8.13+). See [Reporting a problem](troubleshooting.md#reporting-a-problem).
 
 ## Move settings to another PC
 
-Under **Settings → General → Move Settings to Another PC**:
+Under **Settings → Backup & Help → Move Settings to Another PC**:
 
 - **Export Settings…** saves your app and plugin settings, bookmarks, canned responses and which plugins are on to a `.json` file.
 - **Include saved notes** (app 0.8.13+, shown when [Note Backup](plugins/note-backup.md) 0.8.12.0 or later is on) puts every saved draft and snapshot in the file too. It's off by default: notes can be large and can hold customer details, so keep the file somewhere safe.
 - **Import Settings…** on the other PC loads it. When the file has notes, the prompt has an **Also import saved notes** box (ticked). Imported notes are added to the ones already on that PC; nothing there is replaced or deleted, and importing the same file twice adds nothing the second time. See [Note Backup → Moving notes to another PC](plugins/note-backup.md#moving-notes-to-another-pc).
 
 API keys are never in the file: they're encrypted for this PC and couldn't be read elsewhere, so enter them again on the new PC (importing keeps any keys already saved there). Timers, reminders, the [Password Vault](plugins/password-vault.md) and other plugin data aren't included; to move those, copy the [data folder](data-files.md#the-data-folder).
+
+## Plugins
+
+**Settings → Manage Plugins** lists installed plugins by category, with a **Browse** list of plugins you can install. How to install, update, import and remove plugins is on [All plugins](plugins/README.md#installing-and-managing-plugins). Under **Settings → Updates → Plugin Updates** (from 0.8.18; before that, in Browse), **Install Plugin Updates Automatically** and **Update Plugins To** (default **Beta or better**) set the lowest release stage that plugins update to automatically. **Advanced settings**, a collapsed section at the bottom of Browse, holds **Show Deprecated Plugins** (default off), which lists [deprecated plugins](plugin-release-stages.md#deprecated-plugins) you don't have; installing one warns you first. Each directory plugin's settings tab has an **Updates** choice that overrides it for that plugin. See [Plugin release stages](plugin-release-stages.md).
+
+Every plugin has an **Enabled** switch at the top of its settings tab. Plugin changes need a restart; Settings shows **Restart Now**.
 
 ## Window
 

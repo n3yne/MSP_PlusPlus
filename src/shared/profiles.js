@@ -5,7 +5,7 @@
 //
 //   Default    the shared sign-ins every tab used before profiles existed
 //              (Electron's default session). Profile id "".
-//   Profiles   the ones you add in Settings > General > Profiles, saved in the
+//   Profiles   the ones you add in Settings > Sign-In & Permissions > Sign-In Profiles, saved in the
 //              settings as profiles: [{ id, name, color, deviceSignOn }]. Each
 //              keeps its sign-ins on disk in the "persist:profile-<id>" session
 //              (userData/Partitions/profile-<id>).

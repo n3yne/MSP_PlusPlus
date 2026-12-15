@@ -21,13 +21,13 @@ The last tab you used is reopened on launch. Your own plugins can add tabs too (
 
 ## Show and hide
 
-- Turn the panel on or off under **Settings → General → Side Panel**.
+- Turn the panel on or off under **Settings → Side Panel → Side Panel**.
 - Hide it with `Ctrl+Shift+B` or the ✕ button; a slim toggle button brings it back.
 - Drag the divider to change its width.
 
 ## Left or right
 
-Choose **Settings → General → Side Panel Position** to put the panel on the left or the right of the window. Press `Ctrl+K` and type "side panel" to switch it from the command palette. The panel's width and the page tabs stay as they are; only the side changes.
+Choose **Settings → Side Panel → Side Panel Position** to put the panel on the left or the right of the window. Press `Ctrl+K` and type "side panel" to switch it from the command palette. The panel's width and the page tabs stay as they are; only the side changes.
 
 ## Two side panels
 
@@ -40,7 +40,7 @@ Right-click a side panel tab and choose **Move Tab to Left Panel** (or **Right P
 
 ## Customize Layout
 
-Press `Ctrl+K` and choose **Customize Layout**, or use **Edit → Customize Layout…** in the menu bar, or **Settings → General → Customize Layout…**, or right-click a side panel tab and choose **Customize Layout…**. The page dims and a bar at the bottom of the window appears.
+Press `Ctrl+K` and choose **Customize Layout**, or use **Edit → Customize Layout…** in the menu bar, or **Settings → Side Panel → Customize Layout…**, or right-click a side panel tab and choose **Customize Layout…**. The page dims and a bar at the bottom of the window appears.
 
 - Drag a side panel tab onto any of the panels' tab rows (the top or bottom half of either panel, including empty ones) to move it there, or along its row to reorder it.
 - Drag the items in the bar above the tabs (for example the Metrics Bar and the running timer) to reorder them.
@@ -60,7 +60,7 @@ Right-click a side panel tab and choose **Move Tab to Bottom** to show it in a b
 
 ## Lots of tabs
 
-Tabs wrap onto more rows by default. Turn on **Settings → General → Scroll Side Panel Tabs** to keep them on one row and scroll with the ‹ › buttons or the mouse wheel.
+Tabs wrap onto more rows by default. Turn on **Settings → Side Panel → Scroll Side Panel Tabs** to keep them on one row and scroll with the ‹ › buttons or the mouse wheel.
 
 ## See also
 

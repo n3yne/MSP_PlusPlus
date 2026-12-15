@@ -115,7 +115,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   // ==================== Sign-in Profiles ====================
-  // Each tab uses Default, a profile from Settings > General > Profiles or the
+  // Each tab uses Default, a profile from Settings > Sign-In & Permissions > Sign-In Profiles or the
   // built-in Temporary profile (see profiles.js). A tab's profile is its
   // webview's partition, fixed when the tab opens; "Reopen in Profile" opens
   // the page again in a new tab.
@@ -213,7 +213,7 @@ document.addEventListener("DOMContentLoaded", function () {
     manage.addEventListener("click", function (e) {
       e.stopPropagation();
       hideProfileMenu();
-      window.backupAPI.openSettingsWindow({ panel: "general", section: "profiles" });
+      window.backupAPI.openSettingsWindow({ panel: "sign-in", section: "profiles-section" });
     });
     profileMenu.appendChild(manage);
 
@@ -2974,7 +2974,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   // openerWebContentsId: the page that opened the link, when it was a tab's page.
   // background: the link was middle-clicked or Ctrl+clicked. Those open behind
-  // the current tab only with Settings > General > "Middle-Click Opens Links in
+  // the current tab only with Settings > Tabs & Windows > "Middle-Click Opens Links in
   // Background"; by default every new tab is switched to.
   // partition: the sign-in profile of the page the link came from. The new tab
   // stays in the opener tab's profile, or that page's when it was a pop-out.
@@ -3371,17 +3371,24 @@ document.addEventListener("DOMContentLoaded", function () {
     if (active && active.profileId !== Profiles.TEMP_ID) {
       list.push({ id: "profile.reopen.temp", title: "Reopen Tab in Temporary", subtitle: "Sign-in profile", keywords: ["profile", "private", "incognito"], run: function () { reopenTabInProfile(active.id, Profiles.TEMP_ID); } });
     }
-    list.push({ id: "settings.profiles", title: "Settings: Profiles", keywords: ["sign-in profiles", "accounts", "tenants"], run: function () { openSettingsAt({ panel: "general", section: "profiles" }); } });
+    list.push({ id: "settings.profiles", title: "Settings: Profiles", keywords: ["sign-in profiles", "accounts", "tenants"], run: function () { openSettingsAt({ panel: "sign-in", section: "profiles-section" }); } });
     return list;
   }
 
   function settingsCommands() {
     const list = [
       { id: "settings.open", title: "Open Settings", shortcut: "Ctrl+,", keywords: ["preferences", "options"], run: function () { openSettingsAt(); } },
-      { id: "settings.general", title: "Settings: General", keywords: ["home page", "theme", "dark mode", "updates", "permissions", "side panel position"], run: function () { openSettingsAt({ panel: "general" }); } },
-      { id: "settings.plugins", title: "Settings: Plugins", keywords: ["turn plugins on or off", "import plugin"], run: function () { openSettingsAt({ panel: "plugins" }); } },
+      { id: "settings.plugins", title: "Settings: Manage Plugins", keywords: ["turn plugins on or off", "import plugin"], run: function () { openSettingsAt({ panel: "plugins" }); } },
       { id: "settings.browse-plugins", title: "Settings: Browse Plugins", keywords: ["plugin directory", "install plugin", "update plugins"], run: function () { openSettingsAt({ panel: "browse" }); } },
     ];
+    // One command per Settings page, and one for each part of a page.
+    window.SettingsPages.PAGES.slice().reverse().forEach(function (page) {
+      list.splice(1, 0, { id: "settings." + page.id, title: "Settings: " + page.label, keywords: page.keywords.slice(), run: function () { openSettingsAt({ panel: page.id }); } });
+      page.sections.forEach(function (section) {
+        if (section.title === page.label) return;
+        list.push({ id: "settings." + page.id + "." + section.id, title: "Settings: " + section.title, subtitle: page.label, keywords: section.keywords.slice(), run: function () { openSettingsAt({ panel: page.id, section: section.id }); } });
+      });
+    });
     palettePlugins.forEach(function (p) {
       list.push({
         id: "settings.plugin." + p.id,

@@ -21,8 +21,9 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] Freshservice **Alias Host** (a custom portal address that points at `yourcompany.freshservice.com`): pages, sign-in, API features.
 - [ ] ConnectWise Manage **Custom URL**: Chrome user agent, sign-in pop-ups, note sync.
 - [ ] **Tray and Startup** (app 0.8.13): close to tray, tray menu, start with Windows and start hidden, in the installer, portable and Store builds (the Store startup task most of all).
-- [ ] General settings **Middle-Click Opens Links in Background** and **Keep Pop-Out Windows on Top**, plus Bookmarks Bar's own middle-click setting.
+- [ ] Tabs & Windows settings **Middle-Click Opens Links in Background** and **Keep Pop-Out Windows on Top**, plus Bookmarks Bar's own middle-click setting.
 - [ ] First-run "Choose your plugins" dialog, and installing, updating and removing plugins from the directory.
+- [ ] **Settings pages** (app 0.8.18): the left list (App and Plugins headings, dimmed turned-off plugins), each of the six pages, every setting still saving, the in-page links (Bookmarks Bar, Updates), and the old open-at targets (profile menu "Manage Profiles", Ctrl+K commands, plugin notices).
 - [ ] **Customize Layout** (app 0.8.17): open it from Ctrl+K, Settings and the tab menu; drag tabs between panels and halves, reorder the bar items, Swap Sides, Reset, Cancel and Done; the layout after a restart.
 - [ ] **Two side panels** (app 0.8.17): Move Tab to Left/Right Panel, each panel's split and width kept after a restart, narrow window folding, your old top/bottom layout after upgrading.
 - [ ] **Side panel on the left** (app 0.8.17): Settings position, Ctrl+K command, drag-resize from the left edge, the hide/show button, ticket hover cards.

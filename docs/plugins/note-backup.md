@@ -71,7 +71,7 @@ Notes, templates and signatures are cleaned down to plain formatting before they
 
 ### Moving notes to another PC
 
-*Note Backup 0.8.12.0 and app 0.8.13 or later.* Tick **Include saved notes** under **Settings → General → Move Settings to Another PC** before **Export Settings…**, and the file carries every draft and snapshot. Importing it on the other PC (with **Also import saved notes** ticked in the prompt) adds them there:
+*Note Backup 0.8.12.0 and app 0.8.13 or later.* Tick **Include saved notes** under **Settings → Backup & Help → Move Settings to Another PC** before **Export Settings…**, and the file carries every draft and snapshot. Importing it on the other PC (with **Also import saved notes** ticked in the prompt) adds them there:
 
 - Nothing on the receiving PC is replaced or deleted. If a ticket already has a different draft there, the imported draft is added to its history as a snapshot.
 - Importing the same file again adds nothing new.

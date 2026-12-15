@@ -19,7 +19,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 
 Nothing queued. Pick the next item from Feature ideas.
 
-- [ ] **AI Assistant attachments.** Text files are in (AI Assistant 0.8.14.1) and long Copilot website requests are split into parts (0.8.14.2, hands-off mode only). Pictures and Office/PDF uploads on the Copilot website are in (0.8.14.3, untested live; also test whether your Copilot account allows uploads at all). Next: pictures on Azure OpenAI, OpenAI and Anthropic. Plan: project file `ai-attachments/plan.md`. Test live: attach a .log and an .eml, paste a file, drop a file, attach a screenshot and a PDF on the Copilot website; ask a long question on the Copilot website with Send Automatically on and check it goes in 2 or 3 parts.
+- [ ] **AI Assistant attachments.** Text files are in (AI Assistant 0.8.14.1) and long Copilot website requests are split into parts (0.8.14.2, hands-off mode only). Pictures and Office/PDF uploads on the Copilot website are in (0.8.14.3, untested live; also test whether your Copilot account allows uploads at all). Pictures on Azure OpenAI, OpenAI and Anthropic are in (0.8.14.4, untested live; needs a vision-capable deployment). Microsoft 365 Copilot can't take pictures (its API is text only). Optional later: Office/PDF text for the API providers. Plan: project file `ai-attachments/plan.md`. Test live: attach a .log and an .eml, paste a file, drop a file, attach a screenshot and a PDF on the Copilot website; attach a screenshot with Azure OpenAI on a vision deployment (and check a non-vision one gives the clear message); ask a long question on the Copilot website with Send Automatically on and check it goes in 2 or 3 parts.
 
 ## Fixes and gaps
 

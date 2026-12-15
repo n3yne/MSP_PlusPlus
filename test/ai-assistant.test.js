@@ -302,6 +302,77 @@ describe("ai-features tool-chat", () => {
   });
 });
 
+describe("pictures on the API providers", () => {
+  const png = Buffer.from("fake png bytes").toString("base64");
+  const img = { mediaType: "image/png", data: png, name: "shot.png" };
+  const withImg = (n) => toolChat.checkRequest({ messages: [{ role: "user", text: "see", images: Array(n).fill(img) }] });
+
+  test("checkRequest keeps valid pictures and refuses bad ones", () => {
+    expect(withImg(2).messages[0].images).toHaveLength(2);
+    expect(withImg(11).error).toMatch(/Too many pictures/);
+    expect(toolChat.checkRequest({ messages: [{ role: "user", text: "x", images: [{ mediaType: "image/bmp", data: png }] }] }).error).toMatch(/type/);
+    expect(toolChat.checkRequest({ messages: [{ role: "user", text: "x", images: [{ mediaType: "image/png", data: "not base64!" }] }] }).error).toMatch(/base64/);
+    expect(toolChat.checkRequest({ messages: [{ role: "user", text: "x", images: [{ mediaType: "image/png", data: "A".repeat(6 * 1024 * 1024) }] }] }).error).toMatch(/over 4 MB/);
+    // 6 pictures of 3.9 MB each is over the 20 MB total
+    const big = "A".repeat(Math.floor(3.9 * 1024 * 1024 * 4 / 3));
+    expect(toolChat.checkRequest({ messages: [{ role: "user", text: "x", images: Array(6).fill({ mediaType: "image/png", data: big }) }] }).error).toMatch(/20 MB/);
+  });
+
+  test("picture bytes don't count against the text limit", () => {
+    const big = "A".repeat(Math.floor(3.5 * 1024 * 1024 * 4 / 3));
+    expect(toolChat.checkRequest({ messages: [{ role: "user", text: "x", images: Array(3).fill({ mediaType: "image/png", data: big }) }] }).error).toBeUndefined();
+  });
+
+  test("OpenAI / Azure body uses image_url parts", () => {
+    const req = withImg(1);
+    const body = toolChat.toOpenAiBody(req, "dep");
+    expect(body.messages[0].content).toEqual([
+      { type: "text", text: "see" },
+      { type: "image_url", image_url: { url: "data:image/png;base64," + png, detail: "auto" } },
+    ]);
+    expect(toolChat.toOpenAiBody(toolChat.checkRequest({ messages: [{ role: "user", text: "plain" }] }), "d").messages[0].content).toBe("plain");
+  });
+
+  test("Anthropic body puts pictures before the text", () => {
+    const body = toolChat.toAnthropicBody(withImg(2), "m");
+    expect(body.messages[0].content.map((b) => b.type)).toEqual(["image", "image", "text"]);
+    expect(body.messages[0].content[0].source).toEqual({ type: "base64", media_type: "image/png", data: png });
+  });
+
+  test("a 400 about images becomes a friendly message", () => {
+    const req = withImg(1);
+    expect(toolChat.visionError("Azure OpenAI", 400, "image_url is not supported", req)).toMatch(/Azure OpenAI deployment can't read pictures/);
+    expect(toolChat.visionError("OpenAI", 400, "bad", req)).toBe("");
+    expect(toolChat.visionError("OpenAI", 500, "image", req)).toBe("");
+    expect(toolChat.visionError("OpenAI", 400, "image", toolChat.checkRequest({ messages: [{ role: "user", text: "x" }] }))).toBe("");
+  });
+
+  test("shrink maths: only pictures over 2,048 px are scaled", () => {
+    expect(aa.fitImageSize(1000, 800)).toEqual({ width: 1000, height: 800, scaled: false });
+    expect(aa.fitImageSize(4096, 2048)).toEqual({ width: 2048, height: 1024, scaled: true });
+    expect(aa.fitImageSize(1000, 5000)).toEqual({ width: 410, height: 2048, scaled: true });
+    expect(aa.imageOutputType("image/jpeg", false)).toBe("image/jpeg");
+    expect(aa.imageOutputType("image/gif", false)).toBe("image/png");
+    expect(aa.imageOutputType("image/png", true)).toBe("image/jpeg");
+  });
+
+  test("Microsoft 365 Copilot says why it can't take pictures", () => {
+    expect(aa.classifyFile("a.png", "image/png", 100, { provider: "m365copilot" }).error).toMatch(/Microsoft 365 Copilot can't read pictures/);
+    expect(aa.classifyFile("a.png", "image/png", 100, { provider: "azure", images: true, inline: true })).toEqual({ kind: "image" });
+  });
+
+  test("runToolLoop sends the pictures with the question and shows names in the raw chat", async () => {
+    const seen = [];
+    const res = await aa.runToolLoop({ system: "s", question: "what is this?", tools: [], images: [img] }, {
+      chat: async (r) => { seen.push(r); return { text: "A screenshot.", toolCalls: [] }; },
+      lookup: async () => ({}),
+    });
+    expect(seen[0].messages[0].images).toEqual([img]);
+    expect(res.raw[1].text).toMatch(/\[picture: shot\.png, \d+ B\]/);
+    expect(JSON.stringify(res.raw)).not.toContain(png);
+  });
+});
+
 // ===== Freshservice lookups =====
 
 function fakeCtx(responses) {

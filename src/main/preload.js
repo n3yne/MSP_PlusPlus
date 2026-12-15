@@ -81,6 +81,7 @@ contextBridge.exposeInMainWorld("backupAPI", {
     onIpc("settings-changed", (event, settings) => callback(settings)),
   startLayoutEdit: () => ipcRenderer.invoke("layout-edit-start"),
   onLayoutEdit: (callback) => onIpc("layout-edit", () => callback()),
+  getNavHistory: (webContentsId) => ipcRenderer.invoke("get-nav-history", webContentsId),
   openSettingsWindow: (target) => ipcRenderer.invoke("open-settings-window", target),
   onSettingsShow: (callback) => onIpc("settings-show", (event, target) => callback(target)),
   getPluginScripts: () => ipcRenderer.invoke("plugin-get-scripts"),

@@ -3051,6 +3051,20 @@ document.addEventListener("DOMContentLoaded", function () {
     if (wv) try { wv.goForward(); } catch { /* ignore */ }
   });
 
+  // Right-click or hold Back/Forward for the tab's page history.
+  window.NavHistory.attach({
+    backBtn: btnBack,
+    forwardBtn: btnForward,
+    getHistory: function () {
+      const wv = getActiveWebview();
+      return wv ? window.backupAPI.getNavHistory(wv.getWebContentsId()) : null;
+    },
+    goToIndex: function (i) {
+      const wv = getActiveWebview();
+      if (wv) wv.goToIndex(i);
+    },
+  });
+
   btnRefresh.addEventListener("click", function () {
     const wv = getActiveWebview();
     if (wv) try { wv.reload(); } catch { /* ignore */ }

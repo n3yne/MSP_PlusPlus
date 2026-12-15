@@ -14,7 +14,7 @@
 | `Ctrl+Shift+Tab` or `Ctrl+PageUp` | Previous tab |
 | `Ctrl+1` – `Ctrl+8` | Switch to tab by position |
 | `Ctrl+9` | Switch to the last tab |
-| `Alt+Left` / `Alt+Right` | Back / forward |
+| `Alt+Left` / `Alt+Right` | Back / forward (right-click or hold the buttons for the page list) |
 | `F5` or `Ctrl+R` | Refresh active tab |
 | `Ctrl+Shift+R` | Refresh active tab, ignoring the cache |
 | `Ctrl+Alt+R` | Refresh all tabs |

@@ -41,7 +41,7 @@ function load(opts) {
   const timer = {
     name: "Freshservice",
     get: jest.fn(async (ctx) => { calls.push(["get", ctx.record.id]); return o.timer && o.timer.get ? o.timer.get(ctx) : { ok: true, mine: null, others: 0 }; }),
-    start: jest.fn(async (ctx) => { calls.push(["start", ctx.record.id, ctx.entryId]); return o.timer && o.timer.start ? o.timer.start(ctx) : { ok: true, entryId: "900" + ctx.record.id, adopted: false, elapsedMs: 0 }; }),
+    start: jest.fn(async (ctx) => { calls.push(["start", ctx.record.id, ctx.entryId]); return o.timer && o.timer.start ? o.timer.start(ctx) : { ok: true, entryId: ctx.entryId || "900" + ctx.record.id, adopted: false, resumed: !!ctx.entryId, elapsedMs: 0 }; }),
     stop: jest.fn(async (ctx) => { calls.push(["stop", ctx.record.id, ctx.entryId]); return o.timer && o.timer.stop ? o.timer.stop(ctx) : { ok: true }; }),
   };
   const logFn = jest.fn(async (ctx) => (o.log ? o.log(ctx) : { ok: true, message: "Logged." }));
@@ -88,6 +88,15 @@ function load(opts) {
     lastSave: () => saves[saves.length - 1],
     button: (label) => panelEl.querySelectorAll("button").find((b) => b.textContent.trim() === label),
   };
+}
+
+// A saved timer for ticket 42, paused, with some time on it.
+function timerRow(extra) {
+  return Object.assign({
+    id: "t1", key: "INC-42", siteId: "freshservice", siteName: "Freshservice", recordId: "42", kind: "ticket", label: "#42",
+    title: "Ticket 42", url: "https://acme.freshservice.com/a/tickets/42", accumulatedMs: 0, runningSince: null,
+    createdAt: "2026-11-01T10:00:00.000Z", note: "", billable: true, loggedAt: null, loggedMinutes: 0, remoteEntryId: "", remoteRunning: false,
+  }, extra);
 }
 
 async function settle(ms) {
@@ -228,31 +237,13 @@ describe("time-tracker site timer sync", () => {
     expect(t.lastSave().timers[0].remoteRunning).toBe(false);
   });
 
-  test("Log finishes the site timer's entry and forgets it", async () => {
-    const t = load();
+  test("Mark logged stops a site timer left running (sync turned off meanwhile) and forgets it", async () => {
+    const t = load({ store: { timers: [timerRow({ remoteEntryId: "77", remoteRunning: true, accumulatedMs: 3 * 60000 })], log: [], savedAt: 0 }, settings: { timeTrackerSiteTimers: false } });
     await settle();
-    t.button("Start").dispatchEvent(new Event("click"));
-    await settle(5 * 60000);
-    t.button("Log time…").dispatchEvent(new Event("click"));
-    t.button("Log in Freshservice").dispatchEvent(new Event("click"));
-    await settle();
-    expect(t.logFn).toHaveBeenCalledTimes(1);
-    expect(t.logFn.mock.calls[0][0]).toMatchObject({ entryId: "90042", timerRunning: true, minutes: 5 });
-    const saved = t.lastSave().timers[0];
-    expect(saved).toMatchObject({ remoteEntryId: "", remoteRunning: false, accumulatedMs: 0, runningSince: null });
-    // The site timer was finished by the log, not stopped separately.
-    expect(t.calls.filter((c) => c[0] === "stop")).toEqual([]);
-  });
-
-  test("Mark logged stops the site timer and forgets it", async () => {
-    const t = load();
-    await settle();
-    t.button("Start").dispatchEvent(new Event("click"));
-    await settle(3 * 60000);
-    t.button("Log time…").dispatchEvent(new Event("click"));
+    t.button("Log to Ticket").dispatchEvent(new Event("click"));
     t.button("Mark logged").dispatchEvent(new Event("click"));
     await settle();
-    expect(t.calls).toContainEqual(["stop", "42", "90042"]);
+    expect(t.calls).toContainEqual(["stop", "42", "77"]);
     expect(t.lastSave().timers[0]).toMatchObject({ remoteEntryId: "", remoteRunning: false });
   });
 
@@ -317,5 +308,98 @@ describe("time-tracker site timer sync", () => {
     t.button("Pause").dispatchEvent(new Event("click"));
     await settle();
     expect(t.calls).toContainEqual(["stop", "42", "555"]);
+  });
+
+  describe("an earlier day's time", () => {
+    // jest's fake clock is 2026-12-02 10:00Z; the 30th is two days before in any time zone.
+    const yesterday = { accumulatedMs: 30 * 60000, remoteEntryId: "8001", remoteRunning: false, lastActiveAt: "2026-11-30T15:00:00.000Z" };
+
+    test("a timer last used on an earlier day starts again from zero, on a new site entry", async () => {
+      const t = load({
+        store: { timers: [timerRow(yesterday)], log: [], savedAt: 0 },
+        timer: { start: (ctx) => ({ ok: true, entryId: "9100", adopted: false, resumed: false, elapsedMs: 0 }) },
+      });
+      await settle();
+      t.button("Resume").dispatchEvent(new Event("click"));
+      await settle();
+      expect(t.lastSave().timers[0]).toMatchObject({ accumulatedMs: 0, remoteEntryId: "9100", remoteRunning: true });
+      expect(t.calls).toContainEqual(["start", "42", undefined]); // the old entry isn't asked for
+      expect(t.panel.querySelector(".tmr-clock-big").textContent).toMatch(/^0:00:0[0-2]$/);
+    });
+
+    test("an older saved timer (no last-used day) drops its time when the site starts a new entry instead of resuming the old one", async () => {
+      const legacy = Object.assign({}, yesterday); delete legacy.lastActiveAt;
+      const t = load({
+        store: { timers: [timerRow(legacy)], log: [], savedAt: 0 },
+        timer: { start: () => ({ ok: true, entryId: "9101", adopted: false, resumed: false, elapsedMs: 0 }) },
+      });
+      await settle();
+      t.button("Resume").dispatchEvent(new Event("click"));
+      await settle();
+      expect(t.lastSave().timers[0]).toMatchObject({ accumulatedMs: 0, remoteEntryId: "9101" });
+    });
+
+    test("resuming the same day's entry keeps the time", async () => {
+      const t = load({ store: { timers: [timerRow({ accumulatedMs: 30 * 60000, remoteEntryId: "8002", lastActiveAt: new Date().toISOString() })], log: [], savedAt: 0 } });
+      await settle();
+      t.button("Resume").dispatchEvent(new Event("click"));
+      await settle();
+      expect(t.lastSave().timers[0]).toMatchObject({ remoteEntryId: "8002" });
+      expect(t.lastSave().timers[0].accumulatedMs).toBeGreaterThanOrEqual(30 * 60000);
+    });
+
+    test("opening a ticket that has today's site timer doesn't add an earlier day's local time to it", async () => {
+      const t = load({
+        store: { timers: [timerRow(yesterday)], log: [], savedAt: 0 },
+        timer: { get: () => ({ ok: true, mine: { id: "555", running: true, elapsedMs: 5 * 60000 }, others: 0 }) },
+      });
+      await settle();
+      const saved = t.lastSave().timers[0];
+      expect(saved.remoteEntryId).toBe("555");
+      expect(saved.accumulatedMs).toBeLessThan(6 * 60000);
+    });
+  });
+
+  describe("with sync on the plugin's timers count as logged", () => {
+    test("there's no log button, on the open ticket or in the list", async () => {
+      const t = load({ store: { timers: [timerRow({ accumulatedMs: 10 * 60000 })], log: [], savedAt: 0 } });
+      await settle();
+      const labels = t.panel.querySelectorAll("button").map((b) => b.textContent.trim());
+      expect(labels.filter((l) => /^Log/.test(l))).toEqual([]);
+      expect(t.panel.textContent).not.toContain("Mark logged");
+    });
+
+    test("the unlogged total leaves synced timers out", async () => {
+      const t = load({ store: { timers: [timerRow({ accumulatedMs: 10 * 60000 })], log: [], savedAt: 0 } });
+      await settle();
+      expect(t.panel.querySelector(".tmr-total").textContent).toBe("0:00:00");
+    });
+
+    test("pausing adds the time to the daily summary once, as sent to the site", async () => {
+      const t = load();
+      await settle();
+      t.button("Start").dispatchEvent(new Event("click"));
+      await settle(5 * 60000);
+      t.button("Pause").dispatchEvent(new Event("click"));
+      await settle();
+      let saved = t.lastSave();
+      expect(saved.log).toHaveLength(1);
+      expect(saved.log[0]).toMatchObject({ minutes: 5, how: "site", key: "INC-42" });
+      expect(saved.timers[0].loggedAt).toBeTruthy();
+      t.button("Resume").dispatchEvent(new Event("click"));
+      await settle(3 * 60000);
+      t.button("Pause").dispatchEvent(new Event("click"));
+      await settle();
+      saved = t.lastSave();
+      expect(saved.log.map((e) => e.minutes)).toEqual([5, 3]);
+    });
+
+    test("with sync off the log button shows, as Log to Ticket", async () => {
+      const t = load({ settings: { timeTrackerSiteTimers: false }, store: { timers: [timerRow({ accumulatedMs: 10 * 60000 })], log: [], savedAt: 0 } });
+      await settle();
+      const labels = t.panel.querySelectorAll("button").map((b) => b.textContent.trim());
+      expect(labels.filter((l) => /^Log/.test(l))).toEqual(["Log to Ticket", "Log to Ticket"]);
+      expect(t.panel.querySelector(".tmr-total").textContent).toBe("0:10:00");
+    });
   });
 });

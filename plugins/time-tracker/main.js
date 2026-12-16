@@ -55,6 +55,10 @@ function sanitizeTimer(t) {
     billable: t.billable === false ? false : true,
     loggedAt: isoOrNull(t.loggedAt),
     loggedMinutes: Number.isInteger(loggedMinutes) && loggedMinutes > 0 ? loggedMinutes : 0,
+    // The last day a synced timer was used (a new day starts it from zero), and
+    // the minutes of it already in the daily summary.
+    lastActiveAt: isoOrNull(t.lastActiveAt),
+    syncedMinutes: Number.isInteger(Number(t.syncedMinutes)) && Number(t.syncedMinutes) > 0 ? Number(t.syncedMinutes) : 0,
     // The site timer (a Freshservice time entry) this timer runs, if synced.
     remoteEntryId: /^\d{1,20}$/.test(String(t.remoteEntryId || "")) ? String(t.remoteEntryId) : "",
     remoteRunning: t.remoteRunning === true && /^\d{1,20}$/.test(String(t.remoteEntryId || "")),

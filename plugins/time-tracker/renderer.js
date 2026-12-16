@@ -187,6 +187,17 @@
     return timer;
   }
 
+  // The label of the Log button: "Log to Ticket", or "Log" when the buttons
+  // would not fit on one line.
+  function logLabel(short) { return short ? "Log" : "Log to Ticket"; }
+
+  // True when a row of buttons has wrapped onto a second line: their offsetTops
+  // differ by more than rounding.
+  function rowWraps(tops) {
+    if (!tops || tops.length < 2) return false;
+    return tops.some(function (top) { return top - tops[0] > 4; });
+  }
+
   // Running timers first; every other timer keeps its saved order.
   function runningFirst(list) {
     return list.filter(function (t) { return t.runningSince; })
@@ -340,7 +351,7 @@
       weekStart, csvCell, buildCsv,
       elapsedMs, roundMinutes, formatClock, formatHM, decimalHours, parseDuration,
       buildCopyText, timerName, sameRecord, pauseTimer, startTimer, adjustTimer, pruneTimers, resumeAfterCrash,
-      hostOf, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused, runningFirst, latestRunning, filterTimers,
+      hostOf, logLabel, rowWraps, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused, runningFirst, latestRunning, filterTimers,
       dayKey, shiftDay, makeLogEntry, summarizeDay, buildSummaryText,
     };
     return;
@@ -363,6 +374,7 @@
   let openLogId = null;     // the timer whose Log form is open
   let logDraft = null;      // { id, time, note, billable } while the form is open
   let logBusy = false;
+  let shortLog = false;     // the buttons don't fit on one line: Log instead of Log to Ticket
 
   function roundTo() { return Number(settings.timeTrackerRoundTo) || 1; }
   function oneAtATime() { return settings.timeTrackerOneAtATime !== false; }
@@ -405,7 +417,7 @@
     if (loadFailed) return;
     if (!loaded) return;
     const now = Date.now();
-    timers.forEach(function (t) { pauseTimer(t, now); });
+    timers.forEach(function (t) { const was = !!t.runningSince; pauseTimer(t, now); if (was) recordSynced(t, now); });
     // Best effort: the window may be gone before the site answers. remoteRunning
     // stays set, so the next start stops any timer this didn't reach.
     timers.forEach(function (t) {
@@ -537,6 +549,42 @@
     return st && typeof st.start === "function" && typeof st.stop === "function" ? st : null;
   }
 
+  // True when t's site timer is kept in step with this one (sync on and the
+  // site has timers). The site's time entry already holds the time, so there is
+  // nothing to log: such timers count as logged here.
+  function isSynced(t) { return !!siteTimerOf(t); }
+
+  // Time MSP++ keeps for a record is only for one day when synced: the site
+  // starts each day on a new time entry, so a timer last used on an earlier day
+  // starts again from zero instead of carrying that day's time over.
+  function rollOverIfNewDay(t, now) {
+    if (!t || t.runningSince || !t.lastActiveAt || !isSynced(t)) return;
+    if (dayKey(t.lastActiveAt) === dayKey(now)) return;
+    t.accumulatedMs = 0;
+    t.syncedMinutes = 0;
+    t.remoteEntryId = "";
+    t.remoteRunning = false;
+    t.lastActiveAt = new Date(now).toISOString();
+  }
+
+  // A synced timer's time is already in the site's time entry: mark it logged
+  // here (the daily summary and Logged so far), counting only the minutes not
+  // counted yet.
+  function recordSynced(t, now) {
+    if (!isSynced(t)) return;
+    t.lastActiveAt = new Date(now).toISOString();
+    const total = roundMinutes(elapsedMs(t, now), 1);
+    const before = Number(t.syncedMinutes) || 0;
+    if (total > before) {
+      log.push(makeLogEntry(t, total - before, "site", "", now));
+      t.syncedMinutes = total;
+    }
+    if (total > 0) {
+      t.loggedMinutes = total;
+      t.loggedAt = new Date(now).toISOString();
+    }
+  }
+
   function remoteCtx(t) {
     return {
       url: t.url,
@@ -567,10 +615,18 @@
     queueRemote(t, async function () {
       // Paused again, or already running there, by the time this runs.
       if (!t.runningSince || (t.remoteRunning && t.remoteEntryId)) return;
+      const hadEntry = !!t.remoteEntryId;
       const res = await callSite(function () { return st.start(remoteCtx(t)); });
       if (res.ok && res.entryId) {
         t.remoteEntryId = String(res.entryId);
         t.remoteRunning = true;
+        // The site didn't resume the entry this timer knew (it's from an earlier
+        // day, or deleted): this is a new entry starting at zero, so the time
+        // kept here for the old one doesn't carry over.
+        if (hadEntry && !res.adopted && !res.resumed) {
+          t.accumulatedMs = 0;
+          t.syncedMinutes = 0;
+        }
         if (res.adopted) {
           adoptRemoteTime(t, res.elapsedMs, Date.now());
           flash("Using your " + st.name + " timer that was already running on " + timerName(t) + ".", "ok");
@@ -619,8 +675,10 @@
   // to match. skipRemoteStart: t's site timer is already running (picked up).
   function startWithSync(t, now, skipRemoteStart) {
     const before = new Set(timers.filter(function (x) { return x.runningSince; }));
+    rollOverIfNewDay(t, now);
     startTimer(timers, t, now, oneAtATime());
-    newlyPaused(before, timers).forEach(function (x) { remoteStop(x); });
+    if (isSynced(t)) t.lastActiveAt = new Date(now).toISOString();
+    newlyPaused(before, timers).forEach(function (x) { recordSynced(x, now); remoteStop(x); });
     if (!skipRemoteStart) remoteStart(t);
   }
 
@@ -661,6 +719,7 @@
       const alreadyLinked = t && t.remoteEntryId === String(res.mine.id) && t.remoteRunning && t.runningSince;
       if (!alreadyLinked) {
         if (!t) t = addTimer(rec, Date.now());
+        rollOverIfNewDay(t, Date.now());
         t.remoteEntryId = String(res.mine.id);
         t.remoteRunning = true;
         const at = Date.now();
@@ -676,6 +735,7 @@
       t.remoteRunning = false;
       if (t.runningSince) {
         pauseTimer(t, Date.now());
+        recordSynced(t, Date.now());
         flash("Your " + st.name + " timer on " + timerName(t) + " was stopped there, so this timer is paused too.", "ok");
       }
     }
@@ -777,6 +837,7 @@
 
   function pause(t) {
     pauseTimer(t, Date.now());
+    recordSynced(t, Date.now());
     remoteStop(t);
     scheduleSave();
     render();
@@ -798,7 +859,7 @@
   async function remove(t) {
     if (logBusy && openLogId === t.id) return;
     const ms = elapsedMs(t, Date.now());
-    if (ms >= 60000) {
+    if (ms >= 60000 && !isSynced(t)) {
       const ok = await api.ui.confirm("Delete the timer for " + timerName(t) + "? It has " + formatClock(ms) + " that hasn't been logged.");
       if (!ok) return;
     }
@@ -810,8 +871,14 @@
     render();
   }
 
+  // A timer "Clear logged" removes: logged with nothing new on it, or synced and not running.
+  function isClearable(t) {
+    if (t.runningSince) return false;
+    return isSynced(t) ? true : !!t.loggedAt && !t.accumulatedMs;
+  }
+
   function clearLogged() {
-    timers = timers.filter(function (t) { return t.runningSince || t.accumulatedMs > 0 || !t.loggedAt; });
+    timers = timers.filter(function (t) { return !isClearable(t); });
     scheduleSave();
     render();
   }
@@ -1032,11 +1099,13 @@
     if (t) {
       buttons.appendChild(button("−" + ADJUST_MINUTES, "btn-secondary", "Take " + ADJUST_MINUTES + " minutes off", function () { adjust(t, -ADJUST_MINUTES); }));
       buttons.appendChild(button("+" + ADJUST_MINUTES, "btn-secondary", "Add " + ADJUST_MINUTES + " minutes", function () { adjust(t, ADJUST_MINUTES); }));
-      buttons.appendChild(button("Log time…", "btn-secondary", "Log this time on the ticket", function () { openLog(t); }, elapsedMs(t, Date.now()) === 0));
+      if (!isSynced(t)) buttons.appendChild(button(logLabel(shortLog), "btn-secondary tmr-log-btn", "Log this time on the ticket", function () { openLog(t); }, elapsedMs(t, Date.now()) === 0));
     }
     row.appendChild(buttons);
     box.appendChild(row);
-    if (t && t.loggedMinutes) {
+    if (t && isSynced(t) && elapsedMs(t, Date.now()) > 0) {
+      box.appendChild(h("div", { className: "tmr-muted" }, ["Kept in step with the " + siteTimerOf(t).name + " time entry, so there's nothing to log."]));
+    } else if (t && t.loggedMinutes) {
       box.appendChild(h("div", { className: "tmr-muted" }, ["Logged so far: " + formatHM(t.loggedMinutes)]));
     }
     if (othersRunning && othersRunning.siteId === current.siteId && othersRunning.key === current.key) {
@@ -1269,7 +1338,7 @@
         t.remoteRunning ? h("div", { className: "tmr-muted tmr-remote", title: "The timer on this ticket in the site is running too" }, [
           "⟳ " + ((siteTimerOf(t, true) || {}).name || t.siteName || "Site") + " timer running",
         ]) : null,
-        t.loggedAt ? h("div", { className: "tmr-muted" }, [
+        t.loggedAt && !isSynced(t) ? h("div", { className: "tmr-muted" }, [
           "Logged " + formatHM(t.loggedMinutes) + " · last " + new Date(t.loggedAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" }),
         ]) : null,
       ]),
@@ -1279,11 +1348,11 @@
       running
         ? button("Pause", "btn-secondary", "Pause this timer", function () { pause(t); })
         : button(ms ? "Resume" : "Start", "btn-secondary", ms ? "Resume this timer" : "Start this timer", function () { resume(t); }),
-      button("Log…", "btn-secondary", "Log this time on the ticket", function () { openLog(t); }, ms === 0),
+      isSynced(t) ? null : button(logLabel(shortLog), "btn-secondary tmr-log-btn", "Log this time on the ticket", function () { openLog(t); }, ms === 0),
       button("🗑", "btn-secondary", "Delete this timer", function () { remove(t); }),
     ]);
     row.appendChild(actions);
-    if (openLogId === t.id && logDraft) row.appendChild(renderLogForm(t));
+    if (openLogId === t.id && logDraft && !isSynced(t)) row.appendChild(renderLogForm(t));
     return row;
   }
 
@@ -1335,6 +1404,40 @@
     if (stripClock && stripTimer && stripTimer.runningSince) stripClock.textContent = formatClock(elapsedMs(stripTimer, Date.now()));
   }, 1000);
 
+  // The Log button says "Log to Ticket" while the buttons beside it fit on one
+  // line, and "Log" when they would wrap. Looked at after each render (layout
+  // is only known then); a wider panel gets the long label tried again.
+  let fitWidth = 0;
+  let fitting = false;
+  function fitLogButtons() {
+    if (fitting) return;
+    const groups = Array.prototype.slice.call(panel.querySelectorAll(".tmr-buttons")).filter(function (g) { return g.querySelector(".tmr-log-btn"); });
+    if (!groups.length) return;
+    const width = panel.clientWidth || 0;
+    const wraps = groups.some(function (g) {
+      return rowWraps(Array.prototype.map.call(g.children, function (b) { return b.offsetTop; }));
+    });
+    let want = shortLog;
+    if (!shortLog && wraps) { want = true; fitWidth = width; }
+    else if (shortLog && width > fitWidth + 8) want = false; // roomier now: try the long label again
+    if (want === shortLog) return;
+    shortLog = want;
+    fitting = true;
+    try { render(); } finally { fitting = false; }
+  }
+  if (typeof ResizeObserver === "function") {
+    let lastW = 0;
+    new ResizeObserver(function () {
+      const w = panel.clientWidth || 0;
+      if (w && w !== lastW) { lastW = w; if (loaded && sidePanelTab.isActive()) render(); }
+    }).observe(panel);
+  }
+
+  // Time on the timers that still needs logging: synced timers have none.
+  function unloggedMs(now) {
+    return timers.reduce(function (sum, t) { return isSynced(t) ? sum : sum + elapsedMs(t, now); }, 0);
+  }
+
   function render() {
     renderStrip();
     if (!loaded) return;
@@ -1344,7 +1447,7 @@
 
     panel.textContent = "";
     const now = Date.now();
-    const unlogged = timers.reduce(function (sum, t) { return sum + elapsedMs(t, now); }, 0);
+    const unlogged = unloggedMs(now);
     panel.appendChild(h("div", { className: "tmr-header" }, [
       h("span", { className: "tmr-title" }, ["Time Tracker"]),
       h("span", { className: "tmr-muted", title: "Time on all timers that hasn't been logged yet" }, ["Unlogged ", h("span", { className: "tmr-total" }, [formatClock(unlogged)])]),
@@ -1355,7 +1458,7 @@
 
     const list = h("div", { className: "tmr-list" });
     const runningCount = timers.filter(function (t) { return t.runningSince; }).length;
-    const hasLogged = timers.some(function (t) { return t.loggedAt && !t.runningSince && !t.accumulatedMs; });
+    const hasLogged = timers.some(isClearable);
     list.appendChild(h("div", { className: "tmr-list-header" }, [
       h("span", null, ["Timers", runningCount ? h("span", { className: "tmr-running-count", title: "Timers running now" }, [" · " + runningCount + " running"]) : null]),
       hasLogged ? button("Clear logged", "btn-secondary", "Remove timers that are logged and have no new time", clearLogged) : null,
@@ -1371,6 +1474,8 @@
     else if (!shown.length) list.appendChild(h("div", { className: "tmr-muted tmr-empty" }, ["No timers match. Untick a box above to see the rest."]));
     runningFirst(shown).forEach(function (t) { list.appendChild(renderRow(t)); });
     panel.appendChild(list);
+
+    fitLogButtons();
 
     // Put the cursor back where it was if a re-render replaced the focused field.
     if (focusClass) {
@@ -1394,7 +1499,7 @@
       if (t) el.textContent = formatClock(elapsedMs(t, now));
     });
     const total = panel.querySelector(".tmr-total");
-    if (total) total.textContent = formatClock(timers.reduce(function (sum, t) { return sum + elapsedMs(t, now); }, 0));
+    if (total) total.textContent = formatClock(unloggedMs(now));
   }, 1000);
 
   // Time the computer spends asleep isn't work: timers don't fire while it

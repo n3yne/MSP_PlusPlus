@@ -40,8 +40,8 @@
       toggle("plugin-tmr-billable", "Mark time entries billable by default") +
       toggle("plugin-tmr-sync", "Sync timers with Freshservice timers") +
       '  <p class="settings-description settings-description-field">' +
-      "    Starting or resuming a timer starts your timer on the Freshservice ticket, pausing stops it, and <strong>Log in Freshservice</strong> " +
-      "    finishes that time entry with your time and note instead of adding another. Uses the Freshservice API key's agent. " +
+      "    Starting or resuming a timer starts your timer on the Freshservice ticket and pausing stops it, so the time entry is already made: " +
+      "    there is no Log button for those timers, and each day starts a new entry from zero. Uses the Freshservice API key's agent. " +
       "    Freshservice is only asked when you start, pause or log a timer, or open a ticket, never in the background." +
       "  </p>" +
       toggle("plugin-tmr-pickup", "Pick up a Freshservice timer when I open a ticket") +

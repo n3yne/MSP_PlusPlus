@@ -317,7 +317,7 @@ describe("time-tracker site timer sync", () => {
     test("a timer last used on an earlier day starts again from zero, on a new site entry", async () => {
       const t = load({
         store: { timers: [timerRow(yesterday)], log: [], savedAt: 0 },
-        timer: { start: (ctx) => ({ ok: true, entryId: "9100", adopted: false, resumed: false, elapsedMs: 0 }) },
+        timer: { start: () => ({ ok: true, entryId: "9100", adopted: false, resumed: false, elapsedMs: 0 }) },
       });
       await settle();
       t.button("Resume").dispatchEvent(new Event("click"));

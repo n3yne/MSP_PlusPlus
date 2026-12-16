@@ -75,3 +75,12 @@ describe("normalizeTarget", () => {
     expect(findPage("x")).toBeNull();
   });
 });
+
+describe("section headings", () => {
+  test("no section title is repeated directly after itself", () => {
+    const titles = [...html.matchAll(/<h3 class="settings-section-title">([^<]*)<\/h3>/g)].map((m) => m[1]);
+    titles.forEach((t, i) => {
+      if (i > 0) expect(t).not.toBe(titles[i - 1]);
+    });
+  });
+});

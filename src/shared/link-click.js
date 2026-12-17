@@ -1,0 +1,29 @@
+// How a link click on a page decides between a background and a foreground tab.
+// Shared by the main process (tests) and the renderer (loaded as a plain script).
+(function (root) {
+  "use strict";
+
+  // Electron reports Ctrl+click and middle-click alike as a "background-tab" popup
+  // and says nothing about the button. So the main process remembers the last mouse
+  // button press on the page and asks here whether it was a Ctrl+middle-click.
+  const CLICK_WINDOW_MS = 1500;
+
+  // lastMouse: { button, control, time } from the page's last mouse press or release.
+  function isCtrlMiddleClick(lastMouse, now) {
+    if (!lastMouse || lastMouse.button !== "middle" || lastMouse.control !== true) return false;
+    return typeof now === "number" && now - lastMouse.time >= 0 && now - lastMouse.time <= CLICK_WINDOW_MS;
+  }
+
+  // Whether a new tab from a link stays behind the current tab.
+  // background: the link was middle-clicked or Ctrl+clicked.
+  // invert: it was Ctrl+middle-clicked, which does the opposite of the setting.
+  // setting: Settings > Tabs & Windows > "Middle-Click Opens Links in Background".
+  function opensInBackground(background, invert, setting) {
+    if (background !== true) return false;
+    return (setting === true) !== (invert === true);
+  }
+
+  const api = { CLICK_WINDOW_MS, isCtrlMiddleClick, opensInBackground };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.LinkClick = api;
+})(typeof window !== "undefined" ? window : globalThis);

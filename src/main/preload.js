@@ -33,8 +33,8 @@ contextBridge.exposeInMainWorld("backupAPI", {
   saveTabsSync: (tabUrls) => ipcRenderer.send("save-tabs-sync", tabUrls),
   loadTabs: () => ipcRenderer.invoke("load-tabs"),
   onOpenInNewTab: (callback) =>
-    onIpc("open-in-new-tab", (event, url, openerWebContentsId, background, partition) =>
-      callback(url, openerWebContentsId, background === true, typeof partition === "string" ? partition : "")),
+    onIpc("open-in-new-tab", (event, url, openerWebContentsId, background, partition, invert) =>
+      callback(url, openerWebContentsId, background === true, typeof partition === "string" ? partition : "", invert === true)),
   onWebviewClose: (callback) =>
     onIpc("webview-close", (event, webContentsId) => callback(webContentsId)),
   openInBrowser: (url) => ipcRenderer.invoke("open-in-browser", url),

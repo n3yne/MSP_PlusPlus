@@ -44,7 +44,7 @@ A hidden window's pages are slowed down by Chromium the same way a minimized one
 
 | Setting | What it does |
 |---|---|
-| **Middle-Click Opens Links in Background** | Off (default): middle-clicking or `Ctrl`+clicking a link on a page opens a new tab and switches to it. On: the new tab opens behind the one you're on, like Chrome. Bookmarks have [their own setting](plugins/bookmarks-bar.md#settings). |
+| **Middle-Click Opens Links in Background** | Off (default): middle-clicking or `Ctrl`+clicking a link on a page opens a new tab and switches to it. On: the new tab opens behind the one you're on, like Chrome. `Ctrl`+middle-click does the opposite of whichever you chose (background when this is off, in front when it is on). Bookmarks have [their own setting](plugins/bookmarks-bar.md#settings). |
 | **Keep Pop-Out Windows on Top** | Off by default. On: windows from [Open in New Window](browser.md#open-in-new-window) and [links in Settings](#links-in-settings) stay in front of other windows, including the main window. Applies to windows already open too. |
 | **Unread Badge on Tabs** | Shows a dot on a background tab whose page changed on its own. |
 | **Colour Tabs by Site** | A coloured stripe on tabs that belong to a site plugin. See [Tab colours](#tab-colours). |

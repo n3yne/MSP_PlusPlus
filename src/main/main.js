@@ -15,6 +15,7 @@ const { chromeUserAgent, userAgentHosts } = require("./user-agent");
 const WindowsSso = require("./windows-sso");
 const { createUpdater } = require("./updater");
 const { zoomActionForKey } = require("../shared/page-zoom");
+const { isCtrlMiddleClick } = require("../shared/link-click");
 const { createPermissionPolicy, installPermissionHandlers } = require("./permissions");
 const settingsTransfer = require("./settings-transfer");
 const safeFile = require("./safe-file");
@@ -443,6 +444,18 @@ function setupGuestContents(hostWin, webviewContents) {
     hostWin.webContents.send("page-zoom", { webContentsId: webviewContents.id, action: direction });
   });
 
+  // The page's last mouse press or release, so a "background-tab" link click can be
+  // told apart as Ctrl+middle-click (Electron doesn't say which button it was).
+  let lastMouse = null;
+  webviewContents.on("input-event", (e, input) => {
+    if (input.type !== "mouseDown" && input.type !== "mouseUp") return;
+    lastMouse = {
+      button: input.button,
+      control: Array.isArray(input.modifiers) && input.modifiers.includes("control"),
+      time: Date.now(),
+    };
+  });
+
   webviewContents.setWindowOpenHandler(({ url, disposition }) => {
     // Identity-provider popups and auth-path popups on a site's hosts open as real windows so the
     // window.opener / postMessage login handshake works. Everything else goes
@@ -493,9 +506,12 @@ function setupGuestContents(hostWin, webviewContents) {
 
     // Normal links: open in a new tab instead (web pages only — no file: or other schemes).
     // Middle-click and Ctrl+click arrive as "background-tab"; the renderer decides
-    // whether to switch to the tab (linkClickBackground setting).
+    // whether to switch to the tab (linkClickBackground setting). Ctrl+middle-click
+    // does the opposite of that setting.
     if (isWebUrl(url)) {
-      openInMainTab(url, hostWin === mainWindow ? webviewContents.id : null, disposition === "background-tab", partitionOfContents(webviewContents));
+      const background = disposition === "background-tab";
+      const invert = background && isCtrlMiddleClick(lastMouse, Date.now());
+      openInMainTab(url, hostWin === mainWindow ? webviewContents.id : null, background, partitionOfContents(webviewContents), invert);
     } else {
       console.warn("[Popup] Blocked non-web URL:", url);
     }
@@ -695,11 +711,12 @@ const CHILD_WINDOW_MAX = 20;
 // without switching to it (the renderer checks the linkClickBackground setting).
 // partition: the sign-in profile of the page the link came from, so the new tab
 // stays in it ("" for Default).
-function openInMainTab(url, openerId, background, partition) {
+// invert: the link was Ctrl+middle-clicked, so the renderer does the opposite of the setting.
+function openInMainTab(url, openerId, background, partition, invert) {
   if (!isWebUrl(url)) return;
   const part = Profiles.isTabPartition(partition) ? partition || "" : "";
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send("open-in-new-tab", url, typeof openerId === "number" ? openerId : null, background === true, part);
+    mainWindow.webContents.send("open-in-new-tab", url, typeof openerId === "number" ? openerId : null, background === true, part, invert === true);
   } else {
     createChildBrowserWindow(url, part);
   }

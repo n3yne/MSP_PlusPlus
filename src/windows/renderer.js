@@ -2978,7 +2978,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // Background"; by default every new tab is switched to.
   // partition: the sign-in profile of the page the link came from. The new tab
   // stays in the opener tab's profile, or that page's when it was a pop-out.
-  window.backupAPI.onOpenInNewTab(function (url, openerWebContentsId, background, partition) {
+  window.backupAPI.onOpenInNewTab(function (url, openerWebContentsId, background, partition, invert) {
     console.log("[Tab] Opening in new tab:", url);
     let opener = null;
     if (openerWebContentsId) {
@@ -2989,7 +2989,7 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     }
     const profile = opener ? opener.profileId : profileForPartition(partition);
-    const stayHere = background === true && appSettings.linkClickBackground === true && tabs.length > 0;
+    const stayHere = window.LinkClick.opensInBackground(background, invert, appSettings.linkClickBackground) && tabs.length > 0;
     createTab(url, { activate: !stayHere, openerTabId: opener ? opener.id : null, profile: profile });
   });
 

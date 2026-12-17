@@ -2989,7 +2989,7 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     }
     const profile = opener ? opener.profileId : profileForPartition(partition);
-    const stayHere = LinkClick.opensInBackground(background, invert, appSettings.linkClickBackground) && tabs.length > 0;
+    const stayHere = window.LinkClick.opensInBackground(background, invert, appSettings.linkClickBackground) && tabs.length > 0;
     createTab(url, { activate: !stayHere, openerTabId: opener ? opener.id : null, profile: profile });
   });
 

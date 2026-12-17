@@ -431,7 +431,7 @@ describe("freshservice handlers", () => {
       "PUT /tickets/42/time_entries/31": jsonResponse({ time_entry: { id: 31 } }),
     });
     res = await handlers["timer-start"]({ id: "42", entryId: "31" });
-    expect(res).toEqual({ ok: true, entryId: "31", adopted: false, elapsedMs: 0 });
+    expect(res).toEqual({ ok: true, entryId: "31", adopted: false, resumed: true, elapsedMs: 0 });
     expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({ timer_running: true });
   });
 

@@ -383,3 +383,16 @@ describe("CSV export", () => {
     expect(tt.buildCsv(log, "2026-11-12", "2026-11-12").split("\r\n").length).toBe(3);
   });
 });
+
+describe("time-tracker log button label", () => {
+  test("rowWraps is true when a button sits lower than the first", () => {
+    expect(tt.rowWraps([10, 10, 10])).toBe(false);
+    expect(tt.rowWraps([10, 10, 44])).toBe(true);
+    expect(tt.rowWraps([])).toBe(false);
+    expect(tt.rowWraps([10, 12, 10])).toBe(false); // a pixel or two of rounding isn't a new line
+  });
+  test("logLabel is Log to Ticket unless the row is too narrow", () => {
+    expect(tt.logLabel(false)).toBe("Log to Ticket");
+    expect(tt.logLabel(true)).toBe("Log");
+  });
+});

@@ -476,7 +476,7 @@ module.exports = {
     // With entryId, that entry's timer is started again (after a pause). Else
     // a timer the agent already has running there is used, and only if there's
     // none is a new entry added with its timer running.
-    // → { ok, entryId, adopted, elapsedMs }
+    // → { ok, entryId, adopted, resumed, elapsedMs } (resumed: entryId's own entry was started again)
     api.handle("timer-start", async function (data) {
       const req = await timerRequest(data);
       if (req.error) return req;
@@ -492,7 +492,7 @@ module.exports = {
           if (known && isEntryFromToday(known, Date.now())) {
             try {
               await apiRequest(req.conn, base + "/" + entryId, { method: "PUT", body: { timer_running: true } });
-              return { ok: true, entryId, adopted: false, elapsedMs: 0 };
+              return { ok: true, entryId, adopted: false, resumed: true, elapsedMs: 0 };
             } catch (err) {
               if (err.status !== 404) throw err;
             }

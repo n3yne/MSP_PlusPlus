@@ -358,3 +358,9 @@ a.tmr-row-label:hover {
 .tmr-strip-pause {
   flex-shrink: 0;
 }
+
+/* Button text stays on one line, inside its button. */
+.tmr-buttons .btn {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}

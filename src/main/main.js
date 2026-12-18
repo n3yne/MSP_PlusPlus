@@ -23,6 +23,7 @@ const safeFile = require("./safe-file");
 const Logger = require("./logger");
 const Diagnostics = require("./diagnostics");
 const { createNetFetch } = require("./net-fetch");
+const { createPluginFetch, PLUGIN_SESSION_PARTITION } = require("./plugin-fetch");
 const Profiles = require("../shared/profiles");
 const SettingsPages = require("../shared/settings-pages");
 const { createProfileSessions } = require("./profile-sessions");
@@ -2558,6 +2559,13 @@ electron.app.whenReady().then(async () => {
   const rawParsed = await readSettingsFile();
   const preMigration = JSON.stringify(rawParsed);
   migrateCoreSettings(rawParsed);
+  // api.fetch for plugins: Chromium's network stack on its own in-memory session.
+  pluginManager.setPluginFetch(createPluginFetch({
+    netFetch: createNetFetch((o) => electron.net.request(o), { logger: console }),
+    getSession: () => electron.session.fromPartition(PLUGIN_SESSION_PARTITION),
+    isReady: () => electron.app.isReady(),
+    logger: console,
+  }));
   try {
     await pluginManager.initPlugins(
       electron.app.getPath("userData"),

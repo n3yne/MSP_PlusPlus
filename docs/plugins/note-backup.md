@@ -118,6 +118,7 @@ Details in [Files and folders → Note Backup](../data-files.md#note-backup-data
 
 ## Limits and known issues
 
+- From 0.8.14.0 (with MSP++ 0.9.0 or newer) picture downloads go through the same Windows proxy settings and certificate store as the tabs, so they work behind a proxy or a firewall that inspects TLS. Older MSP++ versions keep using the plain network route.
 - Sync needs the site's editor to be open on the page.
 - Formatting and pictures need Freshservice 0.8.12.1 or later. With an older Freshservice plugin, ConnectWise Manage, or **Keep Formatting and Pictures** off, pushing writes plain text, so the signature's formatting (bold, links, images) is flattened in the site's editor.
 - If the page's text and HTML don't line up (for example text hidden by the page's styling), that read falls back to plain text and the signature is pushed as plain text.

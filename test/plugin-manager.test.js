@@ -47,6 +47,23 @@ describe("plugin-manager", () => {
     expect(url).toContain("%25");
   });
 
+  test("api.fetch rejects before the app wires it up, then delegates with the plugin id", async () => {
+    const { userData, pluginDir } = makeUserData();
+    fs.writeFileSync(path.join(pluginDir, "main.js"), "module.exports = function (api) { global.__fetchTestApi = api; };");
+    pluginManager.setPluginFetch(null);
+    await pluginManager.initPlugins(userData, {}, ipcMain);
+    const api = global.__fetchTestApi;
+    delete global.__fetchTestApi;
+    expect(typeof api.fetch).toBe("function");
+    expect(Object.isFrozen(api)).toBe(true);
+    await expect(api.fetch("https://x.test/")).rejects.toThrow(/aren't available/);
+    const impl = jest.fn(async () => "answer");
+    pluginManager.setPluginFetch(impl);
+    await expect(api.fetch("https://x.test/", { method: "POST" })).resolves.toBe("answer");
+    expect(impl).toHaveBeenCalledWith("menu-test", "https://x.test/", { method: "POST" });
+    pluginManager.setPluginFetch(null);
+  });
+
   test("collects manifest credentials, including from disabled plugins", async () => {
     const { userData } = makeUserData();
     const credDir = path.join(userData, "plugins", "cred-test");

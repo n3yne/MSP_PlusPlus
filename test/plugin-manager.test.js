@@ -64,6 +64,28 @@ describe("plugin-manager", () => {
     pluginManager.setPluginFetch(null);
   });
 
+  test("credentialBindings: parsed, invalid and credential-named entries skipped", async () => {
+    const { userData } = makeUserData();
+    const mk = (id, manifest) => {
+      const dir = path.join(userData, "plugins", id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(Object.assign({ id }, manifest)));
+    };
+    mk("bind-a", {
+      credentials: ["bindAKey"],
+      credentialBindings: { bindAKey: ["bindAKeyHost", "bad name", 5, "bindAKeyEncrypted", "otherKey"] },
+    });
+    mk("bind-b", { credentials: ["otherKey"], credentialBindings: { otherKey: ["otherKeyHost"], notDeclared: ["x"] } });
+    mk("bind-c", { credentials: ["bindCKey"], credentialBindings: "nope" });
+    await pluginManager.initPlugins(userData, {}, { handle: () => {} });
+    const fields = pluginManager.getCredentialFields();
+    expect(fields.find((c) => c.plain === "bindAKey").bindings).toEqual(["bindAKeyHost"]);
+    expect(fields.find((c) => c.plain === "otherKey").bindings).toEqual(["otherKeyHost"]);
+    expect(fields.find((c) => c.plain === "bindCKey").bindings).toEqual([]);
+    const info = pluginManager.getPluginInfo().find((p) => p.id === "bind-a");
+    expect(info.credentialBindings).toEqual({ bindAKey: ["bindAKeyHost"] });
+  });
+
   test("collects manifest credentials, including from disabled plugins", async () => {
     const { userData } = makeUserData();
     const credDir = path.join(userData, "plugins", "cred-test");
@@ -80,6 +102,7 @@ describe("plugin-manager", () => {
       encrypted: "credTestKeyEncrypted",
       flag: "credTestKeySet",
       remove: "credTestKeyRemove",
+      bindings: [],
     });
     expect(pluginManager.getCredentialFields().map((c) => c.plain)).not.toContain("bad name");
     const info = pluginManager.getPluginInfo().find((p) => p.id === "cred-test");

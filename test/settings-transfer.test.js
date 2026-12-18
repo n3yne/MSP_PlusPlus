@@ -1,6 +1,8 @@
 "use strict";
 
 const {
+  stripPlaintextCredentials,
+  credentialSettingNames,
   EXPORT_KIND,
   isSecretKey,
   buildSettingsExport,
@@ -233,5 +235,48 @@ describe("plugin data in the export", () => {
       "Couldn't import timers: bad file",
       "Didn't import reminders: turn on the plugin it belongs to (gone), restart MSP++ and import the file again.",
     ]);
+  });
+});
+
+describe("stripPlaintextCredentials", () => {
+  const fields = [
+    { plain: "fsApiKey", encrypted: "fsApiKeyEncrypted", flag: "fsApiKeySet", remove: "fsApiKeyRemove", bindings: ["fsApiKeyHost"] },
+    { plain: "aiApiKey", encrypted: "aiApiKeyEncrypted", flag: "aiApiKeySet", remove: "aiApiKeyRemove", bindings: [] },
+  ];
+
+  test("removes plain-text keys and leaves everything else", () => {
+    const input = { fsApiKey: "secret", fsApiKeyEncrypted: "enc", fsApiKeySet: true, fsApiKeyHost: "a.freshservice.com", aiApiKey: "", other: 1 };
+    const { clean, stripped } = stripPlaintextCredentials(input, fields);
+    expect(stripped).toEqual(["fsApiKey"]);
+    expect(clean).toEqual({ fsApiKeyEncrypted: "enc", fsApiKeySet: true, fsApiKeyHost: "a.freshservice.com", aiApiKey: "", other: 1 });
+  });
+
+  test("doesn't change its input and reports nothing when there is nothing to strip", () => {
+    const input = { fsApiKey: "secret" };
+    stripPlaintextCredentials(input, fields);
+    expect(input.fsApiKey).toBe("secret");
+    expect(stripPlaintextCredentials({ x: 1 }, fields).stripped).toEqual([]);
+    expect(stripPlaintextCredentials({ fsApiKey: "k" }, undefined).clean).toEqual({ fsApiKey: "k" });
+  });
+});
+
+describe("credentialSettingNames", () => {
+  const fields = [
+    { plain: "fsApiKey", encrypted: "fsApiKeyEncrypted", flag: "fsApiKeySet", remove: "fsApiKeyRemove", bindings: ["fsApiKeyHost"] },
+    { plain: "aiApiKey", encrypted: "aiApiKeyEncrypted", flag: "aiApiKeySet", remove: "aiApiKeyRemove", bindings: ["aiApiKeyEndpoint", "aiApiKeyProvider"] },
+  ];
+
+  test("the four names plus declared bindings, by exact name", () => {
+    expect([...credentialSettingNames(["fsApiKey"], fields)].sort()).toEqual(
+      ["fsApiKey", "fsApiKeyEncrypted", "fsApiKeyHost", "fsApiKeyRemove", "fsApiKeySet"]);
+    const ai = credentialSettingNames(["aiApiKey"], fields);
+    expect(ai.has("aiApiKeyEndpoint")).toBe(true);
+    expect(ai.has("fsApiKeyHost")).toBe(false);
+  });
+
+  test("an unrelated setting that shares the prefix is not included", () => {
+    const names = credentialSettingNames(["fsApiKey"], fields);
+    expect(names.has("fsApiKeyboardShortcut")).toBe(false);
+    expect(names.has("fsApiKeyNotes")).toBe(false);
   });
 });

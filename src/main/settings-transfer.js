@@ -190,7 +190,40 @@ function defaultExportFileName(now) {
   return `MSP++ settings ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
 }
 
+// A copy of settings without any plain-text credential (c.plain, such as
+// "fsApiKey"), so settings.json never holds a key whatever the code path.
+// The encrypted copy, "set" flag and bindings stay. Returns { clean, stripped }
+// where stripped lists the names that were removed (names only, never values).
+function stripPlaintextCredentials(settings, credentialFields) {
+  const clean = Object.assign({}, settings);
+  const stripped = [];
+  for (const c of credentialFields || []) {
+    if (typeof clean[c.plain] === "string" && clean[c.plain]) {
+      stripped.push(c.plain);
+      delete clean[c.plain];
+    }
+  }
+  return { clean, stripped };
+}
+
+// The exact setting names that belong to the given credentials: the four names
+// derived from each ("fsApiKey", "...Encrypted", "...Set", "...Remove") plus the
+// bindings its plugin declared ("credentialBindings"). Never matches by prefix,
+// so an unrelated setting such as "fsApiKeyboardShortcut" is left alone.
+function credentialSettingNames(names, credentialFields) {
+  const out = new Set();
+  const wanted = new Set(names || []);
+  for (const c of credentialFields || []) {
+    if (!wanted.has(c.plain)) continue;
+    for (const k of [c.plain, c.encrypted, c.flag, c.remove]) out.add(k);
+    for (const k of c.bindings || []) out.add(k);
+  }
+  return out;
+}
+
 module.exports = {
+  stripPlaintextCredentials,
+  credentialSettingNames,
   EXPORT_KIND,
   FORMAT_VERSION,
   MAX_IMPORT_BYTES,

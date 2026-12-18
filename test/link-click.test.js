@@ -1,6 +1,6 @@
 "use strict";
 
-const { isCtrlMiddleClick, opensInBackground, CLICK_WINDOW_MS } = require("../src/shared/link-click");
+const { isCtrlMiddleClick, isRecentClick, opensInBackground, CLICK_WINDOW_MS } = require("../src/shared/link-click");
 
 describe("isCtrlMiddleClick", () => {
   const press = (button, control, time) => ({ button, control, time });
@@ -39,5 +39,19 @@ describe("opensInBackground", () => {
 
   test("a missing setting counts as off", () => {
     expect(opensInBackground(true, true, undefined)).toBe(true);
+  });
+});
+
+describe("isRecentClick", () => {
+  test("is true for a press or release just now, whatever the button", () => {
+    expect(isRecentClick({ button: "left", control: false, time: 1000 }, 1100)).toBe(true);
+    expect(isRecentClick({ button: "middle", control: true, time: 1000 }, 1000 + CLICK_WINDOW_MS)).toBe(true);
+  });
+
+  test("is false when old, in the future, or when there was no click (keyboard or script only)", () => {
+    expect(isRecentClick({ button: "left", time: 1000 }, 1000 + CLICK_WINDOW_MS + 1)).toBe(false);
+    expect(isRecentClick({ button: "left", time: 2000 }, 1000)).toBe(false);
+    expect(isRecentClick(null, 1000)).toBe(false);
+    expect(isRecentClick({}, 1000)).toBe(false);
   });
 });

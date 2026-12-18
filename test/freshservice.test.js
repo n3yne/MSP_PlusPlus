@@ -116,6 +116,17 @@ describe("freshservice formatTicketText", () => {
   });
 });
 
+// The page's host goes with every write (MSP++ refuses writes without one):
+// these tests act as if it did, unless a call says otherwise with `host`.
+const WRITE_HANDLERS = ["update-ticket", "add-time-entry", "timer-start", "timer-stop"];
+function withPageHost(handlers, host) {
+  WRITE_HANDLERS.forEach((name) => {
+    const fn = handlers[name];
+    if (!fn) return;
+    handlers[name] = (data) => fn(data && typeof data === "object" && !("host" in data) ? Object.assign({ host }, data) : data);
+  });
+}
+
 describe("freshservice handlers", () => {
   let handlers;
   let settings;
@@ -133,6 +144,7 @@ describe("freshservice handlers", () => {
       registerSettingsTransformer: (fn) => { transformer = fn; },
       log: () => {},
     });
+    withPageHost(handlers, "acme.freshservice.com");
   }
 
   function jsonResponse(body, status = 200) {

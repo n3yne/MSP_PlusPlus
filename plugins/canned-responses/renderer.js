@@ -11,7 +11,8 @@
 // Text expander: a response can have a trigger such as ";vpn". A small script in
 // the tab's page watches what is typed (nothing leaves the page and no keystrokes
 // are stored) and, when a trigger is typed at the end of a word, reports it here
-// through a console message. This side then removes the trigger and types the
+// through a console message (the script runs in an isolated world, so the page
+// can read neither the triggers nor the token). This side then removes the trigger and types the
 // filled-in reply in its place. Local only: no API calls beyond the ones the
 // placeholders already use, and no polling.
 //
@@ -163,8 +164,15 @@
         if (!node || node.nodeType !== 3 || !el.contains(node)) return null;
         return node.data.slice(0, sel.anchorOffset);
       }
+      // A page can make "trusted" insertText input with document.execCommand,
+      // but not a real key press: only expand soon after one.
+      var lastKey = 0;
+      document.addEventListener('keydown', function(e) {
+        if (e.isTrusted) lastKey = Date.now();
+      }, true);
       document.addEventListener('input', function(e) {
         if (!e.isTrusted || e.inputType !== 'insertText') return;
+        if (Date.now() - lastKey > 1000) return;
         var map = state.map;
         var el = e.target;
         if (!el || el.nodeType !== 1) return;
@@ -261,6 +269,7 @@
   // ==================== Side panel tab ====================
 
   const api = window.pluginAPI;
+  const PLUGIN_ID = "canned-responses";
   if (!api || !api.ui || typeof api.ui.addSidePanelTab !== "function") return;
 
   let settings = api.getSettings();
@@ -525,8 +534,13 @@
     let url;
     try { url = entry.webview.getURL(); } catch { return; /* not attached yet */ }
     if (!/^https?:/i.test(url)) return;
-    Promise.resolve(entry.webview.executeJavaScript(buildWatcherScript(on ? triggerMap : {}, token)))
-      .then(function () { entry.injected = true; })
+    let wcId;
+    try { wcId = entry.webview.getWebContentsId(); } catch { return; /* not attached yet */ }
+    // Runs in an isolated world (main.js), never the page's own, so the page
+    // can't read the triggers or the token, or fake a typed trigger. If the
+    // watcher can't be injected that way, nothing is injected.
+    Promise.resolve(api.invoke(PLUGIN_ID, "inject-watcher", { webContentsId: wcId, code: buildWatcherScript(on ? triggerMap : {}, token) }))
+      .then(function (res) { if (res && res.ok) entry.injected = true; })
       .catch(function () { /* page not ready or gone; dom-ready tries again */ });
   }
 

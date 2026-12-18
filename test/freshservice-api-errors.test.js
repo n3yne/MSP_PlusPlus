@@ -10,7 +10,20 @@ const fsApi = require("../plugins/freshservice/main");
 // Placeholder only — never a real key.
 const FAKE_KEY = "test-key-not-real";
 
+
+// The page's host goes with every write (MSP++ refuses writes without one):
+// these tests act as if it did, unless a call says otherwise with `host`.
+const WRITE_HANDLERS = ["update-ticket", "add-time-entry", "timer-start", "timer-stop"];
+function withPageHost(handlers, host) {
+  WRITE_HANDLERS.forEach((name) => {
+    const fn = handlers[name];
+    if (!fn) return;
+    handlers[name] = (data) => fn(data && typeof data === "object" && !("host" in data) ? Object.assign({ host }, data) : data);
+  });
+}
+
 let handlers;
+let autoHost = true;
 let settings;
 let logs;
 let realFetch;
@@ -26,6 +39,7 @@ function initPlugin() {
     registerSettingsTransformer: () => {},
     log: (...args) => logs.push(args.join(" ")),
   });
+  if (autoHost) withPageHost(handlers, "acme.freshservice.com");
 }
 
 function response(status, body, headers) {
@@ -283,5 +297,37 @@ describe("freshservice ticket update checks", () => {
     expect((await handlers["update-ticket"]({ ticketId: "42", changes: { agentId: "me" } })).error)
       .toBe("Freshservice rejected the API key (401). Check it in Settings → Freshservice.");
     expect(global.fetch.mock.calls.map((c) => c[1].method || "GET")).toEqual(["GET"]);
+  });
+});
+
+describe("freshservice write calls need the page host", () => {
+  beforeEach(() => { autoHost = false; initPlugin(); });
+  afterEach(() => { autoHost = true; });
+  const requested = () => { global.fetch = jest.fn(async () => response(200, {})); return global.fetch; };
+
+  test.each([
+    ["update-ticket", { ticketId: "7", changes: { status: 4 } }],
+    ["add-time-entry", { kind: "ticket", id: "7", minutes: 5 }],
+    ["timer-start", { kind: "ticket", id: "7" }],
+    ["timer-stop", { kind: "ticket", id: "7", entryId: "9" }],
+  ])("%s is refused without a host and sends nothing", async (name, data) => {
+    const f = requested();
+    const res = await handlers[name](data);
+    expect(res.skipped).toBe(true);
+    expect(res.error).toMatch(/instance/);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  test("a write from another instance is still refused", async () => {
+    const f = requested();
+    const res = await handlers["update-ticket"]({ ticketId: "7", host: "other.freshservice.com", changes: { status: 4 } });
+    expect(res.skipped).toBe(true);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  test("reads without a host still work", async () => {
+    global.fetch = jest.fn(async () => response(200, { ticket: { id: 7 } }));
+    await handlers["get-ticket"]({ ticketId: "7" });
+    expect(global.fetch).toHaveBeenCalled();
   });
 });

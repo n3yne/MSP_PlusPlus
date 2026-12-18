@@ -22,7 +22,7 @@ Give a reply a **trigger**, such as `;vpn`, in Settings. Then type the trigger a
 - It only works when the trigger follows a space, a line start or the start of the field, and never in password boxes.
 - By default it only watches tabs on a [site plugin](README.md#sites) (Freshservice, ConnectWise Manage). Turn on **Expand in any web page** to use it everywhere.
 - Undo (`Ctrl+Z`) in the page steps back through the expansion as it would for typed text.
-- It is all local. A small script in the page only looks for your triggers; what you type is never stored or sent anywhere. There is no polling, and the Freshservice API is only used for `{{requester}}` and `{{subject}}` as before.
+- It is all local. A small script in the page only looks for your triggers; what you type is never stored or sent anywhere. From 0.8.14.0 the script runs in a separate, isolated world of the page, so the page itself can't read your triggers. It only expands after a real key press (within about a second), so a page can't fake typing a trigger to make MSP++ type a reply into it. There is no polling, and the Freshservice API is only used for `{{requester}}` and `{{subject}}` as before.
 
 ### Placeholders
 
@@ -59,7 +59,7 @@ Replies are stored in `settings.json`, so [Export Settings](../settings.md#move-
 - Inserting needs the site's reply box to be open on the page.
 - The expander types into the field you're in, and only plain text goes in. In a rich editor, blank lines come out as the editor's own line breaks. It hasn't been tried on a live Freshservice or ConnectWise page yet.
 - Triggers are matched on text typed in one go within a line, so a trigger split by formatting (for example half bold) doesn't expand.
-- A page can see the reply once it is typed into one of its fields, as with any typing, so leave **Expand in any web page** off for sites you don't trust.
+- A page can see a reply once you really type its trigger into one of its fields, as with any typing, so leave **Expand in any web page** off for sites you don't trust.
 
 ## See also
 

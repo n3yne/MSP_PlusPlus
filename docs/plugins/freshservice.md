@@ -42,6 +42,10 @@ Everything done through the API is done as the agent the key belongs to. That ag
 
 **Key safety:** the key is encrypted with the operating system's credential storage, never sent to the main window, and only sent to the configured domain over https. It's tied to the domain it was entered for: change the domain and you'll need to enter the key again. **Remove key** deletes it.
 
+## Writes need the page host
+
+Calls that change something (ticket updates in Quick Actions, time entries and timers from the Time Tracker) are refused, with a message, when MSP++ doesn't know which instance the ticket is on (for example a timer saved without a ticket link), from 0.8.14.4. Open the ticket in its tab and try again. Reads are unchanged.
+
 ## Alias host
 
 If your company reaches Freshservice through its own address (such as `service.yourcompany.com` for `yourcompany.freshservice.com`), enter both under **Settings → Plugins → Freshservice → Alias Host**:

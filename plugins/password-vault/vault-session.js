@@ -691,19 +691,16 @@ class VaultSession {
     });
   }
 
-  removePasskey(id) {
+  // Removing a security key changes the vault key too (as changePassword
+  // does, keeping the master password). Just dropping its slot would leave the
+  // lost key, with its PIN and a copy of the file, able to open the vault
+  // and every entry saved since. The other keys' slots wrapped the old vault
+  // key, so they go as well: add them again afterwards.
+  removePasskey(id, password) {
     return this._serial(async () => {
       this._requireUnlocked();
-      const before = this._slots;
-      if (!before.some((p) => p.id === id)) throw new VaultError("not-found");
-      this._slots = before.filter((p) => p.id !== id);
-      try {
-        await this._persist();
-      } catch (e) {
-        this._slots = before;
-        throw e;
-      }
-      return this.status();
+      if (!this._slots.some((p) => p.id === id)) throw new VaultError("not-found");
+      return this._rekey(password, password);
     });
   }
 
@@ -713,9 +710,15 @@ class VaultSession {
   // replaced with the new file. Encrypted copies saved elsewhere keep the old
   // password and the old entries.
   changePassword(current, next) {
-    return this._serial(async () => {
+    return this._serial(() => this._rekey(current, next));
+  }
+
+  // The work of changePassword, for use inside _serial. `next` may equal
+  // `current` (removing a security key): the same password, a new vault key.
+  async _rekey(current, next) {
+    {
       this._requireUnlocked();
-      checkNewPassword(next);
+      if (next !== current) checkNewPassword(next);
       await this._verifyPassword(current);
       const header = C.newHeader(this.kdfOverrides);
       const newKey = C.randomBytes(C.KEY_BYTES);
@@ -758,7 +761,7 @@ class VaultSession {
       // remove it if it can't be written.
       await writeAtomic(this.filePath + ".bak", text).catch(() => fsp.unlink(this.filePath + ".bak").catch(() => {}));
       return Object.assign(this.status(), { helloTurnedOff: hadHello, passkeysRemoved: hadPasskeys });
-    });
+    }
   }
 
   // Copies the encrypted file as it is on disk. Needs the vault unlocked, so a

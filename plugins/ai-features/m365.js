@@ -18,7 +18,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { fetchWithTimeout } = require("./http");
+const { createFetchWithTimeout } = require("./http");
 
 const REDIRECT_URI = "https://login.microsoftonline.com/common/oauth2/nativeclient";
 const GRAPH = "https://graph.microsoft.com";
@@ -106,6 +106,7 @@ function cleanCopilotText(text) {
 }
 
 function createM365Client(api) {
+  const fetchWithTimeout = createFetchWithTimeout(api);
   let tokenFile = null;
   let memory = null; // { tenant, clientId, refreshToken, account, accessToken, expiresAt }
 

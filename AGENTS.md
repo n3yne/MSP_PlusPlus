@@ -20,7 +20,7 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 - **Core stays site-agnostic.** Site-specific and vendor-specific code (Freshservice, ConnectWise, AI providers) goes in plugins. Prefer generic plugin API extension points over hardcoding in core.
 - **Work through [TODO.md](TODO.md) one item at a time**, unless there is a pressing bug. Tick or delete items when they ship. Delete ticked items once the release they went out in has shipped.
 - **Docs:** every new or changed feature gets or updates its page in [docs/plugins/](docs/plugins/README.md) (`docs/plugins/<id>.md`: Using it, Settings with defaults, Data, Limits and known issues, See also). Keep [docs/privacy.md](docs/privacy.md) current when data goes somewhere new.
-- **Tests:** do not add test dependencies. Page scripts are tested with `test/page-dom.js` (no jsdom). Tests must never require the real `electron` package (`test/electron-stub.js` is mapped in Jest). In the main process use `src/main/net-fetch.js`, not `electron.net.fetch`.
+- **Tests:** do not add test dependencies. Page scripts are tested with `test/page-dom.js` (no jsdom). Tests must never require the real `electron` package (`test/electron-stub.js` is mapped in Jest). In the main process use `src/main/net-fetch.js`, not `electron.net.fetch`. Plugins' `main.js` use `api.fetch` (with a fallback to `fetch` for older apps), not Node's `fetch`.
 - **API-light:** features that call Freshservice or ConnectWise APIs must be on demand, cached, no background polling (rate limits with many users). Sean scrapped a Freshservice ticket-workspace plugin for this reason.
 - **No secrets** in the repo, PRs or notes. API keys live in plugin credentials, never in exports.
 - **Don't propose** password manager browser extensions (Sean uses desktop auto-type; the built-in Password Vault is the answer).
@@ -90,7 +90,7 @@ This project was built with Claude project threads: a coordinator chat, one thre
 
 ## Current state (2026-12-18)
 
-- `main` is at **0.8.20**. Every build since 0.8.15 ships as a **beta** (`v0.8.N-beta` tag, Store beta flight, **Promote beta** only when Sean says), leading up to **0.9.0**. Check the GitHub releases for what is actually live before numbering a plugin version: plugin versions are the live app version plus `.N`.
+- `main` is at **0.9.0** (api.fetch, 2026-12-18; no beta tagged yet). Every build since 0.8.15 ships as a **beta** (`v0.8.N-beta` tag, Store beta flight, **Promote beta** only when Sean says), leading up to **0.9.0**. Check the GitHub releases for what is actually live before numbering a plugin version: plugin versions are the live app version plus `.N`.
 - **Plan to 0.9.0:** one pre-0.9.0 code audit (done 2026-12-18, fixes in PRs A to E), then a 0.9.0 beta. Electron is on 45 (Chromium 156, Node 26 in CI; see [docs/building.md](docs/building.md)); keep it within the Store's 2 Chromium majors rule.
 - **Most recent features have not been tested live** (see the "Testing on Windows" list in [TODO.md](TODO.md)): sign-in profiles, tray and startup, Password Vault auto-fill and Hello, ConnectWise API (Client ID left empty on purpose), Freshservice timer sync, Alias Host, installer updates, passkeys.
 - Open ideas: Ticket Watchlist, Customer Context, text expander, screenshot to note, notes search, timesheet export, Microsoft 365 tenant management via GDAP, more site plugins, ConnectWise SLA/Notifications/Metrics Bar (needs rate-limit care).

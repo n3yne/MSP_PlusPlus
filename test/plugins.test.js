@@ -1087,3 +1087,52 @@ describe("ai-features providers", () => {
     expect(cleanCopilotText("Keep <b>html</b> lowercase tags")).toBe("Keep <b>html</b> lowercase tags");
   });
 });
+
+describe("ai-features api.fetch (app 0.9.0+)", () => {
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+  const { createFetchWithTimeout } = require("../plugins/ai-features/http");
+
+  test("fetchWithTimeout uses api.fetch with a timeout signal when the app has it", async () => {
+    global.fetch = jest.fn(() => { throw new Error("Node fetch must not be used"); });
+    const apiFetch = jest.fn(async () => ({ ok: true }));
+    const f = createFetchWithTimeout({ fetch: apiFetch });
+    await f("https://api.openai.com/v1/models", { method: "GET", headers: { A: "b" } }, 5000, "OpenAI");
+    const [url, init] = apiFetch.mock.calls[0];
+    expect(url).toBe("https://api.openai.com/v1/models");
+    expect(init).toMatchObject({ method: "GET", headers: { A: "b" } });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  test("older apps without api.fetch fall back to Node's fetch", async () => {
+    global.fetch = jest.fn(async () => ({ ok: true }));
+    await createFetchWithTimeout({})("https://x.test/", {}, 5000, "X");
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test("a timeout is reported with the provider's name", async () => {
+    const f = createFetchWithTimeout({ fetch: async () => { const e = new Error("t"); e.name = "TimeoutError"; throw e; } });
+    await expect(f("https://x.test/", {}, 5000, "OpenAI")).rejects.toThrow("OpenAI did not respond within 5 seconds");
+  });
+
+  test("the OpenAI request goes through api.fetch", async () => {
+    global.fetch = jest.fn(() => { throw new Error("Node fetch must not be used"); });
+    const apiFetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "Hi" } }] }) }));
+    const handlers = {};
+    aiFeatures.init({
+      handle: (name, fn) => { handlers[name] = fn; },
+      getSettings: () => ({ aiProvider: "openai", aiApiKeyEncrypted: "k", aiApiKeyProvider: "openai" }),
+      getDataPath: () => require("os").tmpdir(),
+      encryptCredential: (v) => v,
+      decryptCredential: (v) => v,
+      registerSettingsTransformer: () => {},
+      log: () => {},
+      fetch: apiFetch,
+    });
+    const res = await handlers.complete({ prompt: "Say hi" });
+    expect(res).toEqual({ result: "Hi" });
+    expect(apiFetch.mock.calls[0][0]).toBe("https://api.openai.com/v1/chat/completions");
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});

@@ -79,6 +79,9 @@ const EXTRA_SITE_HOST_PATTERN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9
 // Called with no arguments whenever a plugin changes its extra hosts (main.js
 // re-installs the user-agent override).
 let _siteHostsListener = null;
+// api.fetch: set by main.js (src/main/plugin-fetch.js).
+let _pluginFetch = null;
+function setPluginFetch(fn) { _pluginFetch = typeof fn === "function" ? fn : null; }
 
 // Plugin enable/disable config: { "plugin-id": false } — only entries for disabled plugins.
 // Missing key = enabled by default.
@@ -407,6 +410,15 @@ function buildPluginApi(pluginId, ipcMain) {
     // Windows keeps out of clipboard history and cloud sync (password
     // managers do this); elsewhere it copies normally. See private-clipboard.js.
     clipboard: PrivateClipboard.getShared(),
+
+    // Network requests through Chromium's stack (app 0.9.0+): the Windows proxy
+    // (PAC/WPAD) and certificate store, like the tabs, and no tab cookies. A
+    // plugin that also runs on older apps falls back to Node's fetch when
+    // api.fetch is missing. See src/main/plugin-fetch.js.
+    fetch(url, init) {
+      if (!_pluginFetch) return Promise.reject(new Error("Network requests aren't available"));
+      return _pluginFetch(pluginId, url, init);
+    },
 
     async decryptCredential(encrypted) {
       if (typeof encrypted !== "string" || !encrypted) return null;
@@ -985,6 +997,7 @@ module.exports = {
   getHostRedirects,
   setHostRedirectsListener,
   setSiteHostsListener,
+  setPluginFetch,
   redirectUrlFor,
   parseSiteManifest,
 };

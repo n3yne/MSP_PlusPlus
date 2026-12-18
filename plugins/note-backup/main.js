@@ -468,7 +468,7 @@ async function fetchImageAsDataUrl(url, fetchImpl) {
   const doFetch = fetchImpl || fetch;
   let resp;
   try {
-    resp = await doFetch(parsed.href, { redirect: "follow", credentials: "omit", signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS) });
+    resp = await doFetch(parsed.href, { redirect: "follow", credentials: "omit", signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS), maxBytes: MAX_IMAGE_BYTES + 1 });
   } catch (err) {
     return { error: "could not download: " + (err && err.message ? err.message : String(err)) };
   }
@@ -551,7 +551,9 @@ module.exports = {
       try { return await store.getSize(); } catch (err) { return { error: err.message || String(err) }; }
     });
     api.handle("load-editor-state", () => store.loadEditorState());
-    api.handle("fetch-image", (url) => fetchImageAsDataUrl(url));
+    // App 0.9.0+: through Chromium (Windows proxy and certificates); older apps use Node's fetch.
+    api.handle("fetch-image", (url) => fetchImageAsDataUrl(url,
+      (u, init) => (typeof api.fetch === "function" ? api.fetch(u, init) : fetch(u, init))));
     api.handle("open-backup-folder", async function () {
       await fsp.mkdir(store.dir, { recursive: true });
       const err = await electron.shell.openPath(store.dir);

@@ -13,6 +13,7 @@ Most of the app has only been run through automated tests and the Linux dev buil
 - [ ] **Sign-in profiles** (app 0.8.13): two accounts on the same site in different profiles, the Temporary profile (`Ctrl+Shift+N`), Reopen in Profile, pop-outs staying in their profile, device sign-on turned off in one profile, and deleting a profile.
 - [ ] ConnectWise Manage **Custom URL**: Chrome user agent, sign-in pop-ups, note sync.
 - [ ] **Tray and Startup** (app 0.8.13): close to tray, tray menu, start with Windows and start hidden, in the installer, portable and Store builds (the Store startup task most of all).
+- [ ] **API features behind a proxy or TLS inspection** (app 0.9.0, `api.fetch`): Freshservice (ticket preview, time entry, and a wrong key still shows the 401 message without hanging), ConnectWise ticket lookup, AI Features (Azure OpenAI Suggest/Summarize, AI Assistant with a picture), Note Backup pasting a picture the page couldn't copy. Then the same behind a proxy (Windows "Use a proxy server", or Fiddler with its root certificate trusted).
 - [ ] **Settings pages** (app 0.8.18): the left list (App and Plugins headings, dimmed turned-off plugins), each of the six pages, every setting still saving, the in-page links (Bookmarks Bar, Updates), and the old open-at targets (profile menu "Manage Profiles", Ctrl+K commands, plugin notices).
 
 ## Next up

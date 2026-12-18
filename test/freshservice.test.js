@@ -669,3 +669,36 @@ describe("freshservice timer helpers", () => {
     expect(buildTimerTarget({ kind: "asset", id: "7" }).error).toBeTruthy();
   });
 });
+
+describe("freshservice api.fetch (app 0.9.0+)", () => {
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+
+  function initWith(apiFetch) {
+    const handlers = {};
+    fsApi.init(Object.assign({
+      handle: (name, fn) => { handlers[name] = fn; },
+      getSettings: () => ({ fsApiEnabled: true, fsApiDomain: "acme.freshservice.com", fsApiKeyEncrypted: "enc:" + FAKE_KEY }),
+      encryptCredential: (v) => "enc:" + v,
+      decryptCredential: (v) => v.replace(/^enc:/, ""),
+      registerSettingsTransformer: () => {},
+      log: () => {},
+    }, apiFetch ? { fetch: apiFetch } : {}));
+    withPageHost(handlers, "acme.freshservice.com");
+    return handlers;
+  }
+
+  test("uses api.fetch with the same address and headers when the app has it", async () => {
+    global.fetch = jest.fn(() => { throw new Error("Node fetch must not be used"); });
+    const apiFetch = jest.fn(async (url) => ({
+      ok: true, status: 200, headers: { get: () => null },
+      json: async () => (url.includes("/conversations") ? { conversations: [] } : { ticket: { id: 7, subject: "VPN down" } }),
+    }));
+    const handlers = initWith(apiFetch);
+    const result = await handlers["get-ticket"]({ ticketId: "7", host: "acme.freshservice.com" });
+    expect(result.text).toContain("VPN down");
+    expect(apiFetch.mock.calls[0][0]).toBe("https://acme.freshservice.com/api/v2/tickets/7?include=requester");
+    expect(apiFetch.mock.calls[0][1].headers.Authorization).toBe("Basic " + Buffer.from(FAKE_KEY + ":X").toString("base64"));
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});

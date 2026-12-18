@@ -328,3 +328,38 @@ describe("connectwise search readiness", () => {
     expect(ts.pickSite([cwSite], null, null)).toBe(cwSite);
   });
 });
+
+describe("connectwise api.fetch (app 0.9.0+)", () => {
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+
+  test("uses api.fetch with the same address and headers when the app has it", async () => {
+    global.fetch = jest.fn(() => { throw new Error("Node fetch must not be used"); });
+    const apiFetch = jest.fn(async () => ({
+      ok: true, status: 200, headers: { get: () => null },
+      json: async () => [{ id: 5, summary: "Printer jam", contactName: "Sam", status: { name: "New" } }],
+    }));
+    const handlers = {};
+    cwMain.init({
+      handle: (name, fn) => { handlers[name] = fn; },
+      getSettings: () => ({
+        cwApiSite: "na.myconnectwise.net", cwApiCompany: "acme", cwApiPublicKey: FAKE_PUBLIC,
+        cwApiPrivateKeyEncrypted: "enc:" + FAKE_PRIVATE, cwApiPrivateKeyBinding: "na.myconnectwise.net|acme|" + FAKE_PUBLIC.toLowerCase(),
+        cwApiClientId: FAKE_CLIENT, cwApiMember: "jsmith",
+      }),
+      on: () => {},
+      encryptCredential: (v) => "enc:" + v,
+      decryptCredential: (v) => v.replace(/^enc:/, ""),
+      registerSettingsTransformer: () => {},
+      log: () => {},
+      fetch: apiFetch,
+    });
+    const res = await handlers["search-tickets"]({ term: "printer" });
+    expect(res.tickets).toHaveLength(1);
+    const [url, init] = apiFetch.mock.calls[0];
+    expect(url).toMatch(/^https:\/\/api-na\.myconnectwise\.net\//);
+    expect(init.headers.clientId).toBe(FAKE_CLIENT);
+    expect(init.headers.Authorization).toBe("Basic " + Buffer.from("acme+" + FAKE_PUBLIC + ":" + FAKE_PRIVATE).toString("base64"));
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});

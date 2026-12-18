@@ -52,6 +52,7 @@ Suggest sends your note to the provider. Summarize sends the ticket's text, whic
 
 ## Limits and known issues
 
+- From 0.8.14.6 (with MSP++ 0.9.0 or newer) requests to Azure OpenAI, OpenAI, Anthropic, Hatz and Microsoft 365 Copilot (sign-in and Graph) go through the same Windows proxy settings and certificate store as the tabs, so they work behind a proxy or a firewall that inspects TLS. Older MSP++ versions keep using the plain network route.
 - From 0.8.14.1 the plugin reads and saves its encrypted credentials through Electron's async `safeStorage` calls, so it needs MSP++ 0.8.16 or newer; older apps keep the previous version. Keys and sign-ins saved before stay readable.
 - The buttons live in the Notes tab, so [Note Backup](note-backup.md) has to be installed and turned on.
 - A saved key only works with the provider (or Azure endpoint) it was entered for. Switching provider means entering that provider's key; the old key is never sent to the new one.

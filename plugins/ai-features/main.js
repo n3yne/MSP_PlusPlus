@@ -1,7 +1,7 @@
 "use strict";
 
 const { createM365Client, adminConsentUrl, TENANT_PATTERN, CLIENT_ID_PATTERN } = require("./m365");
-const { fetchWithTimeout } = require("./http");
+const { createFetchWithTimeout } = require("./http");
 const { createCopilotWeb, siteFor, normalizeSiteUrl, SITES, cleanFiles } = require("./copilot-web");
 const toolChat = require("./tool-chat");
 
@@ -56,6 +56,7 @@ module.exports = {
   },
 
   init: function (api) {
+    const fetchWithTimeout = createFetchWithTimeout(api);
 
     const m365 = createM365Client(api);
     const copilotWeb = createCopilotWeb(api);

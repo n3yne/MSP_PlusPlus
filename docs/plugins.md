@@ -290,6 +290,43 @@ See `plugins/ai-features/copilot-web.js` for an example.
 
 *App 0.8.9 and later.* `writePrivate(text)` copies text that Windows keeps out of clipboard history (Win+V) and cloud clipboard sync, as password managers do, and asks clipboard monitors to ignore it. Elsewhere (not Windows, or Windows refused) it copies normally. Returns `true` when the copy was private. `isSupported()` says whether private copies work here. Use it for passwords and other secrets; clearing the clipboard afterwards is still up to you. Check that `api.clipboard` exists before using it, for older apps. Password Vault uses it.
 
+#### `api.fetch(url, init)`
+
+*App 0.9.0 and later.* Network requests from `main.js` through Chromium's network stack, the same one the tabs use: the Windows proxy settings (including PAC/WPAD scripts) and the Windows certificate store apply, which Node's own `fetch()` ignores. Use it instead of `fetch()` for API calls; behind a proxy or a TLS-inspecting firewall, Node's `fetch()` fails where the tabs work. Freshservice, ConnectWise Manage, AI Features and Note Backup (pictures) use it.
+
+```js
+// Older apps have no api.fetch: fall back to Node's fetch.
+const httpFetch = (url, init) => (typeof api.fetch === "function" ? api.fetch(url, init) : fetch(url, init));
+const resp = await httpFetch("https://api.example.com/v1/things", {
+  method: "POST",
+  headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+  body: JSON.stringify({ name: "x" }),
+  signal: AbortSignal.timeout(30000),
+});
+if (!resp.ok) throw new Error("Server said " + resp.status);
+const data = await resp.json();
+```
+
+`init` options (anything else, such as `credentials` or `mode`, is ignored, so code written for `fetch()` keeps working):
+
+| Option | Meaning |
+|---|---|
+| `method` | `GET` (default), `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`. |
+| `headers` | An object, a `Headers` or a list of pairs. At most 50. `Host`, `Cookie`, `Content-Length`, `Connection`, `Transfer-Encoding`, `Proxy-Authorization` and a few other hop-by-hop headers can't be set. |
+| `body` | A string, `Buffer`, `Uint8Array`, `ArrayBuffer` or `URLSearchParams`, up to 100 MB. Not for `GET` or `HEAD`. |
+| `redirect` | `"same-origin"` (default: follows a redirect only on the same site, so an `Authorization` header never reaches another host), `"follow"` or `"error"`. |
+| `signal` | An `AbortSignal`, such as `AbortSignal.timeout(ms)`. A timeout rejects with an error named `TimeoutError`. |
+| `timeoutMs` | 1 to 600000. Defaults to 60000 when there is no `signal`. |
+| `maxBytes` | Largest answer to read, at most 64 MB (the default). A bigger answer rejects with "The answer was too large". |
+
+Only `http:` and `https:` addresses are allowed, without a user name or password in them. The returned object has `ok`, `status`, `statusText`, `url`, `headers` (`get`, `has`, `forEach`), `text()`, `json()` and `arrayBuffer()`. Don't rely on `body` as a stream.
+
+- **No cookies.** Requests use their own in-memory session, so no cookie from a tab is sent and none is kept. Authenticate with headers.
+- **Only `GET` and `HEAD` are retried** (once, after a network error). A `POST`, `PUT`, `PATCH` or `DELETE` is never repeated, so a time entry or ticket update can't be written twice.
+- **Errors** are plain: a Chromium failure carries the original `net::ERR_…` name in `err.code` (for example `ERR_PROXY_CONNECTION_FAILED`) and a readable message ("The network proxy didn't let the request through", "The server's certificate isn't trusted on this computer").
+- **A 401 comes back as an answer**, never a password prompt. A proxy that needs a typed user name and password can't be answered; proxies using the Windows sign-in (NTLM, Kerberos) work.
+- This is not a sandbox: a plugin can still call Node's `fetch()` or `require("https")`. `api.fetch` is the supported route.
+
 #### `api.registerTransferData(opts)`
 
 *App 0.8.13 and later.* Offers your plugin's own data as an optional part of **Settings → Backup & Help → Export Settings**: a checkbox named after `label` appears there, and the data is only in the file when it's ticked. Note Backup uses it for its saved notes (`plugins/note-backup/transfer.js`).
@@ -323,7 +360,7 @@ api.setHostRedirects([{ from: "service.acme.com", to: "acme.freshservice.com" }]
 
 - Both hosts are bare domains. Only an exact `from` host matches, not its subdomains. The target is always `https`, with no port.
 - `to` must be on your plugin's own `site.hosts`, and `from` must not be on any loaded site's hosts, so a plugin can't redirect another site's pages or loop on its own. From 0.8.3, `from` can't be a sign-in host either (Microsoft, Google, Apple, Okta, Duo, OneLogin, Auth0, Ping, JumpCloud, GitHub and their subdomains). Pairs that break these rules are skipped with a warning in the log. A plugin without a `site` block can't redirect.
-- Only top-level `GET` page loads are redirected. Form posts (such as a sign-in response posted back to `from`), the page's own requests, and `fetch()` calls from `main.js` go through unchanged.
+- Only top-level `GET` page loads are redirected. Form posts (such as a sign-in response posted back to `from`), the page's own requests, and `fetch()` and `api.fetch()` calls from `main.js` go through unchanged.
 - The Freshservice plugin uses it for its **Alias Host** setting, and lists those settings in `sensitiveSettings`.
 
 #### `api.setSiteHosts(list)`
@@ -816,6 +853,7 @@ api.windowsHello?: { isSupported(): Promise<boolean>, sign(challenge: Buffer, op
 api.windowsPasskey?: { isSupported(): Promise<boolean>, create(opts?: { name?: string, exclude?: Buffer[] }): Promise<{ credentialId: Buffer, hmacSecret: boolean }>, getSecret(credentials: Array<{ id: Buffer, salt: Buffer }>): Promise<{ credentialId: Buffer, secret: Buffer }> }   // the release after 0.8.13 beta 1, Windows 11 22H2+
 api.windowsSso?: { isAvailable(): Promise<boolean>, setForPartition(partition: string, on: boolean): boolean }   // app 0.8.6+, Windows
 api.clipboard?: { writePrivate(text: string): boolean, isSupported(): boolean }   // app 0.8.9+
+api.fetch?(url: string | URL, init?: { method?, headers?, body?, redirect?: "same-origin" | "follow" | "error", signal?: AbortSignal, timeoutMs?: number, maxBytes?: number }): Promise<{ ok, status, statusText, url, headers, text(), json(), arrayBuffer() }>   // app 0.9.0+
 api.registerTransferData(opts: { label: string, exportData: () => any, importData: (data: any) => string | Promise<string> }): void   // app 0.8.13+
 api.registerSettingsTransformer(fn: (settings: AppSettings) => AppSettings | void | Promise<AppSettings | void>): void   // may be async from app 0.8.16
 ```

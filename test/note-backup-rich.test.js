@@ -213,3 +213,31 @@ describe("note-backup main: fetchImageAsDataUrl", () => {
     expect(noteBackup.validateSettings({ noteRichSyncEnabled: "yes" })).toBe(false);
   });
 });
+
+describe("note-backup fetch-image handler uses api.fetch when the app has it", () => {
+  test("api.fetch is used and gets a size limit; Node's fetch is not", async () => {
+    const realFetch = global.fetch;
+    global.fetch = jest.fn(() => { throw new Error("Node fetch must not be used"); });
+    try {
+      const handlers = {};
+      const apiFetch = jest.fn(async () => ({
+        ok: true, status: 200,
+        headers: { get: (n) => (n === "content-type" ? "image/png" : null) },
+        arrayBuffer: async () => Buffer.from("PNG"),
+      }));
+      const dir = require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "nb-fetch-"));
+      noteBackup.init({
+        handle: (name, fn) => { handlers[name] = fn; },
+        getSettings: () => ({}), getDataPath: () => dir, on: () => {}, log: () => {},
+        registerSettingsTransformer: () => {}, registerMigration: () => {}, registerTransferProvider: () => {},
+        addMenuItem: () => {}, onMessage: () => {}, fetch: apiFetch,
+      });
+      const res = await handlers["fetch-image"]("https://cdn.example.test/a.png");
+      expect(res.dataUrl).toMatch(/^data:image\/png;base64,/);
+      expect(apiFetch.mock.calls[0][1]).toMatchObject({ credentials: "omit", maxBytes: 5 * 1024 * 1024 + 1 });
+      expect(global.fetch).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = realFetch;
+    }
+  });
+});

@@ -1,7 +1,7 @@
 {
   "id": "ai-features",
   "name": "AI Features",
-  "version": "0.8.14.5",
+  "version": "0.8.14.6",
   "stage": "alpha",
   "distribution": "directory",
   "description": "AI-powered note suggestions and ticket summarization via Hatz AI, OpenAI, Anthropic, Azure OpenAI, Microsoft 365 Copilot, or the Copilot website (no setup).",
@@ -13,6 +13,9 @@
   "credentials": [
     "aiApiKey"
   ],
+  "credentialBindings": {
+    "aiApiKey": ["aiApiKeyEndpoint", "aiApiKeyProvider"]
+  },
   "sensitiveSettings": {
     "aiProvider": "AI provider (where AI requests are sent)",
     "aiWebSite": "Chat website used for AI requests",

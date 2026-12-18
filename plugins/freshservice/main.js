@@ -111,6 +111,9 @@ module.exports = {
   },
 
   init: function (api) {
+    // App 0.9.0+ sends API calls through Chromium (Windows proxy and certificates);
+    // older apps have no api.fetch and use Node's fetch.
+    const httpFetch = (url, init) => (typeof api.fetch === "function" ? api.fetch(url, init) : fetch(url, init));
 
     // Alias host redirect. The app (0.8.2+) redirects page loads; API calls go
     // through fetch() below and go to fsApiDomain (a *.freshservice.com host).
@@ -216,7 +219,7 @@ module.exports = {
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         };
         if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
-        resp = await fetch("https://" + conn.domain + "/api/v2" + pathAndQuery, init);
+        resp = await httpFetch("https://" + conn.domain + "/api/v2" + pathAndQuery, init);
       } catch (err) {
         if (err && (err.name === "TimeoutError" || err.name === "AbortError")) {
           throw new Error(`Freshservice did not respond within ${REQUEST_TIMEOUT_MS / 1000} seconds`, { cause: err });

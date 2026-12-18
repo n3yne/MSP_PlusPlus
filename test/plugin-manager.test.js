@@ -73,7 +73,7 @@ describe("plugin-manager", () => {
     };
     mk("bind-a", {
       credentials: ["bindAKey"],
-      credentialBindings: { bindAKey: ["bindAKeyHost", "bad name", 5, "bindAKeyEncrypted", "otherKey"] },
+      credentialBindings: { bindAKey: ["bindAKeyHost", "bad name", 5, "bindAKeyEncrypted", "otherKey", "defaultUrl", "theme"] },
     });
     mk("bind-b", { credentials: ["otherKey"], credentialBindings: { otherKey: ["otherKeyHost"], notDeclared: ["x"] } });
     mk("bind-c", { credentials: ["bindCKey"], credentialBindings: "nope" });

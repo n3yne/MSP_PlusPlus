@@ -584,7 +584,9 @@ async function loadPlugin(pluginDir, source, ipcMain) {
       ? manifest.credentialBindings[name] : null;
     if (Array.isArray(declared)) {
       for (const b of declared.slice(0, MAX_CREDENTIAL_BINDINGS)) {
-        if (typeof b !== "string" || !CREDENTIAL_BINDING_PATTERN.test(b)) {
+        // Must start with the credential's own name, so a plugin can't make
+        // removal delete core settings or another plugin's.
+        if (typeof b !== "string" || !CREDENTIAL_BINDING_PATTERN.test(b) || !b.startsWith(name)) {
           console.warn(`[PluginManager] Plugin "${id}" declares an invalid binding for "${name}" — skipped`);
           continue;
         }

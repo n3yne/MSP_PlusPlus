@@ -220,8 +220,8 @@ async function saveSettings(settings) {
   try {
     await ensureDataDir();
     // Never write a plain-text credential, whatever path got here. The caller's
-    // in-memory copy keeps it for this session (a key that couldn't be encrypted
-    // has to be entered again after a restart).
+    // in-memory copy keeps it until the next settings save or restart (a key that
+    // couldn't be encrypted has to be entered again then).
     const { clean, stripped } = settingsTransfer.stripPlaintextCredentials(settings, pluginManager.getCredentialFields());
     if (stripped.length) console.warn("[Settings] Didn't save a plain-text key for: " + stripped.join(", "));
     await safeFile.writeJsonWithBackup(SETTINGS_FILE, clean);

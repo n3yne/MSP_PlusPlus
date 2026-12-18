@@ -14,6 +14,13 @@
     return typeof now === "number" && now - lastMouse.time >= 0 && now - lastMouse.time <= CLICK_WINDOW_MS;
   }
 
+  // Whether the page had a mouse press or release just now, so a popup came from
+  // a click and not from a script running on its own.
+  function isRecentClick(lastMouse, now) {
+    if (!lastMouse || typeof lastMouse.time !== "number") return false;
+    return typeof now === "number" && now - lastMouse.time >= 0 && now - lastMouse.time <= CLICK_WINDOW_MS;
+  }
+
   // Whether a new tab from a link stays behind the current tab.
   // background: the link was middle-clicked or Ctrl+clicked.
   // invert: it was Ctrl+middle-clicked, which does the opposite of the setting.
@@ -23,7 +30,7 @@
     return (setting === true) !== (invert === true);
   }
 
-  const api = { CLICK_WINDOW_MS, isCtrlMiddleClick, opensInBackground };
+  const api = { CLICK_WINDOW_MS, isCtrlMiddleClick, isRecentClick, opensInBackground };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.LinkClick = api;
 })(typeof window !== "undefined" ? window : globalThis);

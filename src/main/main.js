@@ -16,7 +16,8 @@ const { chromeUserAgent, userAgentHosts } = require("./user-agent");
 const WindowsSso = require("./windows-sso");
 const { createUpdater } = require("./updater");
 const { zoomActionForKey } = require("../shared/page-zoom");
-const { isCtrlMiddleClick } = require("../shared/link-click");
+const { isCtrlMiddleClick, isRecentClick } = require("../shared/link-click");
+const ipcSenders = require("./ipc-senders");
 const { createPermissionPolicy, installPermissionHandlers } = require("./permissions");
 const settingsTransfer = require("./settings-transfer");
 const safeFile = require("./safe-file");
@@ -218,7 +219,12 @@ async function loadSettings() {
 async function saveSettings(settings) {
   try {
     await ensureDataDir();
-    await safeFile.writeJsonWithBackup(SETTINGS_FILE, settings);
+    // Never write a plain-text credential, whatever path got here. The caller's
+    // in-memory copy keeps it until the next settings save or restart (a key that
+    // couldn't be encrypted has to be entered again then).
+    const { clean, stripped } = settingsTransfer.stripPlaintextCredentials(settings, pluginManager.getCredentialFields());
+    if (stripped.length) console.warn("[Settings] Didn't save a plain-text key for: " + stripped.join(", "));
+    await safeFile.writeJsonWithBackup(SETTINGS_FILE, clean);
     return true;
   } catch (e) {
     console.error("[Settings] Error saving settings:", e);
@@ -495,10 +501,12 @@ function setupGuestContents(hostWin, webviewContents) {
       // Invalid URL — fall through to tab redirect
     }
 
-    // Image URLs: download instead of opening in a new tab
+    // Image URLs: download instead of opening in a new tab, but only right after a
+    // click, so a script can't start downloads or Save dialogs by itself. Without a
+    // click (or from the keyboard) the link opens as a tab like any other.
     try {
       const imgPath = new URL(url).pathname;
-      if (/\.(jpe?g|png|gif|webp|bmp|svg|ico|tiff?)$/i.test(imgPath)) {
+      if (/\.(jpe?g|png|gif|webp|bmp|svg|ico|tiff?)$/i.test(imgPath) && isRecentClick(lastMouse, Date.now())) {
         webviewContents.downloadURL(url);
         return { action: "deny" };
       }
@@ -1480,7 +1488,7 @@ function isWindowOnScreen(bounds) {
 function saveMainWindowState(bounds, maximized) {
   if (!MAIN_WINDOW_STATE_FILE) return;
   try {
-    fs.writeFileSync(MAIN_WINDOW_STATE_FILE, JSON.stringify({ ...bounds, maximized: !!maximized }), "utf-8");
+    safeFile.writeFileAtomicSync(MAIN_WINDOW_STATE_FILE, JSON.stringify({ ...bounds, maximized: !!maximized }));
   } catch (e) {
     console.error("[Main window] Error saving window state:", e);
   }
@@ -1579,8 +1587,11 @@ async function forgetPluginCredentials(id) {
   await withSettingsLock(async () => {
     const raw = await readSettingsFile();
     let changed = false;
+    // Exact names only (the credential's own four settings plus the bindings its
+    // manifest declares), so an unrelated setting sharing a prefix is kept.
+    const doomed = settingsTransfer.credentialSettingNames(names, pluginManager.getCredentialFields());
     for (const key of Object.keys(raw)) {
-      if (names.some((n) => key.startsWith(n))) { delete raw[key]; changed = true; }
+      if (doomed.has(key)) { delete raw[key]; changed = true; }
     }
     if (!changed) return;
     if (!(await saveSettings(raw))) return;
@@ -1601,6 +1612,14 @@ function fromMainWindow(event) {
 
 function fromSettingsWindow(event) {
   return !!(settingsWindow && !settingsWindow.isDestroyed() && event && event.sender === settingsWindow.webContents);
+}
+
+// Whether the window that sent a sensitive IPC call may make it (see ipc-senders.js).
+function senderOk(event, channel) {
+  const kind = fromMainWindow(event) ? "main" : fromSettingsWindow(event) ? "settings" : null;
+  if (ipcSenders.senderAllowed(channel, kind)) return true;
+  ipcSenders.noteRefused(channel);
+  return false;
 }
 
 function broadcastPluginDirectory(state) {
@@ -1742,6 +1761,7 @@ function registerIpcHandlers() {
   // Open a web page in a plain child window ("Open in New Window"), in the
   // sign-in profile partition given ("" or left out for Default).
   electron.ipcMain.handle("open-in-new-window", (event, url, partition) => {
+    if (!senderOk(event, "open-in-new-window")) return { success: false };
     if (typeof url !== "string") return { success: false };
     if (partition !== undefined && partition !== null && !Profiles.isTabPartition(partition)) return { success: false };
     return { success: Boolean(createChildBrowserWindow(url, partition || "")) };
@@ -1798,6 +1818,7 @@ function registerIpcHandlers() {
   // one of them used to undo changes made elsewhere. Callers should send just
   // the keys they changed. A caller that still sends a whole copy keeps working.
   electron.ipcMain.handle("save-settings", (event, settings) => withSettingsLock(async () => {
+    if (!senderOk(event, "save-settings")) return { success: false };
     if (typeof settings !== "object" || settings === null || Array.isArray(settings)) {
       return { success: false };
     }
@@ -1873,6 +1894,7 @@ function registerIpcHandlers() {
   // without API keys (see settings-transfer.js for why). options.pluginData lists
   // the plugins whose data (saved notes, say) the person ticked to include.
   electron.ipcMain.handle("export-settings", async (event, options) => {
+    if (!senderOk(event, "export-settings")) return { success: false, error: "Not available" };
     const wanted = options && Array.isArray(options.pluginData)
       ? options.pluginData.filter((id) => typeof id === "string").slice(0, 50) : [];
     const parent = electron.BrowserWindow.fromWebContents(event.sender) || undefined;
@@ -1911,6 +1933,7 @@ function registerIpcHandlers() {
   // Settings import: replaces this PC's settings with the ones in an export file.
   // API keys saved on this PC are kept. Plugin on/off changes apply after a restart.
   electron.ipcMain.handle("import-settings", async (event) => {
+    if (!senderOk(event, "import-settings")) return { success: false, error: "Not available" };
     const parent = electron.BrowserWindow.fromWebContents(event.sender) || undefined;
     const picked = await electron.dialog.showOpenDialog(parent, {
       title: "Import Settings",
@@ -2219,8 +2242,12 @@ function registerIpcHandlers() {
   electron.ipcMain.handle("load-tabs", async () => {
     let saved = [];
     try {
-      saved = JSON.parse(await fsp.readFile(TABS_FILE, "utf-8"));
-    } catch { /* no saved tabs yet */ }
+      // A damaged file is kept aside (and read from its .bak when there is one).
+      const r = await safeFile.readJsonFile(TABS_FILE);
+      if (Array.isArray(r.value)) saved = r.value;
+    } catch (e) {
+      console.error("[Tabs] Couldn't read open-tabs.json:", e.message);
+    }
     const settings = applySettingsDefaults(await readSettingsFile());
     const restore = tabsToRestore(sanitizeTabUrls(saved), settings.restoreTabs);
     // A tab whose sign-in profile has since been deleted opens on Default.
@@ -2269,7 +2296,8 @@ function registerIpcHandlers() {
   // Settings > Sign-In & Permissions > Site Permissions: how many answers are saved, and reset.
   electron.ipcMain.handle("get-site-permissions", () =>
     (permissionPolicy ? permissionPolicy.summary() : { answers: 0, sites: 0 }));
-  electron.ipcMain.handle("clear-site-permissions", () => {
+  electron.ipcMain.handle("clear-site-permissions", (event) => {
+    if (!senderOk(event, "clear-site-permissions")) return permissionPolicy ? permissionPolicy.summary() : { answers: 0, sites: 0 };
     if (permissionPolicy) permissionPolicy.clear();
     return { answers: 0, sites: 0 };
   });
@@ -2295,11 +2323,12 @@ function registerIpcHandlers() {
   });
   electron.ipcMain.handle("get-update-status", () => (updater ? updater.getStatus() : null));
   // Settings > Backup & Help > Troubleshooting.
-  electron.ipcMain.handle("copy-diagnostics", () => copyDiagnostics());
+  electron.ipcMain.handle("copy-diagnostics", (event) =>
+    (senderOk(event, "copy-diagnostics") ? copyDiagnostics() : { ok: false, error: "Not available" }));
   electron.ipcMain.handle("open-log-folder", () => openLogFolder());
   electron.ipcMain.handle("get-log-info", () => ({ file: log.file || "" }));
-  electron.ipcMain.handle("download-app-update", () => (updater ? updater.download() : null));
-  electron.ipcMain.handle("install-app-update", () => (updater ? updater.install() : null));
+  electron.ipcMain.handle("download-app-update", (event) => (updater && senderOk(event, "download-app-update") ? updater.download() : null));
+  electron.ipcMain.handle("install-app-update", (event) => (updater && senderOk(event, "install-app-update") ? updater.install() : null));
 }
 
 // ===================== Site user agent =====================
@@ -2617,15 +2646,17 @@ electron.app.whenReady().then(async () => {
         try {
           return JSON.parse(fs.readFileSync(permissionsFile, "utf-8"));
         } catch (err) {
-          if (err.code !== "ENOENT") console.error("[Permissions] Unreadable site-permissions.json:", err);
+          if (err.code !== "ENOENT") {
+            console.error("[Permissions] Unreadable site-permissions.json:", err);
+            // Keep the damaged file, so the next answer doesn't silently overwrite it.
+            try { fs.copyFileSync(permissionsFile, safeFile.corruptCopyPath(permissionsFile)); } catch { /* ignore */ }
+          }
           return {};
         }
       },
       save: (answers) => {
         fs.mkdirSync(DATA_DIR, { recursive: true });
-        const tmp = permissionsFile + ".tmp";
-        fs.writeFileSync(tmp, JSON.stringify(answers, null, 2), "utf-8");
-        fs.renameSync(tmp, permissionsFile);
+        safeFile.writeFileAtomicSync(permissionsFile, JSON.stringify(answers, null, 2));
       },
     },
   );

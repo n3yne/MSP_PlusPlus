@@ -48,6 +48,8 @@ const _discoveredPlugins = [];
 // Collected from disabled plugins too, so their stored keys stay protected.
 const _credentialFields = [];
 const CREDENTIAL_NAME_PATTERN = /^[a-z][A-Za-z0-9]{0,40}$/;
+const CREDENTIAL_BINDING_PATTERN = /^[a-z][A-Za-z0-9]{0,60}$/;
+const MAX_CREDENTIAL_BINDINGS = 5;
 // Settings a plugin wants pointed out before a settings import changes them
 // (manifest "sensitiveSettings": { "settingName": "Label shown to the user" }),
 // such as one that sends page loads to another host. { key, label, pluginId }.
@@ -570,13 +572,35 @@ async function loadPlugin(pluginDir, source, ipcMain) {
       continue;
     }
     record.credentials.push(name);
-    if (_credentialFields.some(c => c.plain === name)) continue;
-    _credentialFields.push({
-      plain: name,
-      encrypted: name + "Encrypted",
-      flag: name + "Set",
-      remove: name + "Remove",
-    });
+    let field = _credentialFields.find(c => c.plain === name);
+    if (!field) {
+      field = { plain: name, encrypted: name + "Encrypted", flag: name + "Set", remove: name + "Remove", bindings: [] };
+      _credentialFields.push(field);
+    }
+    // "credentialBindings": { "myApiKey": ["myApiKeyHost"] } lists the other
+    // settings tied to a credential, so removing the plugin's data deletes them
+    // by exact name (app 0.9.0+).
+    const declared = manifest.credentialBindings && typeof manifest.credentialBindings === "object" && !Array.isArray(manifest.credentialBindings)
+      ? manifest.credentialBindings[name] : null;
+    if (Array.isArray(declared)) {
+      for (const b of declared.slice(0, MAX_CREDENTIAL_BINDINGS)) {
+        // Must start with the credential's own name, so a plugin can't make
+        // removal delete core settings or another plugin's.
+        if (typeof b !== "string" || !CREDENTIAL_BINDING_PATTERN.test(b) || !b.startsWith(name)) {
+          console.warn(`[PluginManager] Plugin "${id}" declares an invalid binding for "${name}" — skipped`);
+          continue;
+        }
+        // Never another credential's own setting: removing one plugin's data must not touch it.
+        const ownNames = credentials.filter(n => typeof n === "string").flatMap(n => [n, n + "Encrypted", n + "Set", n + "Remove"]);
+        const isCredentialName = ownNames.includes(b)
+          || _credentialFields.some(c => [c.plain, c.encrypted, c.flag, c.remove].includes(b));
+        if (isCredentialName) {
+          console.warn(`[PluginManager] Plugin "${id}" binding "${b}" is a credential setting — skipped`);
+          continue;
+        }
+        if (!field.bindings.includes(b)) field.bindings.push(b);
+      }
+    }
   }
 
   const sensitive = manifest.sensitiveSettings;
@@ -830,6 +854,7 @@ function getPluginInfo() {
     loaded: p.loaded,
     loadError: p.loadError,
     credentials: p.credentials.slice(),
+    credentialBindings: Object.fromEntries(p.credentials.map(n => [n, (() => { const f = _credentialFields.find(c => c.plain === n); return f ? bindingsOf(f) : []; })()])),
     hasSettings: p.hasSettings,
     site: p.site ? Object.assign({}, p.site, { hosts: p.site.hosts.slice() }) : null,
     replacesBundled: p.replacesBundled || "",
@@ -888,8 +913,16 @@ function runMigrations(rawSettings) {
 }
 
 // Returns [{ plain, encrypted, flag, remove }] for every credential setting a plugin declares.
+// A credential's bindings, minus any name that is some credential's own setting
+// (checked here, after every plugin is discovered, so the order plugins load in
+// doesn't matter).
+function bindingsOf(field) {
+  const own = new Set(_credentialFields.flatMap(c => [c.plain, c.encrypted, c.flag, c.remove]));
+  return field.bindings.filter(b => !own.has(b));
+}
+
 function getCredentialFields() {
-  return _credentialFields.map(c => Object.assign({}, c));
+  return _credentialFields.map(c => Object.assign({}, c, { bindings: bindingsOf(c) }));
 }
 
 // [{ key, label, pluginId }] from manifests' "sensitiveSettings" (disabled plugins included).

@@ -89,7 +89,7 @@ To keep these windows in front of everything else (handy for a ticket you're cop
 ## Downloads and images
 
 - **Download manager** – Tracks in-progress and finished downloads, with open and show-in-folder actions. A badge on the download icon counts files finished since you last opened it. The list is cleared on restart.
-- **Images** – Right-click an image for **Copy Image** and **Save Image As…**. Image links download instead of opening new tabs.
+- **Images** – Right-click an image for **Copy Image** and **Save Image As…**. Image links you click download instead of opening new tabs. A page that opens an image address by itself (without a click) gets a normal new tab, not a download.
 
 ## Sign-ins, passkeys and permissions
 

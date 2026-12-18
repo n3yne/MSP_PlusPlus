@@ -139,6 +139,17 @@ describe("time-tracker timer actions", () => {
     expect(tt.sleepGapMs(0, 30000 + 3600000, 30000, 300000)).toBe(3600000);
   });
 
+  test("pauseForSleep pauses running timers as of the sleep time, never before they started", () => {
+    const a = { runningSince: 1000, accumulatedMs: 500 };
+    const b = { runningSince: 9000, accumulatedMs: 0 };
+    const c = { runningSince: null, accumulatedMs: 70 };
+    const paused = tt.pauseForSleep([a, b, c], 5000);
+    expect(paused).toEqual([a, b]);
+    expect(a).toEqual({ runningSince: null, accumulatedMs: 4500 });
+    expect(b).toEqual({ runningSince: null, accumulatedMs: 0 });
+    expect(c.accumulatedMs).toBe(70);
+  });
+
   test("buildCopyText has the time, ticket, title and note", () => {
     const t = { siteName: "FS", label: "ticket #123", key: "123", title: "Printer offline" };
     expect(tt.buildCopyText(t, 65, " Restarted the spooler ")).toBe("1:05 (1.08 h) — FS · ticket #123: Printer offline\nRestarted the spooler");
@@ -153,6 +164,9 @@ describe("time-tracker main", () => {
     expect(ttMain.validateSettings({ timeTrackerRoundTo: 15 })).toBe(true);
     expect(ttMain.validateSettings({ timeTrackerRoundTo: 7 })).toBe(false);
     expect(ttMain.validateSettings({ timeTrackerAutoStart: "yes" })).toBe(false);
+    expect(ttMain.defaultSettings.timeTrackerPauseOnSleep).toBe(true);
+    expect(ttMain.validateSettings({ timeTrackerPauseOnSleep: false })).toBe(true);
+    expect(ttMain.validateSettings({ timeTrackerPauseOnSleep: 0 })).toBe(false);
   });
 
   test("sanitizeStore cleans timers and drops duplicates", () => {

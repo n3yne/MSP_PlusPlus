@@ -154,6 +154,18 @@
     return gap >= thresholdMs ? gap : 0;
   }
 
+  // Pauses every running timer as of pausedAt (when the computer went to sleep,
+  // never before the timer started). Returns the timers it paused.
+  function pauseForSleep(timers, pausedAt) {
+    const paused = [];
+    timers.forEach(function (t) {
+      if (!t.runningSince) return;
+      pauseTimer(t, Math.max(pausedAt, t.runningSince));
+      paused.push(t);
+    });
+    return paused;
+  }
+
   // The tab to log a timer's time from. tabs: [{ webview, siteId, url }], the
   // active tab first. Only a tab on the timer's site and on the same host as the
   // timer's link counts: another instance of the same site (a second
@@ -351,7 +363,7 @@
       weekStart, csvCell, buildCsv,
       elapsedMs, roundMinutes, formatClock, formatHM, decimalHours, parseDuration,
       buildCopyText, timerName, sameRecord, pauseTimer, startTimer, adjustTimer, pruneTimers, resumeAfterCrash,
-      hostOf, logLabel, rowWraps, sleepGapMs, pickTimerWebview, adoptRemoteTime, newlyPaused, runningFirst, latestRunning, filterTimers,
+      hostOf, logLabel, rowWraps, sleepGapMs, pauseForSleep, pickTimerWebview, adoptRemoteTime, newlyPaused, runningFirst, latestRunning, filterTimers,
       dayKey, shiftDay, makeLogEntry, summarizeDay, buildSummaryText,
     };
     return;
@@ -1511,8 +1523,21 @@
   setInterval(function () {
     const now = Date.now();
     const gap = sleepGapMs(lastBeat, now, HEARTBEAT_MS, SLEEP_THRESHOLD_MS);
+    const beforeSleep = lastBeat;
     lastBeat = now;
     if (!gap || !loaded) return;
+    if (settings.timeTrackerPauseOnSleep !== false) {
+      // Pause as of the last beat before the computer slept; it stays paused.
+      const paused = pauseForSleep(timers, beforeSleep);
+      if (!paused.length) return;
+      paused.forEach(remoteStop);
+      scheduleSave();
+      flash(paused.length === 1
+        ? "Paused " + timerName(paused[0]) + " when the computer went to sleep."
+        : "Paused " + paused.length + " timers when the computer went to sleep.", "ok");
+      render();
+      return;
+    }
     let any = false;
     timers.forEach(function (t) {
       if (t.runningSince) { t.runningSince = Math.min(now, t.runningSince + gap); any = true; }

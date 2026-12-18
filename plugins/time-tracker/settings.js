@@ -46,6 +46,11 @@
       "  </p>" +
       toggle("plugin-tmr-pickup", "Pick up a Freshservice timer when I open a ticket") +
       toggle("plugin-tmr-bar", "Show the running timer in the bar above the tabs (beside the Metrics Bar)") +
+      toggle("plugin-tmr-sleep", "Pause running timers when the computer goes to sleep") +
+      '  <p class="settings-description settings-description-field">' +
+      "    A paused timer stays paused when the computer wakes up; resume it yourself. Turn this off and a timer keeps running through sleep, " +
+      "    but the time the computer was asleep is left out." +
+      "  </p>" +
       '  <p class="settings-description">' +
       "    Running timers are paused when MSP++ closes. The time is only rounded when you log it; the timer keeps the exact time." +
       "  </p>" +
@@ -58,6 +63,7 @@
     const elSync = panel.querySelector("#plugin-tmr-sync");
     const elPickUp = panel.querySelector("#plugin-tmr-pickup");
     const elBar = panel.querySelector("#plugin-tmr-bar");
+    const elSleep = panel.querySelector("#plugin-tmr-sleep");
 
     function populate(s) {
       elRound.value = String(s.timeTrackerRoundTo || 1);
@@ -68,6 +74,7 @@
       elPickUp.checked = s.timeTrackerPickUpSiteTimers !== false;
       elPickUp.disabled = !elSync.checked;
       elBar.checked = s.timeTrackerShowInBar === true;
+      elSleep.checked = s.timeTrackerPauseOnSleep !== false;
     }
     populate(settingsAPI.getSettings());
     settingsAPI.onSettingsChanged(populate);
@@ -83,6 +90,7 @@
       settingsAPI.saveSettings({ timeTrackerSiteTimers: elSync.checked });
     });
     elBar.addEventListener("change", function () { settingsAPI.saveSettings({ timeTrackerShowInBar: elBar.checked }); });
+    elSleep.addEventListener("change", function () { settingsAPI.saveSettings({ timeTrackerPauseOnSleep: elSleep.checked }); });
     elPickUp.addEventListener("change", function () { settingsAPI.saveSettings({ timeTrackerPickUpSiteTimers: elPickUp.checked }); });
   });
 })();

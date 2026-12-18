@@ -597,8 +597,11 @@
     }
   }
 
-  function remoteCtx(t) {
+  // minutes: for a stop, the time this timer has, so the site's entry can be set
+  // to it instead of counting up to whenever the stop arrives.
+  function remoteCtx(t, minutes) {
     return {
+      minutes: Number.isInteger(minutes) && minutes > 0 ? minutes : undefined,
       url: t.url,
       record: { ticket: t.key, kind: t.kind || "ticket", id: t.recordId, label: t.label },
       entryId: t.remoteEntryId || undefined,
@@ -653,7 +656,7 @@
     });
   }
 
-  function remoteStop(t, then) {
+  function remoteStop(t, then, minutes) {
     const st = siteTimerOf(t, true);
     if (!st) { if (then) then(); return Promise.resolve(); }
     return queueRemote(t, async function () {
@@ -669,7 +672,7 @@
       }
       // Started again before this ran: leave the site's timer running.
       if (t.remoteRunning && t.remoteEntryId && (!t.runningSince || then)) {
-        const res = await callSite(function () { return st.stop(remoteCtx(t)); });
+        const res = await callSite(function () { return st.stop(remoteCtx(t, minutes)); });
         if (res.ok) {
           t.remoteRunning = false;
           if (res.gone) t.remoteEntryId = "";
@@ -1519,12 +1522,18 @@
   // running timers leave that stretch out.
   const HEARTBEAT_MS = 30000;
   const SLEEP_THRESHOLD_MS = 5 * 60000;
+  const HEARTBEAT_EVENT_WAIT_MS = 5000;
   // Pauses the running timers as of `at` (and stops their site timers) for sleep.
   function pauseAllForSleep(at) {
     if (!loaded) return;
     const paused = pauseForSleep(timers, at);
     if (!paused.length) return;
-    paused.forEach(remoteStop);
+    // The computer may not be back online for hours: record the time as of the
+    // sleep, and send it with the stop so the site's timer doesn't count the sleep.
+    paused.forEach(function (t) {
+      recordSynced(t, at);
+      remoteStop(t, undefined, Math.max(1, roundMinutes(t.accumulatedMs, 1)));
+    });
     scheduleSave();
     flash(paused.length === 1
       ? "Paused " + timerName(paused[0]) + " when the computer went to sleep."
@@ -1553,7 +1562,10 @@
     if (settings.timeTrackerPauseOnSleep !== false) {
       // The computer slept without a power:suspend event (an older app): pause
       // as of the last beat before it slept.
-      pauseAllForSleep(beforeSleep);
+      // With power events the suspend event knows the real sleep time, so give it
+      // a few seconds to arrive first (it finds nothing left to pause here).
+      if (api.power && api.power.supported) setTimeout(function () { pauseAllForSleep(beforeSleep); }, HEARTBEAT_EVENT_WAIT_MS);
+      else pauseAllForSleep(beforeSleep);
       return;
     }
     let any = false;

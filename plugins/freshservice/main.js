@@ -521,7 +521,7 @@ module.exports = {
       if (!data || !isEntryId(data.entryId)) return { error: "No Freshservice timer to stop." };
       try {
         await apiRequest(req.conn, `/${req.target.collection}/${req.target.id}/time_entries/${data.entryId}`,
-          { method: "PUT", body: { timer_running: false } });
+          { method: "PUT", body: stopBody(data) });
         return { ok: true };
       } catch (err) {
         if (err.status === 404) return { ok: true, gone: true };
@@ -1551,6 +1551,16 @@ function buildTimeEntry(data) {
   if (typeof d.note === "string" && d.note.trim()) body.note = d.note.trim().substring(0, MAX_TIME_ENTRY_NOTE_CHARS);
   if (typeof d.billable === "boolean") body.billable = d.billable;
   return { collection, id, body };
+}
+
+// The body that stops a timer. With minutes (a sleep pause, where the stop
+// reaches Freshservice long after the time it should count to), the entry's
+// time_spent is set too, so the sleep isn't counted.
+function stopBody(data) {
+  const body = { timer_running: false };
+  const m = data && data.minutes;
+  if (Number.isInteger(m) && m >= 1 && m <= MAX_TIME_ENTRY_MINUTES) body.time_spent = formatTimeSpent(m);
+  return body;
 }
 
 function isEntryId(v) {

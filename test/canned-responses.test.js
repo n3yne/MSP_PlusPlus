@@ -316,7 +316,8 @@ describe("canned-responses text expander", () => {
     const { el } = page;
     el.value = el.value.slice(0, el.selectionStart) + ch + el.value.slice(el.selectionEnd);
     el.selectionStart = el.selectionEnd = el.selectionStart + ch.length;
-    page.listeners.forEach((l) => l.fn(Object.assign({ isTrusted: true, inputType: "insertText", target: el }, over)));
+    if (!(over && over.noKey)) page.listeners.filter((l) => l.type === "keydown").forEach((l) => l.fn({ isTrusted: true }));
+    page.listeners.filter((l) => l.type === "input").forEach((l) => l.fn(Object.assign({ isTrusted: true, inputType: "insertText", target: el }, over)));
   }
 
   test("watcher reports a trigger typed after a space or at the start, and nothing else", () => {
@@ -337,6 +338,17 @@ describe("canned-responses text expander", () => {
     expect(cr.parseExpandMessage(bare.logs[0], "tok")).toBe(";vpn");
   });
 
+  test("watcher ignores trusted-looking input with no real key press (execCommand)", () => {
+    const page = fieldPage(";vp", 3);
+    vm.runInNewContext(cr.buildWatcherScript({ ";vpn": "a" }, "tok"), page.g);
+    typeInto(page, "n", { noKey: true });
+    expect(page.logs).toHaveLength(0);
+    page.el.value = ";vp"; page.el.selectionStart = page.el.selectionEnd = 3;
+    page.listeners.filter((l) => l.type === "keydown").forEach((l) => l.fn({ isTrusted: false }));
+    typeInto(page, "n", { noKey: true });
+    expect(page.logs).toHaveLength(0);
+  });
+
   test("watcher ignores pasted, scripted, deleted and password input", () => {
     const page = fieldPage(";vp", 3);
     vm.runInNewContext(cr.buildWatcherScript({ ";vpn": "a" }, "tok"), page.g);
@@ -354,7 +366,7 @@ describe("canned-responses text expander", () => {
     vm.runInNewContext(cr.buildWatcherScript({ ";vpn": "a" }, "t1"), page.g);
     vm.runInNewContext(cr.buildWatcherScript({ ";pw": "b" }, "t2"), page.g);
     expect(page.g.window.__mspCannedExpander).toMatchObject({ token: "t2", map: { ";pw": "b" } });
-    expect(page.listeners).toHaveLength(1);
+    expect(page.listeners.filter((l) => l.type === "input")).toHaveLength(1);
     typeInto(page, "x");
     expect(page.logs).toHaveLength(0);
   });

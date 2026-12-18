@@ -22,7 +22,7 @@ Give a reply a **trigger**, such as `;vpn`, in Settings. Then type the trigger a
 - It only works when the trigger follows a space, a line start or the start of the field, and never in password boxes.
 - By default it only watches tabs on a [site plugin](README.md#sites) (Freshservice, ConnectWise Manage). Turn on **Expand in any web page** to use it everywhere.
 - Undo (`Ctrl+Z`) in the page steps back through the expansion as it would for typed text.
-- It is all local. A small script in the page only looks for your triggers; what you type is never stored or sent anywhere. From 0.8.14.0 the script runs in a separate, isolated world of the page, so the page itself can't read your triggers or fake a typed trigger to make MSP++ type a reply into it (only real keystrokes count). There is no polling, and the Freshservice API is only used for `{{requester}}` and `{{subject}}` as before.
+- It is all local. A small script in the page only looks for your triggers; what you type is never stored or sent anywhere. From 0.8.14.0 the script runs in a separate, isolated world of the page, so the page itself can't read your triggers. It only expands after a real key press (within about a second), so a page can't fake typing a trigger to make MSP++ type a reply into it. There is no polling, and the Freshservice API is only used for `{{requester}}` and `{{subject}}` as before.
 
 ### Placeholders
 

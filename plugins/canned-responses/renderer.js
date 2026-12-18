@@ -164,8 +164,15 @@
         if (!node || node.nodeType !== 3 || !el.contains(node)) return null;
         return node.data.slice(0, sel.anchorOffset);
       }
+      // A page can make "trusted" insertText input with document.execCommand,
+      // but not a real key press: only expand soon after one.
+      var lastKey = 0;
+      document.addEventListener('keydown', function(e) {
+        if (e.isTrusted) lastKey = Date.now();
+      }, true);
       document.addEventListener('input', function(e) {
         if (!e.isTrusted || e.inputType !== 'insertText') return;
+        if (Date.now() - lastKey > 1000) return;
         var map = state.map;
         var el = e.target;
         if (!el || el.nodeType !== 1) return;

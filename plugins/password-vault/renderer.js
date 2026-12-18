@@ -848,14 +848,14 @@
           h("span", { className: "pv-spacer" }),
           button("Remove", async function () {
             if (!keyPw.value) return flash("Type your master password in the box below first: removing a key changes the vault key.", "error");
-            const ok = await api.ui.confirm("Remove " + (k.name || "this security key") + "? The vault is encrypted again with a new key so this key can never open it, even from an old copy of the file. That also turns off Windows Hello and removes your other security keys: add them again afterwards.");
+            const ok = await api.ui.confirm("Remove " + (k.name || "this security key") + "? The vault is encrypted again with a new key so this key can no longer open the vault file or its .bak copy. Copies you saved earlier (Save an encrypted copy) still open with this key and its PIN. That also turns off Windows Hello and removes your other security keys: add them again afterwards.");
             if (!ok) return;
             const value = keyPw.value;
             keyPw.value = "";
             act("remove-passkey", { id: k.id, password: value }, function (res) {
               flash("Security key removed, and the vault was encrypted again with a new key. " +
                 (res && res.helloTurnedOff ? "Windows Hello was turned off: turn it on again below. " : "") +
-                (res && res.passkeysRemoved ? "Your other security keys were removed too: add them again." : ""), "ok");
+                (res && res.passkeysRemoved > 1 ? "Your other security keys were removed too: add them again." : ""), "ok");
             });
           }, "pv-link"),
         ]);

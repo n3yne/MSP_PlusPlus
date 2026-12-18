@@ -693,7 +693,7 @@ class VaultSession {
 
   // Removing a security key changes the vault key too (as changePassword
   // does, keeping the master password). Just dropping its slot would leave the
-  // lost key, with its PIN and an old copy of the file, able to open the vault
+  // lost key, with its PIN and a copy of the file, able to open the vault
   // and every entry saved since. The other keys' slots wrapped the old vault
   // key, so they go as well: add them again afterwards.
   removePasskey(id, password) {

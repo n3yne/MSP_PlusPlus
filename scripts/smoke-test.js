@@ -47,6 +47,28 @@ function parseArgs(argv) {
   return opts;
 }
 
+
+// What the note HTML cleaner (src/shared/safe-html.js, window.SafeHtml) must do
+// with hostile input. It needs a real DOMParser, so it is checked here, in the
+// real app window, rather than in the unit tests. Each case gives the input, a
+// check on the cleaned HTML, and what a failure means.
+const SAFE_HTML_CASES = [
+  { name: "iframe and srcdoc", html: '<p>a</p><iframe srcdoc="<script>1</script>" src="https://x.test"></iframe>', bad: /iframe|srcdoc/i },
+  { name: "script", html: '<p>a</p><script>alert(1)</script>', bad: /script|alert/i },
+  { name: "svg with script", html: '<svg><script>alert(1)</script><a href="javascript:1">x</a></svg>', bad: /svg|script|javascript|alert/i },
+  { name: "javascript: link", html: '<a href="javascript:alert(1)">x</a>', bad: /javascript/i },
+  { name: "data: link", html: '<a href="data:text/html,<script>1</script>">x</a>', bad: /data:/i },
+  { name: "file: image", html: '<img src="file:///C:/secret.png">', bad: /file:|<img/i },
+  { name: "javascript: image", html: '<img src="javascript:alert(1)">', bad: /javascript|<img/i },
+  { name: "style url()", html: '<p style="background-image:url(https://x.test/a.png);color:red">a</p>', bad: /url\(|background-image/i },
+  { name: "style expression and var", html: '<p style="width:expression(alert(1));color:var(--x)">a</p>', bad: /expression|var\(/i },
+  { name: "event handler", html: '<p onclick="alert(1)" onmouseover="alert(2)">a</p>', bad: /onclick|onmouseover|alert/i },
+  { name: "noembed and xmp text", html: '<noembed><img src=x onerror=alert(1)></noembed><xmp><iframe></xmp>', bad: /<iframe|<img/i },
+  { name: "comment", html: "<p>a</p><!-- <iframe> -->", bad: /<!--|iframe/i },
+  { name: "form controls", html: '<form action="https://x.test"><input name="a"><button>go</button></form>', bad: /<form|<input|<button/i },
+  { name: "plain formatting kept", html: '<p><b>bold</b> <a href="https://x.test/">link</a> <img src="data:image/png;base64,AAAA" alt="p"></p>', good: [/<b>bold<\/b>/, /href="https:\/\/x\.test\/"/, /<img /] },
+];
+
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function log(...args) {
@@ -239,6 +261,23 @@ async function main() {
     // The first-run picker only opens when no site plugin is installed.
     const setup = await main.evaluate("window.backupAPI.getPluginSetup()");
     if (setup && setup.active) problems.push("The first-run plugin picker opened even though plugins are installed.");
+
+    // The note HTML cleaner holds against hostile input (audit S1).
+    const safeHtml = await main.evaluate(`((cases) => cases.map((c) => {
+      const out = window.SafeHtml.sanitize(c.html);
+      let ok = !c.bad || !new RegExp(c.bad.source, c.bad.flags).test(out);
+      for (const g of c.good) if (!new RegExp(g.source, g.flags).test(out)) ok = false;
+      return { name: c.name, ok, out };
+    }))(` + JSON.stringify(SAFE_HTML_CASES.map((c) => ({
+      name: c.name,
+      html: c.html,
+      bad: c.bad && { source: c.bad.source, flags: c.bad.flags },
+      good: (c.good || []).map((g) => ({ source: g.source, flags: g.flags })),
+    }))) + ")");
+    for (const r of safeHtml) {
+      if (!r.ok) problems.push("SafeHtml.sanitize case \"" + r.name + "\" failed; it returned: " + r.out);
+    }
+    log("SafeHtml: " + safeHtml.filter((r) => r.ok).length + "/" + safeHtml.length + " cases passed");
 
     // Give plugin renderers a moment to build their side panel tabs.
     await delay(3000);

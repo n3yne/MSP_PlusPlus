@@ -7,7 +7,7 @@ name: Plugin directory
 # follows the latest release) never treats it as an app version.
 #
 # Runs when plugins change on main, or by hand from the Actions tab. Only main
-# publishes, and only after approval in the "plugin-directory" environment.
+# publishes. There is no approval step: a merged plugin change goes out right away.
 # Packages are rebuilt from scratch each time; an unchanged plugin gives the
 # same bytes, so re-uploading it changes nothing. A plugin that changed must
 # get a new version, or the build fails. Older packages stay on the release, so a
@@ -89,9 +89,9 @@ jobs:
     # Only main publishes. A hand-started run from another branch still builds
     # and tests, but can't put that branch's plugins in front of users.
     if: github.ref == 'refs/heads/main'
-    # Waits for approval when the "plugin-directory" environment has required
-    # reviewers (Settings > Environments). Every installed MSP++ runs what this
-    # job uploads, so a person signs off on each publish.
+    # The "plugin-directory" environment has no required reviewers (removed
+    # 2026-12), so nothing waits for approval. Every installed MSP++ runs what this
+    # job uploads, so treat each merged plugin version bump as a release.
     environment: plugin-directory
     runs-on: ubuntu-latest
     timeout-minutes: 10

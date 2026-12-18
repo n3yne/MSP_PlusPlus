@@ -4,7 +4,7 @@
 // Everything that knows what a Freshservice page looks like lives here: which
 // hosts are Freshservice, how a record's number is found in the URL or header,
 // how the Froala note editor is read, watched and written, how a record's text is
-// read for the AI features (REST API first, then the page). Feature plugins (Note Backup, AI Features, Solutions Chat) only
+// read for the AI features (REST API first, then the page). Feature plugins (Note Backup, AI Features) only
 // talk to the adapter, so they work the same way on other sites.
 (function () {
   "use strict";

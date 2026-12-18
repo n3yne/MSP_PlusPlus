@@ -18,7 +18,7 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 ## Working rules
 
 - **Core stays site-agnostic.** Site-specific and vendor-specific code (Freshservice, ConnectWise, AI providers) goes in plugins. Prefer generic plugin API extension points over hardcoding in core.
-- **Work through [TODO.md](TODO.md) one item at a time**, unless there is a pressing bug. Tick or delete items when they ship. Ticked items stay until 0.8.13 ships.
+- **Work through [TODO.md](TODO.md) one item at a time**, unless there is a pressing bug. Tick or delete items when they ship. Delete ticked items once the release they went out in has shipped.
 - **Docs:** every new or changed feature gets or updates its page in [docs/plugins/](docs/plugins/README.md) (`docs/plugins/<id>.md`: Using it, Settings with defaults, Data, Limits and known issues, See also). Keep [docs/privacy.md](docs/privacy.md) current when data goes somewhere new.
 - **Tests:** do not add test dependencies. Page scripts are tested with `test/page-dom.js` (no jsdom). Tests must never require the real `electron` package (`test/electron-stub.js` is mapped in Jest). In the main process use `src/main/net-fetch.js`, not `electron.net.fetch`.
 - **API-light:** features that call Freshservice or ConnectWise APIs must be on demand, cached, no background polling (rate limits with many users). Sean scrapped a Freshservice ticket-workspace plugin for this reason.
@@ -35,7 +35,7 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 
 ## Versioning
 
-- App: stay on **0.8.x**, bump the patch number (not 0.9; Sean is not near 1.0). `package.json`, `package-lock.json` (top two entries) and bundled plugin manifests carry the app version.
+- App: stay on **0.8.x** and bump the patch number until the 0.9.0 beta, which Sean plans after the pre-0.9.0 code audit and its fixes (1.0 is not near). `package.json`, `package-lock.json` (top two entries) and bundled plugin manifests carry the app version.
 - **Plugin version = the LIVE (published) app version + one more number, starting at .0**, for example live app 0.8.12 gives plugins 0.8.12.0, 0.8.12.1, and so on. Main may already be at an unreleased 0.8.13; that does not count. Check the latest published release and open PRs for plugin bumps, and take the next free number. `plugins.yml` refuses a version that is already published. Four-part versions need `minAppVersion` of 0.8.7 or higher. Details: [docs/plugins.md](docs/plugins.md#plugin-version-numbers).
 - Plugins have a `stage` (pre-alpha, alpha, beta, RC, stable; missing means stable, `deprecated` is also a stage). Default update filter is "Beta or better". See [docs/plugin-release-stages.md](docs/plugin-release-stages.md).
 
@@ -88,11 +88,10 @@ Hand these to Sean with a clear ask and a link; do not try to work around them.
 
 This project was built with Claude project threads: a coordinator chat, one thread per task, shared project memory and `.claude/skills/`. Another tool will have none of that. This file, [docs/project-history.md](docs/project-history.md) and [TODO.md](TODO.md) are the memory now. When you learn something a later agent would otherwise have to ask Sean again, record it in this file or the history log in the same PR.
 
-## Current state (2026-12-03)
+## Current state (2026-12-18)
 
-- **Live app: v0.8.12.** `main` is at **0.8.13**, which is on the Store **beta flight** (0.8.13-beta.1) until Sean runs **Promote beta**. Don't bump the app again until that ships.
-- Live plugin numbers follow 0.8.12.N (for example Time Tracker 0.8.12.1, Freshservice 0.8.12.2, AI Features 0.8.12.1, AI Assistant 0.8.12.0).
-- **Release plan (Sean, 2026-12-10):** 0.8.14 is promoted to everyone. Every remaining 0.8 build (0.8.15 onward) ships as a **beta** (`v0.8.15-beta` tag, Store beta flight, Promote beta only when Sean says) and they lead up to **0.9.0**. Electron is on 45 (Chromium 156, Node 24.22); keep it within the Store's 2 Chromium majors rule.
+- `main` is at **0.8.20**. Every build since 0.8.15 ships as a **beta** (`v0.8.N-beta` tag, Store beta flight, **Promote beta** only when Sean says), leading up to **0.9.0**. Check the GitHub releases for what is actually live before numbering a plugin version: plugin versions are the live app version plus `.N`.
+- **Plan to 0.9.0:** one pre-0.9.0 code audit (done 2026-12-18, fixes in PRs A to E), then a 0.9.0 beta. Electron is on 45 (Chromium 156, Node 26 in CI; see [docs/building.md](docs/building.md)); keep it within the Store's 2 Chromium majors rule.
 - **Most recent features have not been tested live** (see the "Testing on Windows" list in [TODO.md](TODO.md)): sign-in profiles, tray and startup, Password Vault auto-fill and Hello, ConnectWise API (Client ID left empty on purpose), Freshservice timer sync, Alias Host, installer updates, passkeys.
 - Open ideas: Ticket Watchlist, Customer Context, text expander, screenshot to note, notes search, timesheet export, Microsoft 365 tenant management via GDAP, more site plugins, ConnectWise SLA/Notifications/Metrics Bar (needs rate-limit care).
 

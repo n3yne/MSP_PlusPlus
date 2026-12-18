@@ -96,6 +96,7 @@ Plugins installed from **Settings → Plugins → Browse** (the plugin directory
 
 Electron (Chromium) keeps the browsing data for the tabs here. This is where your site sign-ins live, so deleting these signs you out of every site. All are read and written by Electron itself:
 
+- `ai-attachments\` – not browser data: temporary copies of files the AI Assistant hands over to the Copilot website when Copilot doesn't take them directly (so you can drag them in). Deleted when the request ends and when MSP++ closes; after a crash they can stay until the next time files are handed over.
 - `Cookies`, `Network\` – cookies and sign-ins
 - `Local Storage\`, `Session Storage\`, `IndexedDB\` – site storage (the Metrics Bar plugin also keeps a few values in Local Storage)
 - `Cache\`, `Code Cache\`, `GPUCache\` – caches, safe to delete while the app is closed

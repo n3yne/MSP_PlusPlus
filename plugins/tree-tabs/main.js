@@ -74,10 +74,24 @@ module.exports = {
   init: function (api) {
     const file = () => path.join(api.getDataPath(), "tree.json");
 
+    // Set when the saved tree exists but couldn't be read (say, an antivirus
+    // lock). Saving is refused until a read works, so an unreadable file never
+    // has an empty tree saved over it and over its .bak.
+    let unreadable = false;
+
     function save(state) {
       if (!isValidState(state)) {
         api.log("Ignored an invalid tree");
         return false;
+      }
+      if (unreadable) {
+        try {
+          safeJson.readJson(file(), isValidState, api.log);
+          unreadable = false;
+        } catch (err) {
+          api.log("Not saving the tree: the saved one still can't be read:", err.message);
+          return false;
+        }
       }
       safeJson.writeJson(file(), JSON.stringify(cleanState(state)));
       return true;
@@ -92,6 +106,7 @@ module.exports = {
         return res.value ? cleanState(res.value) : null;
       } catch (err) {
         api.log("Couldn't read the tree:", err.message);
+        unreadable = true;
         return null;
       }
     });

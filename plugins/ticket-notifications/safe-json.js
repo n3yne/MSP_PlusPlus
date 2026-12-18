@@ -15,18 +15,39 @@
 const fs = require("fs");
 const path = require("path");
 
+// On Windows a rename can fail for a moment while antivirus or a sync tool has
+// the file open, so it's retried a few times (as src/main/safe-file.js does).
+const RENAME_RETRIES = [50, 150, 400];
+
+function sleepSync(ms) {
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { /* no wait */ }
+}
+
+function renameWithRetry(from, to) {
+  for (let i = 0; ; i++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (err) {
+      const busy = err && (err.code === "EPERM" || err.code === "EACCES" || err.code === "EBUSY");
+      if (!busy || i >= RENAME_RETRIES.length) throw err;
+      sleepSync(RENAME_RETRIES[i]);
+    }
+  }
+}
+
 function writeJson(file, text) {
   const tmp = file + "." + process.pid + ".tmp";
   try {
     fs.writeFileSync(tmp, text, "utf8");
-    fs.renameSync(tmp, file);
+    renameWithRetry(tmp, file);
   } catch (err) {
     try { fs.unlinkSync(tmp); } catch { /* already gone */ }
     throw err;
   }
   try {
     fs.writeFileSync(tmp, text, "utf8");
-    fs.renameSync(tmp, file + ".bak");
+    renameWithRetry(tmp, file + ".bak");
   } catch {
     try { fs.unlinkSync(tmp); } catch { /* already gone */ }
     // A backup that can't be written doesn't fail the save.

@@ -59,3 +59,16 @@ test("a file the validator refuses counts as damaged", () => {
   expect(res.status).toBe("recovered");
   expect(res.value).toEqual({ ok: true });
 });
+
+test("retries a rename that is briefly blocked", () => {
+  const file = path.join(dir, "x.json");
+  const real = fs.renameSync;
+  let blocked = 2;
+  const spy = jest.spyOn(fs, "renameSync").mockImplementation((a, b) => {
+    if (blocked-- > 0) throw Object.assign(new Error("busy"), { code: "EBUSY" });
+    return real(a, b);
+  });
+  writeJson(file, '{"a":1}');
+  spy.mockRestore();
+  expect(readJson(file).value).toEqual({ a: 1 });
+});

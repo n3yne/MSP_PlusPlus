@@ -1703,6 +1703,10 @@ document.addEventListener("DOMContentLoaded", function () {
       window.pluginAPI = Object.freeze({
         events: Object.freeze({ on: _busOn, off: _busOff, emit: emitFromPlugin }),
 
+        // Present (app 0.8.20 and later) when the power:suspend, power:resume,
+        // power:lock and power:unlock events are delivered on events.
+        power: Object.freeze({ supported: true }),
+
         invoke: function (pluginId, action, data) {
           return window.backupAPI.pluginInvoke("plugin:" + pluginId + ":" + action, data);
         },

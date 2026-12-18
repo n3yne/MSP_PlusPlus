@@ -146,11 +146,12 @@ module.exports = {
     timeTrackerSiteTimers: false,
     timeTrackerPickUpSiteTimers: true,
     timeTrackerShowInBar: false,
+    timeTrackerPauseOnSleep: true,
   },
 
   validateSettings: function (s) {
     if (s.timeTrackerRoundTo !== undefined && !ROUND_TO_CHOICES.includes(s.timeTrackerRoundTo)) return false;
-    for (const k of ["timeTrackerOneAtATime", "timeTrackerAutoStart", "timeTrackerBillable", "timeTrackerSiteTimers", "timeTrackerPickUpSiteTimers", "timeTrackerShowInBar"]) {
+    for (const k of ["timeTrackerOneAtATime", "timeTrackerAutoStart", "timeTrackerBillable", "timeTrackerSiteTimers", "timeTrackerPickUpSiteTimers", "timeTrackerShowInBar", "timeTrackerPauseOnSleep"]) {
       if (s[k] !== undefined && typeof s[k] !== "boolean") return false;
     }
     return true;

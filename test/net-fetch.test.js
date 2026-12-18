@@ -237,6 +237,55 @@ describe("net-fetch for plugin API calls", () => {
   });
 });
 
+describe("net-fetch body timeouts", () => {
+  // One chunk, then the answer stalls: the stream never ends.
+  function stalled(req) {
+    const resp = new Readable({ read() {} });
+    resp.push(Buffer.from("partial"));
+    resp.statusCode = 200;
+    resp.statusMessage = "";
+    resp.headers = {};
+    req.emit("response", resp);
+  }
+
+  test("a stalled body rejects with TimeoutError when the signal times out", async () => {
+    const net = fakeNet(stalled);
+    const resp = await createNetFetch(net.request, { logger: quiet })("https://example.test/api", { signal: AbortSignal.timeout(30), timeoutMs: 0 });
+    await expect(resp.text()).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(net.calls[0].aborted).toBe(true);
+  });
+
+  test("a stalled body rejects when timeoutMs passes", async () => {
+    const net = fakeNet(stalled);
+    const resp = await createNetFetch(net.request, { logger: quiet })("https://example.test/api", { timeoutMs: 30 });
+    await expect(resp.json()).rejects.toMatchObject({ name: "TimeoutError" });
+  });
+
+  test("a timeout that fires before the body is read still fails the later read", async () => {
+    const net = fakeNet(stalled);
+    const resp = await createNetFetch(net.request, { logger: quiet })("https://example.test/api", { timeoutMs: 20 });
+    await new Promise((r) => setTimeout(r, 60));
+    await expect(resp.text()).rejects.toMatchObject({ name: "TimeoutError" });
+  });
+
+  test("a body read in time clears the timer", async () => {
+    const net = fakeNet((req) => answer(req, 200, "ok"));
+    const resp = await createNetFetch(net.request, { logger: quiet })("https://example.test/api", { timeoutMs: 50 });
+    expect(await resp.text()).toBe("ok");
+    await new Promise((r) => setTimeout(r, 80));
+    expect(net.calls[0].aborted).toBe(false);
+  });
+
+  test("url is the address answered after a same-origin redirect", async () => {
+    const net = fakeNet((req) => {
+      req.followRedirect = () => answer(req, 200, "ok");
+      req.emit("redirect", 302, "GET", "https://example.test/moved");
+    });
+    const resp = await createNetFetch(net.request, { logger: quiet })("https://example.test/api", { redirect: "same-origin" });
+    expect(resp.url).toBe("https://example.test/moved");
+  });
+});
+
 describe("plugin directory with net-fetch", () => {
   const fs = require("fs");
   const os = require("os");

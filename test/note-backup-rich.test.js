@@ -218,6 +218,7 @@ describe("note-backup fetch-image handler uses api.fetch when the app has it", (
   test("api.fetch is used and gets a size limit; Node's fetch is not", async () => {
     const realFetch = global.fetch;
     global.fetch = jest.fn(() => { throw new Error("Node fetch must not be used"); });
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] }); // init schedules a delayed clean-up
     try {
       const handlers = {};
       const apiFetch = jest.fn(async () => ({
@@ -237,6 +238,7 @@ describe("note-backup fetch-image handler uses api.fetch when the app has it", (
       expect(apiFetch.mock.calls[0][1]).toMatchObject({ credentials: "omit", maxBytes: 5 * 1024 * 1024 + 1 });
       expect(global.fetch).not.toHaveBeenCalled();
     } finally {
+      jest.useRealTimers();
       global.fetch = realFetch;
     }
   });

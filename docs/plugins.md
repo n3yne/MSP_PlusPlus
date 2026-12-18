@@ -316,10 +316,10 @@ const data = await resp.json();
 | `body` | A string, `Buffer`, `Uint8Array`, `ArrayBuffer` or `URLSearchParams`, up to 100 MB. Not for `GET` or `HEAD`. |
 | `redirect` | `"same-origin"` (default: follows a redirect only on the same site, so an `Authorization` header never reaches another host), `"follow"` or `"error"`. |
 | `signal` | An `AbortSignal`, such as `AbortSignal.timeout(ms)`. A timeout rejects with an error named `TimeoutError`. |
-| `timeoutMs` | 1 to 600000. Defaults to 60000 when there is no `signal`. |
+| `timeoutMs` | 1 to 600000. Defaults to 60000 when there is no `signal`. The time limit (and a `signal`) covers reading the answer's body too: a stalled answer rejects while you read it. |
 | `maxBytes` | Largest answer to read, at most 64 MB (the default). A bigger answer rejects with "The answer was too large". |
 
-Only `http:` and `https:` addresses are allowed, without a user name or password in them. The returned object has `ok`, `status`, `statusText`, `url`, `headers` (`get`, `has`, `forEach`), `text()`, `json()` and `arrayBuffer()`. Don't rely on `body` as a stream.
+Only `http:` and `https:` addresses are allowed, without a user name or password in them. The returned object has `ok`, `status`, `statusText`, `url` (the address that answered, after any same-origin redirect), `headers` (`get`, `has`, `forEach`), `text()`, `json()` and `arrayBuffer()`. Don't rely on `body` as a stream.
 
 - **No cookies.** Requests use their own in-memory session, so no cookie from a tab is sent and none is kept. Authenticate with headers.
 - **Only `GET` and `HEAD` are retried** (once, after a network error). A `POST`, `PUT`, `PATCH` or `DELETE` is never repeated, so a time entry or ticket update can't be written twice.

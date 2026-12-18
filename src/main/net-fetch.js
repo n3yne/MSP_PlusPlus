@@ -140,12 +140,32 @@ function requestOnce(netRequest, url, opts = {}) {
     let timer = null;
     let onAbort = null;
     const abortReq = () => { try { if (req) req.abort(); } catch { /* already done */ } };
+    // The timer and the signal listener stay active after the headers arrive:
+    // reading the body is still bound by timeoutMs/signal, so a stalled answer
+    // can't hang forever. cleanup() runs when the request is over.
+    let finalUrl = url; // the address answered, after same-origin redirects
+    let bodyReject = null;
+    let bodyError = null;
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+    };
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
-      if (timer) clearTimeout(timer);
-      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+      if (fn === reject) cleanup();
       fn(value);
+    };
+    // The timer or signal fired. Before the answer starts that rejects the
+    // fetch; after, it aborts the request and rejects the pending body read
+    // ourselves (an aborted request doesn't reliably error the stream).
+    const interrupt = (err) => {
+      abortReq();
+      if (!settled) { finish(reject, err); return; }
+      cleanup();
+      bodyError = bodyError || err;
+      if (bodyReject) bodyReject(bodyError);
     };
     const fail = (err, retryable) => {
       const e = err instanceof Error ? err : new NetFetchError(String(err));
@@ -162,23 +182,21 @@ function requestOnce(netRequest, url, opts = {}) {
       req = netRequest(reqOptions);
       for (const [k, v] of Object.entries(headers)) req.setHeader(k, v);
       if (signal) {
-        onAbort = () => {
-          abortReq();
-          finish(reject, signal.reason || new NetFetchError("The request was cancelled"));
-        };
+        onAbort = () => interrupt(signal.reason || new NetFetchError("The request was cancelled"));
         signal.addEventListener("abort", onAbort, { once: true });
       }
       if (timeoutMs > 0) {
         timer = setTimeout(() => {
-          abortReq();
           const e = new NetFetchError("The server didn't answer in time", { retryable: false });
           e.name = "TimeoutError";
-          fail(e);
+          interrupt(e);
         }, timeoutMs);
+        if (typeof timer.unref === "function") timer.unref(); // an unread body mustn't keep the process alive
       }
       if (redirect !== "follow") {
         req.on("redirect", (statusCode, redirMethod, redirectUrl) => {
           if (redirect === "same-origin" && sameOrigin(url, redirectUrl)) {
+            finalUrl = redirectUrl;
             try { req.followRedirect(); } catch (err) { fail(err); }
             return;
           }
@@ -206,10 +224,14 @@ function requestOnce(netRequest, url, opts = {}) {
           const hasBody = !NULL_BODY_STATUS.has(status) && method !== "HEAD";
           const webBody = hasBody ? toWebStream(resp) : null;
           let bodyUsed = false;
+          const bodyAborted = new Promise((_, rej) => { bodyReject = rej; });
+          bodyAborted.catch(() => {});
+          if (!hasBody) cleanup();
           if (webBody && typeof webBody.cancel === "function") {
             // A stream nobody reads: make sure a cancel doesn't leave the request open.
             const origCancel = webBody.cancel.bind(webBody);
             webBody.cancel = (reason) => {
+              cleanup();
               abortReq();
               return origCancel(reason);
             };
@@ -219,35 +241,43 @@ function requestOnce(netRequest, url, opts = {}) {
             status,
             ok: status >= 200 && status < 300,
             statusText: (resp && resp.statusMessage) || "",
-            url,
+            url: finalUrl,
             headers: makeHeaders(resp && resp.headers),
             get body() { return webBody; },
             async arrayBuffer() {
               if (!hasBody) return new ArrayBuffer(0);
               if (bodyUsed) throw new TypeError("Body already read");
               bodyUsed = true;
-              if (webBody) {
-                const chunks = [];
-                let total = 0;
-                const reader = webBody.getReader();
-                for (;;) {
-                  const { done, value } = await reader.read();
-                  if (done) break;
-                  total += value.length;
-                  if (total > maxBytes) {
-                    abortReq();
-                    try { await reader.cancel(); } catch { /* ignore */ }
-                    throw tooLarge();
-                  }
-                  chunks.push(Buffer.from(value));
-                }
-                return toArrayBuffer(Buffer.concat(chunks));
+              if (bodyError) throw bodyError;
+              try {
+                return await Promise.race([readBody(), bodyAborted]);
+              } finally {
+                cleanup();
               }
-              return toArrayBuffer(await readAll(resp, maxBytes, abortReq));
             },
             async text() { return Buffer.from(await this.arrayBuffer()).toString("utf8"); },
             async json() { return JSON.parse(await this.text()); },
           });
+          async function readBody() {
+            if (webBody) {
+              const chunks = [];
+              let total = 0;
+              const reader = webBody.getReader();
+              for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                total += value.length;
+                if (total > maxBytes) {
+                  abortReq();
+                  try { await reader.cancel(); } catch { /* ignore */ }
+                  throw tooLarge();
+                }
+                chunks.push(Buffer.from(value));
+              }
+              return toArrayBuffer(Buffer.concat(chunks));
+            }
+            return toArrayBuffer(await readAll(resp, maxBytes, abortReq));
+          }
         } catch (err) {
           abortReq();
           fail(err, true);

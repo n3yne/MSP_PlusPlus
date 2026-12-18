@@ -210,3 +210,52 @@ describe("tree-tabs sign-in profiles", () => {
     expect(tree.get(tree.nodeForTab("p").id).children).toEqual([tree.nodeForTab("d").id]);
   });
 });
+
+describe("tree-tabs saved file", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+
+  function start() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tree-test-"));
+    const handlers = {};
+    treeMain.init({ handle: (n, fn) => { handlers[n] = fn; }, onMessage: () => {}, getDataPath: () => dir, log: () => {} });
+    return { dir, handlers };
+  }
+  const tree = { version: 1, entries: [{ kind: "tab", depth: 0, url: "https://x/", index: 0 }] };
+
+  test("a damaged file is kept aside and the last good save is used", async () => {
+    const { dir, handlers } = start();
+    expect(await handlers["load-state"]()).toBeNull();
+    await handlers["save-state"](tree);
+    fs.writeFileSync(path.join(dir, "tree.json"), "{ broken");
+    const loaded = await handlers["load-state"]();
+    expect(loaded.entries[0].url).toBe("https://x/");
+    expect(fs.readdirSync(dir).some((n) => /^tree\.corrupt-.*\.json$/.test(n))).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a damaged file with no backup reads as empty but is still kept", async () => {
+    const { dir, handlers } = start();
+    fs.writeFileSync(path.join(dir, "tree.json"), "garbage");
+    expect(await handlers["load-state"]()).toBeNull();
+    expect(fs.readdirSync(dir).some((n) => n.startsWith("tree.corrupt-"))).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a file that can't be read right now isn't saved over until it can be", async () => {
+    const { dir, handlers } = start();
+    await handlers["save-state"](tree);
+    const realRead = fs.readFileSync;
+    const spy = jest.spyOn(fs, "readFileSync").mockImplementation((f, ...rest) => {
+      if (String(f).endsWith("tree.json")) throw Object.assign(new Error("locked"), { code: "EBUSY" });
+      return realRead(f, ...rest);
+    });
+    expect(await handlers["load-state"]()).toBeNull();
+    expect((await handlers["save-state"]({ version: 1, entries: [] })).success).toBe(false);
+    spy.mockRestore();
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "tree.json.bak"), "utf-8")).entries).toHaveLength(1);
+    expect((await handlers["save-state"]({ version: 1, entries: [] })).success).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

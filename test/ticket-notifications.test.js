@@ -224,4 +224,53 @@ describe("ticket-notifications main", () => {
     expect((await handlers["get-status"]()).tickets).toBe(2);
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  test("a damaged state file is kept aside and the backup is used, not started afresh", async () => {
+    const fs = require("fs");
+    const os = require("os");
+    const path = require("path");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tn-test-"));
+    const handlers = {};
+    tnMain.init({ handle: (n, fn) => { handlers[n] = fn; }, onMessage: () => {}, getDataPath: () => dir, log: () => {} });
+    await handlers["save-state"]({ agentId: 5, lastCheck: NOW, seen: [1, 2] });
+    fs.writeFileSync(path.join(dir, "state.json"), "{ broken");
+    expect(await handlers["get-state"]()).toEqual({ agentId: 5, lastCheck: NOW, seen: [1, 2] });
+    expect(fs.readdirSync(dir).some((n) => /^state\.corrupt-.*\.json$/.test(n))).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe("away gate", () => {
+    function fakeApi(supported) {
+      const handlers = {};
+      return {
+        handlers,
+        power: { supported },
+        events: { on: (name, fn) => { handlers[name] = fn; } },
+      };
+    }
+
+    test("is away while locked or asleep and calls back once everything is back", () => {
+      const api = fakeApi(true);
+      const back = jest.fn();
+      const gate = tn.createAwayGate(api, back);
+      expect(gate.away).toBe(false);
+      api.handlers["power:lock"]();
+      api.handlers["power:suspend"]();
+      expect(gate.away).toBe(true);
+      api.handlers["power:resume"]();
+      expect(gate.away).toBe(true); // still locked
+      expect(back).not.toHaveBeenCalled();
+      api.handlers["power:unlock"]();
+      expect(gate.away).toBe(false);
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    test("never goes away on an app without power events", () => {
+      const api = fakeApi(false);
+      const gate = tn.createAwayGate(api, jest.fn());
+      expect(Object.keys(api.handlers)).toEqual([]);
+      expect(gate.away).toBe(false);
+      expect(tn.createAwayGate({}, jest.fn()).away).toBe(false);
+    });
+  });
 });

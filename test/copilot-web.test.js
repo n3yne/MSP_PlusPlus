@@ -984,3 +984,18 @@ describe("copilot-web Windows device sign-on", () => {
     expect(api.log).toHaveBeenCalled();
   });
 });
+
+describe("copilot-web files left behind", () => {
+  test("clears the staged-files folder when it starts (after a crash)", () => {
+    const fs = require("fs");
+    const path = require("path");
+    const page = copilotPage();
+    const fake = fakeElectron(page);
+    const stale = path.join(fake.state.userData, "ai-attachments", "deadbeef0000");
+    fs.mkdirSync(stale, { recursive: true });
+    fs.writeFileSync(path.join(stale, "screenshot.png"), "x");
+    const c = clock();
+    web.createCopilotWeb({ log: jest.fn() }, { electron: fake.electron, now: c.now, sleep: c.sleep });
+    expect(fs.existsSync(path.join(fake.state.userData, "ai-attachments"))).toBe(false);
+  });
+});

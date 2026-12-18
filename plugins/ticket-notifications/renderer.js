@@ -170,7 +170,32 @@
     };
   }
 
-  const exported = { check, pickNewReplies, describe, describeSummary, buildQuery, ticketUrl, setupProblem, OVERLAP_MS };
+  // ===================== Locked screen and sleep =====================
+  // App 0.8.20 and later tell plugins when the screen is locked or the computer
+  // sleeps. Nobody is looking then, so the timed reads wait; the first read
+  // after unlocking or waking catches up. (Focusing the window clears the wait,
+  // in case an unlock or wake event was missed.)
+  function createAwayGate(api, onBack) {
+    const gate = { away: false };
+    if (!api || !api.power || !api.power.supported || !api.events || typeof api.events.on !== "function") return gate;
+    let locked = false;
+    let asleep = false;
+    function update() {
+      const was = gate.away;
+      gate.away = locked || asleep;
+      if (was && !gate.away && onBack) onBack();
+    }
+    api.events.on("power:lock", function () { locked = true; update(); });
+    api.events.on("power:unlock", function () { locked = false; update(); });
+    api.events.on("power:suspend", function () { asleep = true; update(); });
+    api.events.on("power:resume", function () { asleep = false; update(); });
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("focus", function () { locked = false; asleep = false; update(); });
+    }
+    return gate;
+  }
+
+  const exported = { check, pickNewReplies, describe, describeSummary, buildQuery, ticketUrl, setupProblem, OVERLAP_MS, createAwayGate };
   if (typeof module === "object" && module.exports) {
     module.exports = exported;
     return;
@@ -297,11 +322,16 @@
     return JSON.stringify(a || null) === JSON.stringify(b || null);
   }
 
+  // While the screen is locked or the computer sleeps nothing is checked; the
+  // first check after returning reads everything updated since the last one.
+  const away = createAwayGate(pluginAPI, function () { schedule(2000); });
+
   async function run() {
     if (running) return;
     running = true;
     let next = intervalMs();
     try {
+      if (away.away) return;
       if (Date.now() < pauseUntil) {
         next = pauseUntil - Date.now();
         return;

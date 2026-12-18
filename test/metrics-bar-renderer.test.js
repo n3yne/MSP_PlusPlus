@@ -34,10 +34,11 @@ function makeElement(tag) {
 
 // reads: array of results executeJavaScript returns in turn (the last repeats).
 // loadEvent: "finish" (default), or a did-fail-load event object, or "never".
-function setup({ settings, reads, finalUrl, loadEvent = "finish", cached, invoke }) {
+function setup({ settings, reads, finalUrl, loadEvent = "finish", cached, invoke, power, profiles }) {
   const byId = {};
   const getById = (id) => (byId[id] = byId[id] || makeElement("div"));
   let scraper = null;
+  const scrapers = [];
   let readCount = 0;
   const store = cached ? { "fspp-metrics-cache": JSON.stringify(cached) } : {};
 
@@ -52,6 +53,8 @@ function setup({ settings, reads, finalUrl, loadEvent = "finish", cached, invoke
       const el = makeElement(tag);
       if (tag === "webview") {
         scraper = el;
+        scrapers.push(el);
+        el.remove = () => { el.removed = true; };
         let src = "about:blank";
         Object.defineProperty(el, "src", {
           get: () => src,
@@ -79,14 +82,18 @@ function setup({ settings, reads, finalUrl, loadEvent = "finish", cached, invoke
     pluginAPI: {
       getSettings: () => settings,
       events: { on: (name, fn) => { listeners[name] = fn; } },
+      power: power ? { supported: true } : undefined,
       browser: { newTab: () => {} },
       invoke: invoke || (async () => { throw new Error("no handler"); }),
     },
     backupAPI: { saveSettings: () => {} },
+    Profiles: profiles ? require("../src/shared/profiles.js") : undefined,
   };
   new Function(SOURCE)();
   return {
     scraper,
+    scrapers,
+    listeners,
     status: getById("metrics-bar-status"),
     items: getById("metrics-bar-items"),
     refresh: getById("btn-metrics-refresh"),
@@ -366,6 +373,68 @@ describe("metrics bar scraping", () => {
       const staleTitle = t.items.children[0].children[2].title;
       expect(staleTitle).toMatch(/Could not refresh/);
       expect(staleTitle).not.toMatch(/signed out/);
+    });
+  });
+
+  describe("sign-in profile of a dashboard", () => {
+    const PROFILE = "abcd1234";
+    function withProfile(profile) {
+      return {
+        metricsBarEnabled: true,
+        metricsBarInterval: 15,
+        profiles: [{ id: PROFILE, name: "Work", color: "#3366cc", deviceSignOn: true }],
+        metricsBarDashboards: [Object.assign({}, SETTINGS.metricsBarDashboards[0], { profile })],
+      };
+    }
+
+    test("reads a dashboard in the chosen profile's partition", async () => {
+      const t = setup({ settings: withProfile(PROFILE), reads: [{ open: "1", done: "2" }], profiles: true });
+      await jest.advanceTimersByTimeAsync(10000);
+      const used = t.scrapers[t.scrapers.length - 1];
+      expect(used.attributes.partition).toBe("persist:profile-" + PROFILE);
+      expect(used.attributes.webpreferences).toBe("backgroundThrottling=no");
+      expect(used.src).toMatch(/dashboard\/7/);
+      expect(t.scrapers[0].removed).toBe(true);
+    });
+
+    test("uses the default session when no profile is chosen, or the profile was deleted", async () => {
+      const none = setup({ settings: withProfile(undefined), reads: [{ open: "1", done: "2" }], profiles: true });
+      await jest.advanceTimersByTimeAsync(10000);
+      expect(none.scrapers).toHaveLength(1);
+      expect(none.scraper.attributes.partition).toBeUndefined();
+      const gone = setup({ settings: withProfile("zzzzzzzz"), reads: [{ open: "1", done: "2" }], profiles: true });
+      await jest.advanceTimersByTimeAsync(10000);
+      expect(gone.scrapers).toHaveLength(1);
+      expect(gone.scraper.attributes.partition).toBeUndefined();
+    });
+  });
+
+  describe("locked screen and sleep", () => {
+    test("skips the timed read while locked and reads once after unlocking", async () => {
+      const t = setup({ settings: SETTINGS, reads: [{ open: "1", done: "2" }], power: true });
+      await jest.advanceTimersByTimeAsync(10000);
+      expect(t.reads()).toBe(2); // the start-up read (two matching reads)
+      t.listeners["power:lock"]();
+      await jest.advanceTimersByTimeAsync(40 * 60 * 1000);
+      expect(t.reads()).toBe(2);
+      t.listeners["power:unlock"]();
+      await jest.advanceTimersByTimeAsync(10000);
+      expect(t.reads()).toBe(4);
+    });
+
+    test("doesn't read again after unlocking when nothing was missed", async () => {
+      const t = setup({ settings: SETTINGS, reads: [{ open: "1", done: "2" }], power: true });
+      await jest.advanceTimersByTimeAsync(10000);
+      t.listeners["power:lock"]();
+      t.listeners["power:unlock"]();
+      await jest.advanceTimersByTimeAsync(10000);
+      expect(t.reads()).toBe(2);
+    });
+
+    test("an app without power events keeps reading on its timer", async () => {
+      const t = setup({ settings: SETTINGS, reads: [{ open: "1", done: "2" }] });
+      await jest.advanceTimersByTimeAsync(16 * 60 * 1000);
+      expect(t.reads()).toBeGreaterThan(2);
     });
   });
 });

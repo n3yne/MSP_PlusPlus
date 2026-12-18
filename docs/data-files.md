@@ -67,12 +67,12 @@ Plugins get their own folder through `api.getDataPath()`. It is created the firs
 
 | File | Access | What it holds |
 |---|---|---|
-| `tree-tabs\tree.json` | R W | The Tree Style Tabs tree. |
+| `tree-tabs\tree.json` | R W | The Tree Style Tabs tree. A copy of the last good save is kept as `tree.json.bak`; if the file can't be read it is kept as `tree.corrupt-<time>.json` and the backup is used. |
 | `time-tracker\timers.json` | R W | Running and stopped timers (with the Freshservice time entry a synced timer runs), and the log of time logged in the last 90 days (for the daily summary). If it can't be read, it is kept as `timers.json.corrupt-<time>` and a new list is started. |
 | `follow-ups\reminders.json` | R W | Follow-up reminders (site, ticket, subject, link, note, when it's due, whether it has gone off). If it can't be read, it is kept as `reminders.json.corrupt-<time>` and a new list is started. |
 | `recent-tickets\recent.json` | R W | The Recent Tickets list (site, ticket, subject, link, when it was last viewed, pinned). If it can't be read, it is kept as `recent.json.corrupt-<time>` and a new list is started. |
 | `ai-assistant\chats.json` | R W | [AI Assistant](plugins/ai-assistant.md) chats: open tabs and closed chats kept under **Keep closed chats for**, with their questions, answers and the names of what was looked up. If it can't be read, it is kept as `chats.json.corrupt-<time>` and the Assistant starts with no chats. |
-| `ticket-notifications\state.json` | R W | Which tickets and updates have already been seen. |
+| `ticket-notifications\state.json` | R W | Which tickets and updates have already been seen. A copy of the last good save is kept as `state.json.bak`; if the file can't be read it is kept as `state.corrupt-<time>.json` and the backup is used. |
 | `password-vault\vault.json` | R W D | The [Password Vault](plugins/password-vault.md), fully encrypted with your master password. Deleted only by **Delete the vault**. |
 | `password-vault\vault.json.bak` | R W D | The vault as it was before the last save, encrypted the same way. |
 | `ai-features\m365-token.dat` | R W D | The encrypted Microsoft 365 sign-in. Deleted when you sign out. |
@@ -96,7 +96,7 @@ Plugins installed from **Settings → Plugins → Browse** (the plugin directory
 
 Electron (Chromium) keeps the browsing data for the tabs here. This is where your site sign-ins live, so deleting these signs you out of every site. All are read and written by Electron itself:
 
-- `ai-attachments\` – not browser data: temporary copies of files the AI Assistant hands over to the Copilot website when Copilot doesn't take them directly (so you can drag them in). Deleted when the request ends and when MSP++ closes; after a crash they can stay until the next time files are handed over.
+- `ai-attachments\` – not browser data: temporary copies of files the AI Assistant hands over to the Copilot website when Copilot doesn't take them directly (so you can drag them in). Deleted when the request ends and when MSP++ closes, and the whole folder is cleared when AI Features starts, so a crash doesn't leave them behind past the next start-up.
 - `Cookies`, `Network\` – cookies and sign-ins
 - `Local Storage\`, `Session Storage\`, `IndexedDB\` – site storage (the Metrics Bar plugin also keeps a few values in Local Storage)
 - `Cache\`, `Code Cache\`, `GPUCache\` – caches, safe to delete while the app is closed

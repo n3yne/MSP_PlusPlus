@@ -6,8 +6,8 @@
 // last check's status for the Settings tab, and brings the window forward when
 // a notification is clicked.
 
-const fs = require("fs");
 const path = require("path");
+const safeJson = require("./safe-json");
 
 const INTERVALS = [1, 2, 5, 10, 15, 30];
 const MAX_SEEN = 1000;
@@ -74,20 +74,22 @@ module.exports = {
 
     api.handle("get-state", async function () {
       try {
-        return cleanState(JSON.parse(fs.readFileSync(stateFile(), "utf-8")));
-      } catch {
-        return null; // first run, or an unreadable file: start afresh
+        // A damaged file is kept as state.corrupt-<time>.json and the last good
+        // save (state.json.bak) is used, so already-seen replies aren't repeated.
+        const res = safeJson.readJson(stateFile(), function (v) { return cleanState(v) !== null; }, api.log);
+        if (res.status === "recovered") api.log("Used the backup of the saved state.");
+        return res.value ? cleanState(res.value) : null;
+      } catch (err) {
+        api.log("Couldn't read the saved state:", err.message);
+        return null; // couldn't read it at all: start afresh
       }
     });
 
     api.handle("save-state", async function (data) {
       const clean = cleanState(data);
       if (!clean) return { error: "Invalid state." };
-      const file = stateFile();
-      const tmp = file + ".tmp";
       try {
-        fs.writeFileSync(tmp, JSON.stringify(clean), "utf-8");
-        fs.renameSync(tmp, file);
+        safeJson.writeJson(stateFile(), JSON.stringify(clean));
         return { ok: true };
       } catch (err) {
         api.log("Could not save state:", err.message);

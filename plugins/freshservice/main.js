@@ -397,7 +397,7 @@ module.exports = {
       if (entry.error) return entry;
       const conn = await connection();
       if (conn.error) return conn;
-      const wrongHost = hostMismatch(data, conn);
+      const wrongHost = hostMismatch(data, conn, true);
       if (wrongHost) return wrongHost;
       const entryId = data && isEntryId(data.entryId) ? String(data.entryId) : "";
       const what = Object.assign({}, conn, { what: "Time entry" });
@@ -431,8 +431,11 @@ module.exports = {
     // called when the agent acts (start, pause, log) or opens a ticket, never
     // on a schedule, to stay well inside the API rate limit.
 
-    function hostMismatch(data, conn) {
+    // `write`: changes something on the ticket, so the page's host is required
+    // (without one the call would go to whichever instance is configured).
+    function hostMismatch(data, conn, write) {
       const host = data && typeof data.host === "string" ? data.host.toLowerCase() : "";
+      if (!host && write) return { skipped: true, error: "This ticket has no saved Freshservice link, so MSP++ can't tell which instance it belongs to. Open the ticket in its tab and try again." };
       if (host && !sameInstance(host, conn.domain, api.getSettings())) {
         return { skipped: true, error: `The open page (${host}) isn't the configured Freshservice domain (${conn.domain}).` };
       }
@@ -440,12 +443,12 @@ module.exports = {
     }
 
     // Common checks; returns { conn, target } or { error }.
-    async function timerRequest(data) {
+    async function timerRequest(data, write) {
       const target = buildTimerTarget(data);
       if (target.error) return target;
       const conn = await connection();
       if (conn.error) return conn;
-      const wrongHost = hostMismatch(data, conn);
+      const wrongHost = hostMismatch(data, conn, write);
       if (wrongHost) return wrongHost;
       return { conn: Object.assign({}, conn, { what: "Time entry" }), target };
     }
@@ -478,7 +481,7 @@ module.exports = {
     // none is a new entry added with its timer running.
     // → { ok, entryId, adopted, resumed, elapsedMs } (resumed: entryId's own entry was started again)
     api.handle("timer-start", async function (data) {
-      const req = await timerRequest(data);
+      const req = await timerRequest(data, true);
       if (req.error) return req;
       const entryId = data && isEntryId(data.entryId) ? String(data.entryId) : "";
       const base = `/${req.target.collection}/${req.target.id}/time_entries`;
@@ -516,7 +519,7 @@ module.exports = {
     // Stops a timer the Time Tracker started. data: { kind, id, host, entryId }.
     // → { ok } or { ok, gone } when the entry was deleted in Freshservice.
     api.handle("timer-stop", async function (data) {
-      const req = await timerRequest(data);
+      const req = await timerRequest(data, true);
       if (req.error) return req;
       if (!data || !isEntryId(data.entryId)) return { error: "No Freshservice timer to stop." };
       try {
@@ -770,8 +773,9 @@ module.exports = {
       return all;
     }
 
-    function checkHost(data, conn) {
+    function checkHost(data, conn, write) {
       const host = data && typeof data.host === "string" ? data.host.toLowerCase() : "";
+      if (!host && write) return { skipped: true, error: "MSP++ can't tell which Freshservice instance this ticket is on. Open the ticket in its tab and try again." };
       if (host && !sameInstance(host, conn.domain, api.getSettings())) {
         return { skipped: true, error: `The open page (${host}) isn't the configured Freshservice domain (${conn.domain}).` };
       }
@@ -835,7 +839,7 @@ module.exports = {
       if (!/^\d{1,12}$/.test(ticketId)) return { error: "Quick actions work on tickets only." };
       const conn = await connection();
       if (conn.error) return conn;
-      const wrongHost = checkHost(data, conn);
+      const wrongHost = checkHost(data, conn, true);
       if (wrongHost) return wrongHost;
       try {
         const changes = Object.assign({}, data && data.changes);

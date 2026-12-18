@@ -137,7 +137,7 @@ describe("freshservice quick action handlers", () => {
     expect((await handlers["update-ticket"]({ ticketId: "42", host: "evil.example.com", changes: { status: 4 } })).skipped).toBe(true);
     global.fetch = jest.fn(async () => ({ ok: false, status: 400, headers: { get: () => null },
       json: async () => ({ errors: [{ field: "category", message: "It should not be blank" }] }) }));
-    const res = await handlers["update-ticket"]({ ticketId: "42", changes: { status: 4 } });
+    const res = await handlers["update-ticket"]({ ticketId: "42", host: "acme.freshservice.com", changes: { status: 4 } });
     expect(res.error).toMatch(/didn't accept the change/);
     expect(res.error).toMatch(/category: It should not be blank/);
   });

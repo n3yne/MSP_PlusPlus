@@ -36,24 +36,10 @@
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
+  // The shared cleaner (also used by Note Backup): drops active content,
+  // attributes it does not know.
   function sanitizeHtml(html) {
-    if (!html) return "";
-    const root = document.createElement("div");
-    root.innerHTML = html;
-    root.querySelectorAll("script,iframe,object,embed,link,meta,base,style").forEach(function (el) {
-      el.remove();
-    });
-    root.querySelectorAll("*").forEach(function (el) {
-      Array.from(el.attributes).forEach(function (attr) {
-        if (/^on/i.test(attr.name)) {
-          el.removeAttribute(attr.name);
-        } else if ((attr.name === "href" || attr.name === "src" || attr.name === "action") &&
-                   /^\s*javascript:/i.test(attr.value)) {
-          el.removeAttribute(attr.name);
-        }
-      });
-    });
-    return root.innerHTML;
+    return html ? window.SafeHtml.sanitize(html) : "";
   }
 
   function markdownToHtml(text) {

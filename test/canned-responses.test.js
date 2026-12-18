@@ -377,3 +377,42 @@ describe("canned-responses text expander", () => {
     expect(vm.runInNewContext(cr.buildTypeTextScript("x"), none.g)).toBe(false);
   });
 });
+
+describe("canned-responses watcher injection (isolated world)", () => {
+  function setup(wc) {
+    const handlers = {};
+    jest.resetModules();
+    jest.doMock("electron", () => ({ webContents: { fromId: (id) => (id === 5 ? wc : null) } }), { virtual: true });
+    const main = require("../plugins/canned-responses/main");
+    main.init({ handle: (n, fn) => { handlers[n] = fn; } });
+    return { handlers, main };
+  }
+  afterEach(() => jest.dontMock("electron"));
+
+  test("runs the code in the isolated world, never the page's own", async () => {
+    const calls = [];
+    const wc = { isDestroyed: () => false, getType: () => "webview", getURL: () => "https://x.test/", executeJavaScript: jest.fn(), executeJavaScriptInIsolatedWorld: async (w, s) => { calls.push([w, s]); } };
+    const { handlers, main } = setup(wc);
+    expect(await handlers["inject-watcher"]({ webContentsId: 5, code: "1+1" })).toEqual({ ok: true });
+    expect(calls).toEqual([[main.WATCHER_WORLD, [{ code: "1+1" }]]]);
+    expect(main.WATCHER_WORLD).not.toBe(0);
+    expect(wc.executeJavaScript).not.toHaveBeenCalled();
+  });
+
+  test("refuses windows that aren't web pages in a tab", async () => {
+    const mk = (type, url) => ({ isDestroyed: () => false, getType: () => type, getURL: () => url, executeJavaScriptInIsolatedWorld: jest.fn() });
+    for (const wc of [mk("window", "https://x.test/"), mk("webview", "file:///a.html"), mk("webview", "about:blank")]) {
+      const { handlers } = setup(wc);
+      expect(await handlers["inject-watcher"]({ webContentsId: 5, code: "1" })).toEqual({ ok: false });
+      expect(wc.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
+    }
+    const { handlers } = setup(mk("webview", "https://x.test/"));
+    expect(await handlers["inject-watcher"]({ webContentsId: 9, code: "1" })).toEqual({ ok: false });
+    expect(await handlers["inject-watcher"]({ webContentsId: 5, code: "" })).toEqual({ ok: false });
+  });
+
+  test("the renderer no longer injects into the page's own world", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../plugins/canned-responses/renderer.js"), "utf8");
+    expect(src).not.toMatch(/executeJavaScript\(buildWatcherScript/);
+  });
+});

@@ -220,16 +220,36 @@ describe("password-vault security keys", () => {
     await s3.init();
     await s3.unlock(PW);
     const idA = s3.status().passkeys[0].id;
-    await s3.removePasskey(idA);
-    expect(s3.status().passkeys.map((p) => p.name)).toEqual(["B"]);
-    await rejectsCode(s3.removePasskey(idA), "not-found");
+    await rejectsCode(s3.removePasskey(idA, "wrong password!!"), "wrong-password");
+    expect(s3.status().passkeys).toHaveLength(2);
+    const res = await s3.removePasskey(idA, PW);
+    // The vault key changed, so B's slot (which wrapped the old key) went too.
+    expect(res.passkeysRemoved).toBe(2);
+    expect(s3.status().passkeys).toEqual([]);
+    await rejectsCode(s3.removePasskey(idA, PW), "not-found");
     s3.lock();
-    // Key A is the only one plugged in and it is no longer registered.
-    await rejectsCode(s3.unlockWithPasskey(), "passkey-not-found");
+    // Every key's slot is gone.
+    await rejectsCode(s3.unlockWithPasskey(), "passkey-none");
     expect(s3.status().state).toBe("locked");
     // The master password still works.
     await s3.unlock(PW);
     expect(s3.status().state).toBe("unlocked");
+  });
+
+  test("removing a key changes the vault key and replaces the .bak, so the key can't open any copy", async () => {
+    const s = await created({ passkey: fakePasskey() });
+    await s.addPasskey(PW, "A");
+    const before = readFile();
+    await s.saveEntry({ name: "Router", url: "", username: "u", password: "hunter2-hunter2" });
+    await s.removePasskey(s.status().passkeys[0].id, PW);
+    const after = readFile();
+    expect(after.keyWrap).not.toEqual(before.keyWrap);
+    expect(after.passkeys === undefined || after.passkeys.length === 0).toBe(true);
+    // The .bak is the new file, not the old one with the removed key's slot.
+    expect(fs.readFileSync(vaultFile() + ".bak", "utf8")).toBe(fs.readFileSync(vaultFile(), "utf8"));
+    s.lock();
+    await s.unlock(PW);
+    expect(s.listEntries().map((e) => e.name)).toEqual(["Router"]);
   });
 
   test("the same key can't be registered twice", async () => {

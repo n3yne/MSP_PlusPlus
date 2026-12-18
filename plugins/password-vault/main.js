@@ -346,7 +346,16 @@ module.exports = {
       await session.addPasskey(d.password, d.name);
       return status();
     });
-    handle("remove-passkey", async (d) => { await session.removePasskey(d.id); return status(); });
+    // Removing a key changes the vault key, which also turns off Windows Hello
+    // and drops the other keys: see VaultSession.removePasskey.
+    handle("remove-passkey", async (d) => {
+      const res = await session.removePasskey(d.id, d.password);
+      if (res && res.helloTurnedOff && hello) hello.remove();
+      return Object.assign(status(), {
+        helloTurnedOff: !!(res && res.helloTurnedOff),
+        passkeysRemoved: (res && res.passkeysRemoved) || 0,
+      });
+    });
     handle("change-password", async (d) => {
       const res = await session.changePassword(d.current, d.next);
       // Windows Hello wrapped the old vault key, so it was turned off: drop its key too.

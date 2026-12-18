@@ -36,7 +36,29 @@ function triggersConflict(list) {
   return false;
 }
 
+// The text expander's watcher runs in this isolated world of the page (not the
+// page's own world 0, nor Electron's preload world 999). The page can't see
+// its variables (the trigger list and the secret token) or call its console,
+// so it can't read your responses or fake a typed trigger.
+const WATCHER_WORLD = 4243;
+const MAX_WATCHER_CODE = 200000;
+
 module.exports = {
+  // Runs the watcher script in an isolated world of one browser tab.
+  init(api) {
+    const { webContents } = require("electron");
+    api.handle("inject-watcher", async (d) => {
+      const id = d && Number(d.webContentsId);
+      const code = d && d.code;
+      if (!Number.isInteger(id) || id <= 0 || typeof code !== "string" || !code || code.length > MAX_WATCHER_CODE) return { ok: false };
+      const wc = webContents.fromId(id);
+      // Only <webview> tabs showing a web page, never MSP++'s own windows.
+      if (!wc || wc.isDestroyed() || wc.getType() !== "webview" || !/^https?:/i.test(wc.getURL())) return { ok: false };
+      await wc.executeJavaScriptInIsolatedWorld(WATCHER_WORLD, [{ code }], true);
+      return { ok: true };
+    });
+  },
+
   defaultSettings: {
     cannedResponses: [],
     cannedResponsesAgentName: "",
@@ -69,4 +91,5 @@ module.exports = {
   MIN_TRIGGER,
   MAX_TRIGGER,
   triggersConflict,
+  WATCHER_WORLD,
 };

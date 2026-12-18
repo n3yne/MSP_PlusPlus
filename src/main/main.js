@@ -11,6 +11,7 @@ const pluginManager = require("../plugin-system/plugin-manager");
 const PluginDirectory = require("../plugin-system/plugin-directory");
 const PluginStages = require("../shared/plugin-stages");
 const { installPasskeyAccountChooser } = require("./webauthn");
+const { watchPower } = require("./power-events");
 const { chromeUserAgent, userAgentHosts } = require("./user-agent");
 const WindowsSso = require("./windows-sso");
 const { createUpdater } = require("./updater");
@@ -2534,6 +2535,12 @@ electron.app.whenReady().then(async () => {
   // A second instance quits above; don't let it run startup (settings
   // migration write, backup cleanup) against the first instance's files.
   if (!gotTheLock) return;
+
+  // Sleep/wake and lock/unlock reach plugins as power:* events (docs/plugins.md).
+  watchPower(electron.powerMonitor, (name, data) => {
+    pluginManager.fireEvent(name, data);
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("plugin-event", { name, data });
+  });
 
   // Windows only shows desktop notifications for an app whose ID matches its
   // Start menu shortcut, which the installer creates with the appId.

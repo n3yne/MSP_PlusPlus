@@ -774,6 +774,12 @@ These events are emitted on both the main-process bus (`api.on()`) and the rende
 | `note:saved` | `{ ticketId: string, timestamp: string }` | A note was saved (fired by the Note Backup plugin) |
 | `ticket:changed` | `{ ticketId: string, previous: string \| null, site: string }` | The ticket in the Notes tab switched (fired by the Note Backup plugin); `site` is the site plugin's id |
 | `settings:changed` | settings object | Settings were saved from the Settings window |
+| `power:suspend` | `{ at: number }` | The computer is going to sleep (app 0.8.20 and later). `at` is when, in milliseconds since 1970; it may reach a plugin only after the computer wakes, so use `at` rather than the time you receive it |
+| `power:resume` | `{ at: number }` | The computer woke up (app 0.8.20 and later) |
+| `power:lock` | `{ at: number }` | The screen was locked (app 0.8.20 and later) |
+| `power:unlock` | `{ at: number }` | The screen was unlocked (app 0.8.20 and later) |
+
+On the renderer, `pluginAPI.power.supported` is `true` when the app sends the `power:*` events; check it and fall back to your own detection on an older app (the Time Tracker notices a long gap in its heartbeat). The events come from Electron's `powerMonitor`.
 
 These are emitted on the renderer bus (`events.on()`) only, because their payload holds the tab's `<webview>` element:
 

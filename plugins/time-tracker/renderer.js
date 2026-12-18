@@ -1519,6 +1519,30 @@
   // running timers leave that stretch out.
   const HEARTBEAT_MS = 30000;
   const SLEEP_THRESHOLD_MS = 5 * 60000;
+  // Pauses the running timers as of `at` (and stops their site timers) for sleep.
+  function pauseAllForSleep(at) {
+    if (!loaded) return;
+    const paused = pauseForSleep(timers, at);
+    if (!paused.length) return;
+    paused.forEach(remoteStop);
+    scheduleSave();
+    flash(paused.length === 1
+      ? "Paused " + timerName(paused[0]) + " when the computer went to sleep."
+      : "Paused " + paused.length + " timers when the computer went to sleep.", "ok");
+    render();
+  }
+
+  // App 0.8.20 and later tell plugins when the computer goes to sleep, so the
+  // timers stop at that moment (and the site timers with them). Older apps fall
+  // back to the heartbeat below, which notices a long gap after waking.
+  if (api.power && api.power.supported && api.events && typeof api.events.on === "function") {
+    api.events.on("power:suspend", function (e) {
+      if (settings.timeTrackerPauseOnSleep === false) return;
+      const at = e && Number(e.at);
+      pauseAllForSleep(Number.isFinite(at) && at > 0 ? Math.min(at, Date.now()) : Date.now());
+    });
+  }
+
   let lastBeat = Date.now();
   setInterval(function () {
     const now = Date.now();
@@ -1527,15 +1551,9 @@
     lastBeat = now;
     if (!gap || !loaded) return;
     if (settings.timeTrackerPauseOnSleep !== false) {
-      // Pause as of the last beat before the computer slept; it stays paused.
-      const paused = pauseForSleep(timers, beforeSleep);
-      if (!paused.length) return;
-      paused.forEach(remoteStop);
-      scheduleSave();
-      flash(paused.length === 1
-        ? "Paused " + timerName(paused[0]) + " when the computer went to sleep."
-        : "Paused " + paused.length + " timers when the computer went to sleep.", "ok");
-      render();
+      // The computer slept without a power:suspend event (an older app): pause
+      // as of the last beat before it slept.
+      pauseAllForSleep(beforeSleep);
       return;
     }
     let any = false;

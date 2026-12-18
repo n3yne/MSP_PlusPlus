@@ -5,7 +5,7 @@
 // note search, templates, a signature, and live sync with the note editor of the
 // site open in the tab (Freshservice, ConnectWise Manage, … — whichever site plugin
 // claims the page through pluginAPI.sites; see docs/sites.md). It also registers as the app's notes provider, so other plugins'
-// pluginAPI.notes calls (AI Features) read and write this editor.
+// pluginAPI.notes calls (AI Features, Solutions Chat) read and write this editor.
 //
 // Files on disk are handled by this plugin's main.js (see its handlers below).
 (function () {

@@ -52,6 +52,13 @@ describe("metrics-bar validateSettings", () => {
       }],
     })).toBe(true);
   });
+  test("accepts a sign-in profile id on a dashboard, and rejects anything else", () => {
+    const dash = (profile) => ({ metricsBarDashboards: [{ id: "db1", url: "https://example.com", profile, fields: [] }] });
+    expect(validateMetrics(dash("abcd1234"))).toBe(true);
+    expect(validateMetrics(dash(""))).toBe(true);
+    expect(validateMetrics(dash("../evil"))).toBe(false);
+    expect(validateMetrics(dash(5))).toBe(false);
+  });
   test("rejects non-array metricsBarDashboards", () => {
     expect(validateMetrics({ metricsBarDashboards: "nope" })).toBe(false);
   });

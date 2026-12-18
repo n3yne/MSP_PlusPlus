@@ -35,17 +35,42 @@
   const btnMetricsRefresh = document.getElementById("btn-metrics-refresh");
   const btnMetricsHide = document.getElementById("btn-metrics-hide");
 
-  // Off-screen webview for background polling scrapes
-  const metricsScraperWebview = document.createElement("webview");
-  metricsScraperWebview.id = "metrics-scraper-webview";
-  metricsScraperWebview.className = "metrics-scraper-webview";
-  // Keep the hidden dashboard rendering at full speed even when MSP++ is
-  // minimized or behind other windows. Without this Chromium pauses animation
-  // frames and slows timers in the page, and widgets that draw their numbers
-  // that way can still show an old value or a placeholder when we read them.
-  metricsScraperWebview.setAttribute("webpreferences", "backgroundThrottling=no");
-  metricsScraperWebview.src = "about:blank";
-  document.body.appendChild(metricsScraperWebview);
+  // Off-screen webview for background polling scrapes. It reads the dashboard in
+  // the sign-in profile chosen for that dashboard (app 0.8.13+), so a webview is
+  // made with that profile's partition, and replaced when the next dashboard
+  // uses another one. The partition has to be set before the first page loads.
+  let metricsScraperWebview = null;
+  let metricsScraperPartition = null;
+  function useScraperFor(db) {
+    const partition = partitionForDashboard(db);
+    if (metricsScraperWebview && partition === metricsScraperPartition) return metricsScraperWebview;
+    if (metricsScraperWebview && typeof metricsScraperWebview.remove === "function") metricsScraperWebview.remove();
+    const view = document.createElement("webview");
+    view.id = "metrics-scraper-webview";
+    view.className = "metrics-scraper-webview";
+    // Keep the hidden dashboard rendering at full speed even when MSP++ is
+    // minimized or behind other windows. Without this Chromium pauses animation
+    // frames and slows timers in the page, and widgets that draw their numbers
+    // that way can still show an old value or a placeholder when we read them.
+    view.setAttribute("webpreferences", "backgroundThrottling=no");
+    if (partition) view.setAttribute("partition", partition);
+    view.src = "about:blank";
+    document.body.appendChild(view);
+    metricsScraperWebview = view;
+    metricsScraperPartition = partition;
+    return view;
+  }
+  // The partition of the dashboard's sign-in profile: Default ("") unless a
+  // profile that still exists was chosen (never the Temporary one) and the app
+  // knows about profiles.
+  function partitionForDashboard(db) {
+    const id = db && db.profile;
+    const P = window.Profiles;
+    if (!id || id === "temp" || !P || typeof P.partitionFor !== "function" || typeof P.exists !== "function") return "";
+    if (!P.exists(window.pluginAPI.getSettings(), id)) return "";
+    return P.partitionFor(id);
+  }
+  useScraperFor(null);
 
   // --- State ---
   let appSettings = window.pluginAPI.getSettings();
@@ -472,6 +497,7 @@
         };
         try {
           const sep = db.url.includes("?") ? "&" : "?";
+          useScraperFor(db);
           await loadScraperPage(metricsScraperWebview, db.url + sep + "_ms=" + Date.now(), SCRAPE_TIMING.loadTimeoutMs);
 
           // Read the dashboard's current field list on every pass, so a field
@@ -570,12 +596,51 @@
     return null;
   }
 
+  // ===================== Locked screen and sleep =====================
+  // App 0.8.20 and later tell plugins when the screen is locked or the computer
+  // sleeps. Nobody is looking then, so the timed reads wait; the first read
+  // after unlocking or waking catches up. (Focusing the window clears the wait,
+  // in case an unlock or wake event was missed.)
+  function createAwayGate(api, onBack) {
+    const gate = { away: false };
+    if (!api || !api.power || !api.power.supported || !api.events || typeof api.events.on !== "function") return gate;
+    let locked = false;
+    let asleep = false;
+    function update() {
+      const was = gate.away;
+      gate.away = locked || asleep;
+      if (was && !gate.away && onBack) onBack();
+    }
+    api.events.on("power:lock", function () { locked = true; update(); });
+    api.events.on("power:unlock", function () { locked = false; update(); });
+    api.events.on("power:suspend", function () { asleep = true; update(); });
+    api.events.on("power:resume", function () { asleep = false; update(); });
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("focus", function () { locked = false; asleep = false; update(); });
+    }
+    return gate;
+  }
+
+  let metricsReadMissed = false;
+  const metricsAway = createAwayGate(window.pluginAPI, function () {
+    if (metricsReadMissed) {
+      metricsReadMissed = false;
+      startMetricsPoll();
+    }
+  });
+
   function scheduleNextMetricsPoll() {
     clearTimeout(metricsPollTimer);
     const intervalMs = (appSettings.metricsBarInterval || 15) * 60 * 1000;
     metricsPollTimer = setTimeout(function () {
       if (appSettings.metricsBarEnabled &&
           (appSettings.metricsBarDashboards || []).some(function (db) { return db.url && (db.fields || []).length > 0; })) {
+        if (metricsAway.away) {
+          // Locked or asleep: skip this read, keep the timer going, read once on return.
+          metricsReadMissed = true;
+          scheduleNextMetricsPoll();
+          return;
+        }
         scrapeMetrics().finally(scheduleNextMetricsPoll);
       }
     }, intervalMs);

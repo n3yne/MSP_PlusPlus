@@ -5,8 +5,8 @@
 // are saved with their address and tab-bar position and matched to the restored
 // tabs at startup (see restore() in renderer.js).
 
-const fs = require("fs");
 const path = require("path");
+const safeJson = require("./safe-json");
 
 const STATE_VERSION = 1;
 const MAX_ENTRIES = 2000;
@@ -61,12 +61,6 @@ function cleanState(state) {
   };
 }
 
-function writeAtomic(file, text) {
-  const tmp = file + ".tmp";
-  fs.writeFileSync(tmp, text, "utf8");
-  fs.renameSync(tmp, file);
-}
-
 module.exports = {
   defaultSettings: {
     treeTabsNestOpened: true,
@@ -85,16 +79,19 @@ module.exports = {
         api.log("Ignored an invalid tree");
         return false;
       }
-      writeAtomic(file(), JSON.stringify(cleanState(state)));
+      safeJson.writeJson(file(), JSON.stringify(cleanState(state)));
       return true;
     }
 
     api.handle("load-state", async function () {
       try {
-        const state = JSON.parse(await fs.promises.readFile(file(), "utf8"));
-        return isValidState(state) ? cleanState(state) : null;
+        // A damaged file is kept as tree.corrupt-<time>.json and the last good
+        // save (tree.json.bak) is used, so the next save can't wipe the tree.
+        const res = safeJson.readJson(file(), isValidState, api.log);
+        if (res.status === "recovered") api.log("Used the backup of the tree.");
+        return res.value ? cleanState(res.value) : null;
       } catch (err) {
-        if (err && err.code !== "ENOENT") api.log("Couldn't read the tree:", err.message);
+        api.log("Couldn't read the tree:", err.message);
         return null;
       }
     });

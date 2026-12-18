@@ -43,6 +43,7 @@ module.exports = {
         if (typeof db !== "object" || db === null || Array.isArray(db)) return false;
         if (typeof db.id !== "string" || db.id.length === 0 || db.id.length > 50) return false;
         if (typeof db.url !== "string" || db.url.length > 500) return false;
+        if (db.profile !== undefined && (typeof db.profile !== "string" || !/^([a-z0-9]{8})?$/.test(db.profile))) return false;
         if (!Array.isArray(db.fields)) return false;
         if (db.fields.length > 20) return false;
         for (const f of db.fields) {

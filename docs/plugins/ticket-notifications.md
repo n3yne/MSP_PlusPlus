@@ -36,12 +36,13 @@ The first check runs about 15 seconds after MSP++ starts.
 
 ## Data
 
-`plugins\ticket-notifications\state.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id): which tickets and updates have already been seen.
+`plugins\ticket-notifications\state.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id): which tickets and updates have already been seen. The last good save is also kept as `state.json.bak`. If the file is damaged, MSP++ keeps a copy of it (`state.corrupt-<time>.json`) and uses the backup, so replies you have already seen aren't announced again.
 
 ## Limits and known issues
 
 - Freshservice only. Tickets count as yours when you're the assigned agent, not when you're in the assigned group.
 - Each check uses API calls, so a very short interval uses more of your Freshservice API rate limit.
+- No checks run while the screen is locked or the computer is asleep (app 0.8.20 and later). One check runs as soon as you unlock or wake it and catches up on everything since the last one.
 - If no desktop notification appears, check that notifications are on for MSP++ in Windows Settings → System → Notifications.
 - Checks only run while MSP++ is running. Turn on [Keep Running in the Tray and Start with Windows](../settings.md#tray-and-startup) (app 0.8.13+) to keep it running when the window is closed.
 

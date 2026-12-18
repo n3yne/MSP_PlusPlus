@@ -424,6 +424,33 @@ describe("time-tracker site timer sync", () => {
       expect(t.lastSave().log[0].minutes).toBe(2);
     });
 
+    test("with power events but no suspend event, the heartbeat still pauses after the wait", async () => {
+      const t = load({ power: true });
+      await settle();
+      t.button("Start").dispatchEvent(new Event("click"));
+      await settle(60000);
+      jest.setSystemTime(Date.now() + 3600000);
+      await settle(30000);
+      expect(t.stops).toHaveLength(0);
+      await settle(6000);
+      expect(t.stops).toHaveLength(1);
+      expect(t.lastSave().timers[0].runningSince).toBe(null);
+    });
+
+    test("a timer started during the heartbeat's wait is not paused", async () => {
+      const t = load({ power: true });
+      await settle();
+      t.button("Start").dispatchEvent(new Event("click"));
+      await settle(60000);
+      jest.setSystemTime(Date.now() + 3600000);
+      await settle(30000);
+      t.button("Pause").dispatchEvent(new Event("click"));
+      await settle(1000);
+      t.button("Resume").dispatchEvent(new Event("click"));
+      await settle(6000);
+      expect(t.lastSave().timers[0].runningSince).toBeTruthy();
+    });
+
     test("with sync off the log button shows, as Log to Ticket", async () => {
       const t = load({ settings: { timeTrackerSiteTimers: false }, store: { timers: [timerRow({ accumulatedMs: 10 * 60000 })], log: [], savedAt: 0 } });
       await settle();

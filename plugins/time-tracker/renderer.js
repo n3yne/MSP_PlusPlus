@@ -155,11 +155,14 @@
   }
 
   // Pauses every running timer as of pausedAt (when the computer went to sleep,
-  // never before the timer started). Returns the timers it paused.
-  function pauseForSleep(timers, pausedAt) {
+  // never before the timer started). Returns the timers it paused. With
+  // onlyStartedBy, a timer started after that time (so not running when the
+  // computer slept) is left alone.
+  function pauseForSleep(timers, pausedAt, onlyStartedBy) {
     const paused = [];
     timers.forEach(function (t) {
       if (!t.runningSince) return;
+      if (Number.isFinite(onlyStartedBy) && t.runningSince > onlyStartedBy) return;
       pauseTimer(t, Math.max(pausedAt, t.runningSince));
       paused.push(t);
     });
@@ -1524,9 +1527,9 @@
   const SLEEP_THRESHOLD_MS = 5 * 60000;
   const HEARTBEAT_EVENT_WAIT_MS = 5000;
   // Pauses the running timers as of `at` (and stops their site timers) for sleep.
-  function pauseAllForSleep(at) {
+  function pauseAllForSleep(at, onlyStartedBy) {
     if (!loaded) return;
-    const paused = pauseForSleep(timers, at);
+    const paused = pauseForSleep(timers, at, onlyStartedBy);
     if (!paused.length) return;
     // The computer may not be back online for hours: record the time as of the
     // sleep, and send it with the stop so the site's timer doesn't count the sleep.
@@ -1564,7 +1567,7 @@
       // as of the last beat before it slept.
       // With power events the suspend event knows the real sleep time, so give it
       // a few seconds to arrive first (it finds nothing left to pause here).
-      if (api.power && api.power.supported) setTimeout(function () { pauseAllForSleep(beforeSleep); }, HEARTBEAT_EVENT_WAIT_MS);
+      if (api.power && api.power.supported) setTimeout(function () { pauseAllForSleep(beforeSleep, beforeSleep); }, HEARTBEAT_EVENT_WAIT_MS);
       else pauseAllForSleep(beforeSleep);
       return;
     }

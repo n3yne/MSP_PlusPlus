@@ -623,7 +623,7 @@
     const record = (ctx && ctx.record) || {};
     let host = "";
     try { host = new URL(ctx.url).hostname; } catch { /* no host — the API checks nothing */ }
-    return { kind: record.kind || "ticket", id: record.id, host: host, entryId: ctx && ctx.entryId ? ctx.entryId : undefined };
+    return { kind: record.kind || "ticket", id: record.id, host: host, entryId: ctx && ctx.entryId ? ctx.entryId : undefined, minutes: ctx && ctx.minutes ? ctx.minutes : undefined };
   }
   const siteTimer = {
     name: "Freshservice",

@@ -470,6 +470,15 @@ describe("freshservice handlers", () => {
     expect((await handlers["timer-stop"]({ id: "42", entryId: "31" })).error).toMatch(/403/);
   });
 
+  test("timer-stop sends the time with a sleep stop so the sleep isn't counted", async () => {
+    global.fetch = timerFetch({ "PUT /tickets/42/time_entries/31": jsonResponse({ time_entry: { id: 31 } }) });
+    await handlers["timer-stop"]({ id: "42", entryId: "31", minutes: 65 });
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ timer_running: false, time_spent: "01:05" });
+    global.fetch.mockClear();
+    await handlers["timer-stop"]({ id: "42", entryId: "31", minutes: 99999 });
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ timer_running: false });
+  });
+
   test("the timer handlers check the request before calling the API", async () => {
     global.fetch = jest.fn();
     expect((await handlers["timer-get"]({ kind: "asset", id: "1" })).error).toMatch(/tickets, changes/);

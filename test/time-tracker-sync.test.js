@@ -34,6 +34,7 @@ function load(opts) {
   const sent = [];
   const flashes = [];
   const calls = [];
+  const stops = [];
   const settings = Object.assign({
     timeTrackerRoundTo: 1, timeTrackerOneAtATime: true, timeTrackerAutoStart: false, timeTrackerBillable: true,
     timeTrackerSiteTimers: true, timeTrackerPickUpSiteTimers: true,
@@ -42,7 +43,7 @@ function load(opts) {
     name: "Freshservice",
     get: jest.fn(async (ctx) => { calls.push(["get", ctx.record.id]); return o.timer && o.timer.get ? o.timer.get(ctx) : { ok: true, mine: null, others: 0 }; }),
     start: jest.fn(async (ctx) => { calls.push(["start", ctx.record.id, ctx.entryId]); return o.timer && o.timer.start ? o.timer.start(ctx) : { ok: true, entryId: ctx.entryId || "900" + ctx.record.id, adopted: false, resumed: !!ctx.entryId, elapsedMs: 0 }; }),
-    stop: jest.fn(async (ctx) => { calls.push(["stop", ctx.record.id, ctx.entryId]); return o.timer && o.timer.stop ? o.timer.stop(ctx) : { ok: true }; }),
+    stop: jest.fn(async (ctx) => { calls.push(["stop", ctx.record.id, ctx.entryId]); stops.push(ctx.minutes); return o.timer && o.timer.stop ? o.timer.stop(ctx) : { ok: true }; }),
   };
   const logFn = jest.fn(async (ctx) => (o.log ? o.log(ctx) : { ok: true, message: "Logged." }));
   const site = { id: "freshservice", name: "Freshservice", shortName: "FS", recordScript: "x", timeEntry: { label: "Log in Freshservice", billable: true, log: logFn, timer } };
@@ -53,6 +54,7 @@ function load(opts) {
   const windowListeners = {};
   const api = {
     getSettings: () => settings,
+    power: o.power ? { supported: true } : undefined,
     events: { on: (name, fn) => { listeners[name] = fn; } },
     invoke: async (plugin, action, data) => {
       if (action === "load") return o.store || { timers: [], log: [], savedAt: 0 };
@@ -83,7 +85,7 @@ function load(opts) {
   new Function("window", "document", "navigator", "module", SOURCE)(window, page.document, { clipboard: { writeText: async () => {} } }, undefined);
   return {
     setFocus: (v) => { focused = v; },
-    api, page, panel: panelEl, timer, logFn, calls, saves, sent, listeners, windowListeners,
+    api, page, panel: panelEl, timer, stops, logFn, calls, saves, sent, listeners, windowListeners,
     activate: (i) => { active = tabs[i]; listeners["tab:activated"](); },
     lastSave: () => saves[saves.length - 1],
     button: (label) => panelEl.querySelectorAll("button").find((b) => b.textContent.trim() === label),
@@ -392,6 +394,61 @@ describe("time-tracker site timer sync", () => {
       await settle();
       saved = t.lastSave();
       expect(saved.log.map((e) => e.minutes)).toEqual([5, 3]);
+    });
+
+    test("a sleep pause adds the time up to the sleep to the daily summary and sends it with the stop", async () => {
+      const t = load({ power: true });
+      await settle();
+      t.button("Start").dispatchEvent(new Event("click"));
+      await settle(10 * 60000);
+      t.listeners["power:suspend"]({ at: Date.now() - 4 * 60000 });
+      await settle();
+      const saved = t.lastSave();
+      expect(saved.log).toHaveLength(1);
+      expect(saved.log[0]).toMatchObject({ minutes: 6, how: "site", key: "INC-42" });
+      expect(saved.timers[0]).toMatchObject({ runningSince: null, syncedMinutes: 6, remoteRunning: false });
+      expect(t.stops).toEqual([6]);
+    });
+
+    test("the heartbeat waits for the suspend event so it doesn't pause early", async () => {
+      const t = load({ power: true });
+      await settle();
+      t.button("Start").dispatchEvent(new Event("click"));
+      await settle(60000);
+      // The PC slept 1 hour: the next heartbeat sees the gap, then the event arrives with the real time.
+      jest.setSystemTime(Date.now() + 3600000);
+      await settle(30000);
+      t.listeners["power:suspend"]({ at: Date.now() - 3600000 + 15000 });
+      await settle(6000);
+      expect(t.stops).toHaveLength(1);
+      expect(t.lastSave().log[0].minutes).toBe(2);
+    });
+
+    test("with power events but no suspend event, the heartbeat still pauses after the wait", async () => {
+      const t = load({ power: true });
+      await settle();
+      t.button("Start").dispatchEvent(new Event("click"));
+      await settle(60000);
+      jest.setSystemTime(Date.now() + 3600000);
+      await settle(30000);
+      expect(t.stops).toHaveLength(0);
+      await settle(6000);
+      expect(t.stops).toHaveLength(1);
+      expect(t.lastSave().timers[0].runningSince).toBe(null);
+    });
+
+    test("a timer started during the heartbeat's wait is not paused", async () => {
+      const t = load({ power: true });
+      await settle();
+      t.button("Start").dispatchEvent(new Event("click"));
+      await settle(60000);
+      jest.setSystemTime(Date.now() + 3600000);
+      await settle(30000);
+      t.button("Pause").dispatchEvent(new Event("click"));
+      await settle(1000);
+      t.button("Resume").dispatchEvent(new Event("click"));
+      await settle(6000);
+      expect(t.lastSave().timers[0].runningSince).toBeTruthy();
     });
 
     test("with sync off the log button shows, as Log to Ticket", async () => {

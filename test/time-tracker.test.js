@@ -150,6 +150,13 @@ describe("time-tracker timer actions", () => {
     expect(c.accumulatedMs).toBe(70);
   });
 
+  test("pauseForSleep with onlyStartedBy leaves timers started after that time running", () => {
+    const a = { runningSince: 1000, accumulatedMs: 0 };
+    const b = { runningSince: 9000, accumulatedMs: 0 };
+    expect(tt.pauseForSleep([a, b], 5000, 5000)).toEqual([a]);
+    expect(b.runningSince).toBe(9000);
+  });
+
   test("buildCopyText has the time, ticket, title and note", () => {
     const t = { siteName: "FS", label: "ticket #123", key: "123", title: "Printer offline" };
     expect(tt.buildCopyText(t, 65, " Restarted the spooler ")).toBe("1:05 (1.08 h) — FS · ticket #123: Printer offline\nRestarted the spooler");

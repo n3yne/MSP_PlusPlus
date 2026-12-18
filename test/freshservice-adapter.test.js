@@ -589,6 +589,12 @@ describe("freshservice time entry", () => {
     ]);
   });
 
+  test("a stop can carry the time to set on the entry", async () => {
+    const { adapter: a, calls } = loadAdapter({ invoke: () => ({ ok: true }) });
+    await a.timeEntry.timer.stop({ url: "https://acme.freshservice.com/a/tickets/7", record: { id: "7" }, entryId: "9", minutes: 12 });
+    expect(calls[0][2]).toMatchObject({ entryId: "9", minutes: 12 });
+  });
+
   test("a record with no kind is logged as a ticket", async () => {
     const { adapter: a, calls } = loadAdapter({ invoke: () => ({ ok: true, timeSpent: "00:30" }) });
     const res = await a.timeEntry.log({ url: "not a url", record: { id: "7" }, minutes: 30 });

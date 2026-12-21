@@ -32,6 +32,7 @@ No open fixes right now.
 ## Feature ideas
 
 - [ ] **ConnectWise SLA Countdown, Ticket Notifications and Metrics Bar.** Still Freshservice only. They poll on a timer, so they need a careful look at ConnectWise's rate limits first, and SLA due times have to be worked out from the ticket's SLA fields.
+- [ ] **Work Queue plugin.** Read each assigned open ticket and put them in a ranked list by urgency and priority. The list can be sorted by hand (drag) or with AI's help, so the user can work through it top to bottom during the day.
 - [ ] **Ticket Watchlist plugin.** Pin any ticket (not just ones assigned to you) and get alerted when it changes; useful for escalations, tickets you've handed over, and ones a customer is chasing.
 - [ ] **Customer Context plugin.** A side panel tab showing the requester's company, other open tickets from the same company, and their assets, so the history is in view without searching.
 - [ ] **Screenshot to note.** Capture the page or a region and paste it into the ticket note in one step, for evidence and handover notes.

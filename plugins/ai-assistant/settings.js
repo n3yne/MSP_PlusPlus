@@ -84,6 +84,21 @@
       "This is an instruction in the prompt: the AI usually follows it, but MSP++ can&#39;t switch those features off.</p>" +
       "</div>" +
       '<div class="settings-field settings-field-column">' +
+      '  <label class="settings-toggle">' +
+      '    <input type="checkbox" id="aa-settings-web" />' +
+      '    <span class="settings-toggle-slider"></span>' +
+      '    <span class="settings-toggle-label">Let the AI search the web (error codes, fixes, vendor docs)</span>' +
+      "  </label>" +
+      '  <p class="settings-description">Adds a 🌐 button to each chat (on for new chats). When it is on, the AI may search for ' +
+      "generic technical terms and gives the links it used under the answer. It is told never to put names, emails, client names, " +
+      "ticket numbers or addresses in a search, but the words it picks are its own: with Microsoft 365 Copilot and the Copilot website " +
+      "you can't see them, and Bing handles them outside Microsoft 365&#39;s data protection terms. With Azure OpenAI, MSP++ runs the search itself, " +
+      "shows the words used and removes emails, IP addresses and long numbers first; it costs about $7 per 1,000 searches on your Azure bill " +
+      "and your Azure admin can block it. Your IT admin can also block web search in Copilot. Summarize and Suggest never search. " +
+      "Allowed with <strong>Only use data from MSP++</strong> too.</p>" +
+      '  <p id="aa-settings-web-note" class="settings-description"></p>' +
+      "</div>" +
+      '<div class="settings-field settings-field-column">' +
       '  <label class="settings-field-label" for="aa-settings-instructions">Extra instructions</label>' +
       '  <textarea id="aa-settings-instructions" class="aa-settings-instructions" rows="4" maxlength="' + MAX_INSTRUCTIONS + '"' +
       '    spellcheck="true" placeholder="For example: Answer in British English. Keep answers under 150 words."></textarea>' +
@@ -104,6 +119,8 @@
     const elResult = panel.querySelector("#aa-settings-result");
     const elOnly = panel.querySelector("#aa-settings-only");
     const elAttach = panel.querySelector("#aa-settings-attach");
+    const elWeb = panel.querySelector("#aa-settings-web");
+    const elWebNote = panel.querySelector("#aa-settings-web-note");
     const elInstructions = panel.querySelector("#aa-settings-instructions");
     const elInstructionsState = panel.querySelector("#aa-settings-instructions-state");
 
@@ -116,6 +133,7 @@
       elKeep.value = String([0, 7, 30, 90].includes(s.aiAssistantKeepDays) ? s.aiAssistantKeepDays : 7);
       elOnly.checked = s.aiAssistantOnlyProvidedData === true;
       elAttach.checked = s.aiAssistantAttachments !== false;
+      elWeb.checked = s.aiAssistantWebSearch === true;
       // Don't overwrite what's being typed.
       if (document.activeElement !== elInstructions) {
         elInstructions.value = typeof s.aiAssistantInstructions === "string" ? s.aiAssistantInstructions : "";
@@ -126,6 +144,9 @@
 
     elAttach.addEventListener("change", function () {
       settingsAPI.saveSettings({ aiAssistantAttachments: elAttach.checked });
+    });
+    elWeb.addEventListener("change", function () {
+      settingsAPI.saveSettings({ aiAssistantWebSearch: elWeb.checked });
     });
     elOnly.addEventListener("change", function () {
       settingsAPI.saveSettings({ aiAssistantOnlyProvidedData: elOnly.checked });
@@ -196,6 +217,12 @@
           (provider === "copilotweb" ? " (up to 2 more rounds, each one another Send in the Copilot window)." : " (up to 3 more rounds).") +
           " Azure OpenAI, OpenAI or Anthropic look things up in one go.");
       }
+
+      // Which providers can search (keep in step with ai-features/main.js webSearchMode).
+      if (!name) elWebNote.textContent = "";
+      else if (!["azure", "m365copilot", "copilotweb"].includes(provider)) elWebNote.textContent = "Web search isn't available with " + name + ". Use Azure OpenAI, Microsoft 365 Copilot or the Copilot website.";
+      else if (provider === "copilotweb") elWebNote.textContent = "With the Copilot website, MSP++ can only ask Copilot to search or not; your Web content setting in Copilot decides whether it can.";
+      else elWebNote.textContent = "";
 
       if (s.fsApiEnabled === false) {
         setLine(elFs, false, "Freshservice API: turned off. Turn it on in Plugins → Freshservice.");

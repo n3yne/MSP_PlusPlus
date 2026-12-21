@@ -401,9 +401,9 @@ describe("ai-features Copilot website provider", () => {
 
   test("info tells other plugins to make one request with a shorter prompt", async () => {
     const handlers = init(load(jest.fn()), { aiProvider: "copilotweb", aiWebSite: "copilot-consumer" });
-    expect(await handlers.info()).toEqual({ provider: "copilotweb", singleRequest: true, maxPromptChars: 10000, maxParts: 1, attachments: { images: true, files: true, maxImages: 5, maxFiles: 5, maxFileBytes: 10485760 }, tools: false });
+    expect(await handlers.info()).toEqual({ provider: "copilotweb", singleRequest: true, maxPromptChars: 10000, maxParts: 1, attachments: { images: true, files: true, maxImages: 5, maxFiles: 5, maxFileBytes: 10485760 }, tools: false, webSearch: "prompt" });
     const apiHandlers = init(load(jest.fn()), { aiProvider: "openai" });
-    expect(await apiHandlers.info()).toEqual({ provider: "openai", singleRequest: false, maxPromptChars: 60000, maxParts: 1, attachments: { images: true, files: false, inline: true, maxImages: 10, maxImageBytes: 4194304, maxFiles: 0, maxFileBytes: 0 }, tools: true });
+    expect(await apiHandlers.info()).toEqual({ provider: "openai", singleRequest: false, maxPromptChars: 60000, maxParts: 1, attachments: { images: true, files: false, inline: true, maxImages: 10, maxImageBytes: 4194304, maxFiles: 0, maxFileBytes: 0 }, tools: true, webSearch: false });
     // Microsoft 365 Copilot's API takes no pictures.
     const m365 = init(load(jest.fn()), { aiProvider: "m365copilot" });
     expect((await m365.info()).attachments).toEqual({ images: false, files: false, maxImages: 0, maxFiles: 0, maxFileBytes: 0 });

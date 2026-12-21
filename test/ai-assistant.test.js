@@ -755,7 +755,7 @@ describe("ai-assistant prompt settings", () => {
   });
 
   test("settings default off and are validated", () => {
-    expect(aaMain.defaultSettings).toEqual({ aiAssistantOnlyProvidedData: false, aiAssistantInstructions: "", aiAssistantKeepDays: 7, aiAssistantAttachments: true });
+    expect(aaMain.defaultSettings).toEqual({ aiAssistantOnlyProvidedData: false, aiAssistantInstructions: "", aiAssistantKeepDays: 7, aiAssistantAttachments: true, aiAssistantWebSearch: false });
     expect(aaMain.validateSettings({})).toBe(true);
     expect(aaMain.validateSettings({ aiAssistantOnlyProvidedData: true, aiAssistantInstructions: "Be brief." })).toBe(true);
     expect(aaMain.validateSettings({ aiAssistantOnlyProvidedData: "yes" })).toBe(false);

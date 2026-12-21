@@ -138,7 +138,7 @@
         "and the name of a chat model deployment.",
       m365copilot: "Requires a Microsoft 365 Copilot license, and an admin must grant consent once for your organisation " +
         "(send them the admin consent link). Leave both IDs empty to use MSP++'s own app registration, or enter your company's own. " +
-        "Web search is turned off; Copilot may still draw on your Microsoft 365 data.",
+        "Web search is off, except when the AI Assistant's web search is turned on; Copilot may still draw on your Microsoft 365 data.",
       copilotweb: "Uses the Copilot website signed in inside MSP++: no app registration or API key, and free Copilot Chat " +
         "comes with a Microsoft work account. Each AI request opens a new chat in a Copilot window with the request typed in; " +
         "press Send, then click Use this reply. Requests go to Microsoft like anything you type into Copilot and show in your Copilot history.",

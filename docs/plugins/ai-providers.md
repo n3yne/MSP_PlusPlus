@@ -60,13 +60,13 @@ Uses OpenAI models hosted in your own Azure OpenAI or Azure AI Foundry resource.
 2. From the resource's **Keys and Endpoint** page, copy the **Endpoint** (e.g. `https://your-resource.openai.azure.com/`) and a **Key**.
 3. In **Settings → Plugins → AI Features**, choose **Azure OpenAI** and fill in **Endpoint**, **Deployment Name** and **API Key**.
 
-Requests go to the Azure OpenAI v1 API (`/openai/v1/chat/completions`). The key is tied to the endpoint it was entered for: change the endpoint and you'll need to enter the key again.
+Requests go to the Azure OpenAI v1 API (`/openai/v1/chat/completions`). The AI Assistant's optional web search uses the Responses API (`/openai/v1/responses`) with the `web_search` tool: the deployment must be GPT-4 or later and support it, it costs about $7 per 1,000 searches on your Azure bill (Microsoft Web IQ), and the subscription owner can block it. See [AI Assistant → Web search](ai-assistant.md#web-search). The key is tied to the endpoint it was entered for: change the endpoint and you'll need to enter the key again.
 
 ## Microsoft 365 Copilot
 
 Shown as **Microsoft 365 Copilot (API)** in Settings. Uses the [Microsoft 365 Copilot Chat API](https://learn.microsoft.com/microsoft-365/copilot/extensibility/api/ai-services/chat/overview). Each person signs in with their own work account.
 
-> **Preview.** The Chat API is in preview (Microsoft Graph `/beta`) and may change. Copilot also draws on the user's Microsoft 365 data (mail, chats, files) when answering; MSP++ turns off web search grounding for every request.
+> **Preview.** The Chat API is in preview (Microsoft Graph `/beta`) and may change. Copilot also draws on the user's Microsoft 365 data (mail, chats, files) when answering; MSP++ turns off web search grounding for every request, except the AI Assistant's when its web search is on (see [AI Assistant → Web search](ai-assistant.md#web-search); your tenant's **Allow web search in Copilot** policy still applies).
 
 **Requirements**
 

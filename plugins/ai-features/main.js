@@ -4,6 +4,7 @@ const { createM365Client, adminConsentUrl, TENANT_PATTERN, CLIENT_ID_PATTERN } =
 const { createFetchWithTimeout } = require("./http");
 const { createCopilotWeb, siteFor, normalizeSiteUrl, SITES, cleanFiles } = require("./copilot-web");
 const toolChat = require("./tool-chat");
+const webSearch = require("./web-search");
 
 const PROVIDERS = ["hatz", "openai", "anthropic", "azure", "m365copilot", "copilotweb"];
 
@@ -111,7 +112,9 @@ module.exports = {
 
       if (aiProvider === "m365copilot") {
         const s = api.getSettings();
-        return m365.chat(prompt, s.aiM365TenantId, s.aiM365ClientId);
+        const res = await m365.chat(prompt, s.aiM365TenantId, s.aiM365ClientId, { web: aiSettings.web === true });
+        if (aiSettings.report && res.sources.length) aiSettings.report.sources = res.sources;
+        return res.text;
       }
 
       if (aiProvider === "copilotweb") {
@@ -339,7 +342,7 @@ module.exports = {
         contextSection +
         "\n\nText to improve:\n\n" + safeText;
       try {
-        return { result: await runPrompt(prompt, aiSettings, aiApiKey) };
+        return { result: await runPrompt(prompt, Object.assign({}, aiSettings, { web: false }), aiApiKey) };
       } catch (err) {
         return { error: err.message || String(err) };
       }
@@ -358,7 +361,7 @@ module.exports = {
         "Do not use em-dashes or en-dashes in your response — use commas, periods, or hyphens instead. " +
         "Reply with only the summary, no preamble:\n\n" + safeText;
       try {
-        return { result: await runPrompt(prompt, aiSettings, aiApiKey) };
+        return { result: await runPrompt(prompt, Object.assign({}, aiSettings, { web: false }), aiApiKey) };
       } catch (err) {
         return { error: err.message || String(err) };
       }
@@ -414,8 +417,13 @@ module.exports = {
         // comes back with its links and formatting instead of as plain text.
         const format = data.format === "markdown" ? "markdown" : "";
         const report = {};
-        const result = await runPrompt(prompt, { aiProvider: provider, aiModelName: current.aiModelName, chatId, format, parts, report, attachments }, aiApiKey);
-        if (provider !== "copilotweb") return { result };
+                // web: true lets Microsoft 365 Copilot search the web for this request (off
+        // for every other caller). The Copilot website can't be switched; others ignore it.
+        const web = data.web === true;
+        const result = await runPrompt(prompt, { aiProvider: provider, aiModelName: current.aiModelName, chatId, format, parts, report, attachments, web }, aiApiKey);
+        if (provider !== "copilotweb") {
+          return Array.isArray(report.sources) && report.sources.length ? { result, sources: report.sources } : { result };
+        }
         const out = { result };
         if (report.continued === true) out.continued = true;
         if (Array.isArray(report.partReplies) && report.partReplies.length) out.partReplies = report.partReplies;
@@ -474,8 +482,73 @@ module.exports = {
       const current = api.getSettings();
       const provider = current.aiProvider;
       const website = provider === "copilotweb";
-      return { provider, singleRequest: website, maxPromptChars: promptLimit(provider, current), maxParts: partsLimit(provider, current), attachments: attachmentCaps(provider), tools: toolChat.supportsTools(provider) };
+      return { provider, singleRequest: website, maxPromptChars: promptLimit(provider, current), maxParts: partsLimit(provider, current), attachments: attachmentCaps(provider), tools: toolChat.supportsTools(provider), webSearch: webSearchMode(provider) };
     });
+
+    // Web search as an assistant tool, with the same contract as a site plugin's
+    // "assistant-tools" / "assistant-lookup" (see the AI Assistant docs). Microsoft
+    // 365 Copilot and the Copilot website search on their own servers, so their
+    // tool is "native": the caller doesn't list or run it, it only asks for it
+    // (complete's web flag). Azure OpenAI has no search in Chat Completions, so
+    // MSP++ runs it through the Responses API.
+    api.handle("assistant-tools", async function () {
+      const current = api.getSettings();
+      const mode = webSearchMode(current.aiProvider);
+      if (!mode) return { ready: true, tools: [] };
+      if (mode === "tool") {
+        const notReady = await configError(current.aiProvider, current, await keyForProvider(current, current.aiProvider));
+        if (notReady) return { ready: false, error: notReady, tools: [] };
+        return { ready: true, tools: [webSearch.WEB_SEARCH_TOOL] };
+      }
+      return { ready: true, tools: [Object.assign({ native: true }, webSearch.WEB_SEARCH_TOOL)] };
+    });
+
+    api.handle("assistant-lookup", async function (data) {
+      const tool = data && data.tool;
+      if (tool !== "web_search") return { error: "Unknown tool.", content: "Error: unknown tool." };
+      const current = api.getSettings();
+      if (webSearchMode(current.aiProvider) !== "tool") {
+        return { error: "This AI provider searches the web by itself.", content: "Error: web search isn't available as a tool here." };
+      }
+      const query = webSearch.scrubQuery(data.args && data.args.query);
+      if (!query) {
+        const msg = "Nothing left to search for after removing personal details.";
+        return { error: msg, content: "Error: " + msg };
+      }
+      const label = "Searched the web for \"" + query + "\"";
+      try {
+        const found = await azureWebSearch(current, query);
+        if (found.error) return { label, query, error: found.error, content: "Error: " + found.error };
+        return { label, query, sources: found.sources, content: webSearch.formatSearchResult(query, found.text, found.sources) };
+      } catch (err) {
+        const msg = err.message || String(err);
+        return { label, query, error: msg, content: "Error: " + msg };
+      }
+    });
+
+    // One web search through Azure OpenAI's Responses API. Only the query is sent.
+    async function azureWebSearch(s, query) {
+      const aiApiKey = await keyForProvider(s, "azure");
+      const notReady = await configError("azure", s, aiApiKey);
+      if (notReady) return { error: notReady };
+      const endpoint = normalizeAzureEndpoint(s.aiAzureEndpoint || "");
+      const resp = await fetchWithTimeout(endpoint + "/openai/v1/responses", {
+        method: "POST",
+        headers: { "api-key": aiApiKey, "Content-Type": "application/json" },
+        body: JSON.stringify(webSearch.toResponsesBody(s.aiAzureDeployment, query)),
+      }, REQUEST_TIMEOUT_MS, "Azure OpenAI web search");
+      if (!resp.ok) {
+        const body = await resp.text().catch(() => "");
+        if ((resp.status === 400 || resp.status === 403) && /web_search|BlockedTools/i.test(body)) {
+          return { error: "Web search is turned off for your Azure subscription (ask your Azure admin)." };
+        }
+        if (resp.status === 404 || resp.status === 400) {
+          return { error: "This Azure deployment doesn't support the Responses API or web search." };
+        }
+        return { error: `Azure OpenAI web search error ${resp.status}${body ? ": " + body.substring(0, 200) : ""}` };
+      }
+      return webSearch.fromResponsesOutput(await resp.json());
+    }
 
     api.handle("copilotweb-open", async function () {
       try {
@@ -547,6 +620,16 @@ module.exports = {
     });
   },
 };
+
+// How a provider can search the web: "native" (Microsoft 365 Copilot searches by
+// itself when asked), "prompt" (the Copilot website searches on its own; only the
+// prompt can steer it), "tool" (MSP++ runs the search: Azure OpenAI) or false.
+function webSearchMode(provider) {
+  if (provider === "m365copilot") return "native";
+  if (provider === "copilotweb") return "prompt";
+  if (provider === "azure") return "tool";
+  return false;
+}
 
 // True if the saved API key was entered for this provider. Keys saved before keys
 // were tied to a provider are treated as belonging to the original three providers.

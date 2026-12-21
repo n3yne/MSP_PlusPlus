@@ -19,6 +19,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { createFetchWithTimeout } = require("./http");
+const { m365Sources } = require("./web-search");
 
 const REDIRECT_URI = "https://login.microsoftonline.com/common/oauth2/nativeclient";
 const GRAPH = "https://graph.microsoft.com";
@@ -407,12 +408,13 @@ function createM365Client(api) {
     return resp.json();
   }
 
-  // Sends one prompt in a fresh conversation and returns Copilot's reply text.
-  // Web grounding is turned off so answers come from the prompt and the user's
-  // own Microsoft 365 data only.
-  async function chat(prompt, tenant, clientId) {
+  // Sends one prompt in a fresh conversation and returns { text, sources }:
+  // Copilot's reply and the web links it cited (empty unless opts.web).
+  // Web grounding is off unless opts.web is true, so answers come from the
+  // prompt and the user's own Microsoft 365 data only.
+  async function chat(prompt, tenant, clientId, opts) {
     try {
-      return await chatRefreshing(prompt, tenant, clientId);
+      return await chatRefreshing(prompt, tenant, clientId, opts);
     } catch (err) {
       if (!err.reauth) throw err;
       // The stored sign-in can't be refreshed (e.g. AADSTS70043 sign-in frequency).
@@ -424,7 +426,7 @@ function createM365Client(api) {
         api.log("Microsoft re-sign-in did not complete:", signInErr.message);
         throw err;
       }
-      return chatRefreshing(prompt, tenant, clientId);
+      return chatRefreshing(prompt, tenant, clientId, opts);
     }
   }
 
@@ -437,29 +439,30 @@ function createM365Client(api) {
     return reauthPending;
   }
 
-  async function chatRefreshing(prompt, tenant, clientId) {
+  async function chatRefreshing(prompt, tenant, clientId, opts) {
     try {
-      return await chatOnce(prompt, await getAccessToken(tenant, clientId));
+      return await chatOnce(prompt, await getAccessToken(tenant, clientId), opts);
     } catch (err) {
       // The cached access token can be revoked before it expires; refresh once and retry.
       if (!err.unauthorized) throw err;
-      return chatOnce(prompt, await getAccessToken(tenant, clientId, true));
+      return chatOnce(prompt, await getAccessToken(tenant, clientId, true), opts);
     }
   }
 
-  async function chatOnce(prompt, token) {
+  async function chatOnce(prompt, token, opts) {
+    const web = !!(opts && opts.web === true);
     const conversation = await graphPost(token, "/beta/copilot/conversations", {});
     if (!conversation || !conversation.id) throw new Error("Microsoft 365 Copilot did not return a conversation");
     const result = await graphPost(token, `/beta/copilot/conversations/${encodeURIComponent(conversation.id)}/chat`, {
       message: { text: prompt },
       locationHint: { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" },
-      contextualResources: { webContext: { isWebEnabled: false } },
+      contextualResources: { webContext: { isWebEnabled: web } },
     });
     const messages = Array.isArray(result && result.messages) ? result.messages : [];
     const reply = messages.length > 1 ? messages[messages.length - 1] : null;
     const text = cleanCopilotText(reply && reply.text);
     if (!text) throw new Error("Microsoft 365 Copilot returned an empty reply. Try again.");
-    return text;
+    return { text, sources: web ? m365Sources(reply && reply.attributions) : [] };
   }
 
   return { signIn, signOut, status, chat };

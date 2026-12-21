@@ -22,6 +22,9 @@ module.exports = {
     aiAssistantKeepDays: lib.DEFAULT_KEEP_DAYS,
     // Let the agent attach files (and paste or drop them) to a question.
     aiAssistantAttachments: true,
+    // Let the AI search the web for error codes and fixes (off until the agent
+    // turns it on; each chat then has a 🌐 button).
+    aiAssistantWebSearch: false,
   },
 
   validateSettings: function (s) {
@@ -29,6 +32,7 @@ module.exports = {
     if (s.aiAssistantInstructions !== undefined &&
       (typeof s.aiAssistantInstructions !== "string" || s.aiAssistantInstructions.length > MAX_INSTRUCTIONS)) return false;
     if (s.aiAssistantAttachments !== undefined && typeof s.aiAssistantAttachments !== "boolean") return false;
+    if (s.aiAssistantWebSearch !== undefined && typeof s.aiAssistantWebSearch !== "boolean") return false;
     if (s.aiAssistantKeepDays !== undefined && !lib.KEEP_DAYS_CHOICES.includes(s.aiAssistantKeepDays)) return false;
     return true;
   },

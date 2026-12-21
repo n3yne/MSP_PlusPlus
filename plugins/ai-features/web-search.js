@@ -54,12 +54,16 @@ function keepHostLike(name) {
   const lower = name.toLowerCase();
   if (KEEP_NAMES.has(lower)) return true;
   const parts = name.split(".");
-  if (DOTNET_ROOTS.test(parts[0]) && parts.every((x) => /^[A-Z]/.test(x))) return true;
+  // Known gap: a capitalised name such as System.Acme.Data.Online still passes
+  // (DNS ignores case); it only matters if the search resolves bare names.
+  if (DOTNET_ROOTS.test(parts[0]) && parts.length <= 4 && !/^[A-Za-z]{2,3}$/.test(parts[parts.length - 1]) && parts.every((x) => /^[A-Z]/.test(x))) return true;
   return parts.length === 2 && KEEP_EXTENSIONS.has(parts[1].toLowerCase());
 }
 
 function scrubQuery(query) {
   let s = String(query === undefined || query === null ? "" : query);
+  // Look-alike dots, fullwidth letters and invisible characters can't hide a host name.
+  s = s.normalize("NFKC").replace(/[\u3002\uFF0E\uFF61]/g, ".").replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "");
   s = Array.from(s, (ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? " " : ch)).join("");
   s = s.replace(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, " ");
   // Web addresses and host names; see HOST_PATTERN for what stays.

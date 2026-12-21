@@ -32,6 +32,15 @@ describe("web search: scrubQuery", () => {
     expect(ws.scrubQuery("setup.exe/log?x=Acme")).toBe("");
   });
 
+  test("sees through look-alike dots, fullwidth letters and zero-width spaces", () => {
+    expect(ws.scrubQuery("evil\u3002xyz/?d=Acme vpn")).toBe("vpn");
+    expect(ws.scrubQuery("evil\uFF0Exyz/a vpn")).toBe("vpn");
+    expect(ws.scrubQuery("\uFF45\uFF56\uFF49\uFF4C.xyz/a vpn")).toBe("vpn");
+    expect(ws.scrubQuery("evil\u200b.xyz/a vpn")).toBe("vpn");
+    expect(ws.scrubQuery("Microsoft.Acme.Evil.Xyz down")).toBe("down");
+    expect(ws.scrubQuery("A.B.C.D.E.Ffff")).toBe("");
+  });
+
   test("keeps .NET names, product names and file names", () => {
     expect(ws.scrubQuery("System.IO.FileNotFoundException on start")).toBe("System.IO.FileNotFoundException on start");
     expect(ws.scrubQuery("System.Net.WebException timeout")).toBe("System.Net.WebException timeout");

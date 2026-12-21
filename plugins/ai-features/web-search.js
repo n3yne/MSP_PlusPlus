@@ -38,18 +38,38 @@ const SEARCH_INSTRUCTIONS = "Search the web and summarise what you find for an I
 // 80070005 are what the search is for), so a long ticket number or asset tag
 // can get through; the prompt tells the AI not to search for those.
 // Returns "" if nothing is left.
-const HOST_PATTERN = new RegExp(
-  "\\b(?:[a-z0-9-]+\\.)+(?:com|net|org|edu|gov|mil|int|info|biz|io|co|us|uk|au|ca|de|local|lan|corp|internal|intranet|home|test|cloud|app|dev)\\b(?::\\d+)?(?:/\\S*)?",
-  "gi");
+// Any dotted name whatever its ending (evil.xyz, contoso.ru) is treated as a
+// host, with an optional :port and /path or ?query. Names that are really
+// product, file or .NET names stay unless a / ? or port follows.
+const HOST_PATTERN = /(?:\/\/)?(?<![\w.@-])((?:[a-z0-9_-]+\.)+[a-z]{2,})(?![\w-])(:\d+)?([/?]\S*)?/gi;
+const KEEP_NAMES = new Set(["asp.net", "vb.net", "node.js", "vue.js", "react.js", "next.js", "nuxt.js", "express.js", "angular.js",
+  "chart.js", "three.js", "d3.js", "socket.io", "web.config", "app.config", "machine.config", "appsettings.json", "package.json"]);
+const KEEP_EXTENSIONS = new Set(["exe", "dll", "msi", "msp", "msu", "cab", "sys", "log", "txt", "ini", "cfg", "conf", "config", "json", "xml",
+  "yml", "yaml", "ps1", "psm1", "psd1", "bat", "cmd", "vbs", "reg", "dat", "db", "zip", "iso", "pdf", "docx", "xlsx", "pptx", "csv", "evtx",
+  "etl", "inf", "cat", "lnk", "tmp", "bak", "old", "sql", "mdb", "pst", "ost", "vhd", "vhdx", "efi", "rdp", "ocx", "mui", "dmp"]);
+// .NET namespaces and types (System.IO.FileNotFoundException): every part starts with a capital.
+const DOTNET_ROOTS = /^(?:System|Microsoft|Windows|Azure)$/;
+
+function keepHostLike(name) {
+  const lower = name.toLowerCase();
+  if (KEEP_NAMES.has(lower)) return true;
+  const parts = name.split(".");
+  // Known gap: a capitalised name such as System.Acme.Data.Online still passes
+  // (DNS ignores case); it only matters if the search resolves bare names.
+  if (DOTNET_ROOTS.test(parts[0]) && parts.length <= 4 && !/^[A-Za-z]{2,3}$/.test(parts[parts.length - 1]) && parts.every((x) => /^[A-Z]/.test(x))) return true;
+  return parts.length === 2 && KEEP_EXTENSIONS.has(parts[1].toLowerCase());
+}
 
 function scrubQuery(query) {
   let s = String(query === undefined || query === null ? "" : query);
+  // Look-alike dots, fullwidth letters and invisible characters can't hide a host name.
+  s = s.normalize("NFKC").replace(/[\u3002\uFF0E\uFF61]/g, ".").replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "");
   s = Array.from(s, (ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? " " : ch)).join("");
   s = s.replace(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, " ");
-  // Web addresses and host names. ASP.NET and VB.NET are product names, not hosts.
+  // Web addresses and host names; see HOST_PATTERN for what stays.
   s = s.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, " ");
   s = s.replace(/\bwww\.\S+/gi, " ");
-  s = s.replace(HOST_PATTERN, (m) => (/^(?:asp|vb)\.net$/i.test(m) ? m : " "));
+  s = s.replace(HOST_PATTERN, (m, name, port, path) => (!port && !path && keepHostLike(name) ? m : " "));
   s = s.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, " ");
   // IPv6 has "::" or at least 5 colons; a time such as 12:30:45 doesn't.
   s = s.replace(/(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])/gi, (m) => (m.includes("::") || m.split(":").length > 5 ? " " : m));
@@ -114,8 +134,8 @@ function fromResponsesOutput(json) {
 // Links in a Microsoft 365 Copilot reply's attributions that point at the web
 // (not at the user's own SharePoint, Teams, Outlook or Office files).
 function isMicrosoft365Host(host) {
-  return /(^|\.)(sharepoint\.com|sharepoint\.us|sharepoint\.cn|office\.com|office365\.com|microsoft365\.com|cloud\.microsoft|onedrive\.com|live\.com)$/.test(host) ||
-    host === "teams.microsoft.com" || /^outlook\./.test(host);
+  return /(^|\.)(sharepoint\.com|sharepoint\.us|sharepoint\.cn|office\.com|office365\.com|office365\.us|microsoft365\.com|cloud\.microsoft|onedrive\.com|live\.com)$/.test(host) ||
+    host === "teams.microsoft.com" || host === "teams.microsoft.us" || /^outlook\./.test(host);
 }
 
 function m365Sources(attributions) {

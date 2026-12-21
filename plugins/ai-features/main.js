@@ -417,7 +417,7 @@ module.exports = {
         // comes back with its links and formatting instead of as plain text.
         const format = data.format === "markdown" ? "markdown" : "";
         const report = {};
-                // web: true lets Microsoft 365 Copilot search the web for this request (off
+        // web: true lets Microsoft 365 Copilot search the web for this request (off
         // for every other caller). The Copilot website can't be switched; others ignore it.
         const web = data.web === true;
         const result = await runPrompt(prompt, { aiProvider: provider, aiModelName: current.aiModelName, chatId, format, parts, report, attachments, web }, aiApiKey);
@@ -507,6 +507,11 @@ module.exports = {
       const tool = data && data.tool;
       if (tool !== "web_search") return { error: "Unknown tool.", content: "Error: unknown tool." };
       const current = api.getSettings();
+      // A guard rail: the AI Assistant's setting decides, whoever calls this.
+      if (current.aiAssistantWebSearch !== true) {
+        const msg = "Web search is turned off in the AI Assistant settings.";
+        return { error: msg, content: "Error: " + msg };
+      }
       if (webSearchMode(current.aiProvider) !== "tool") {
         return { error: "This AI provider searches the web by itself.", content: "Error: web search isn't available as a tool here." };
       }

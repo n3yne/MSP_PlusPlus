@@ -12,6 +12,7 @@
   "settings": "settings.js",
   "minAppVersion": "0.8.7",
   "sensitiveSettings": {
-    "aiAssistantInstructions": "AI Assistant extra instructions (added to every prompt)"
+    "aiAssistantInstructions": "AI Assistant extra instructions (added to every prompt)",
+    "aiAssistantWebSearch": "AI Assistant web search (sends search words to Bing)"
   }
 }

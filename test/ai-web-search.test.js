@@ -23,6 +23,23 @@ describe("web search: scrubQuery", () => {
     expect(ws.scrubQuery("ticket 12345678901 vpn drops")).toBe("ticket vpn drops");
   });
 
+  test("removes any host ending when followed by a path, query or port", () => {
+    expect(ws.scrubQuery("evil.xyz/a?d=Acme vpn")).toBe("vpn");
+    expect(ws.scrubQuery("go to evil.example/?d=ClientName now")).toBe("go to now");
+    expect(ws.scrubQuery("//evil.example/x drops")).toBe("drops");
+    expect(ws.scrubQuery("contoso.ru unreachable")).toBe("unreachable");
+    expect(ws.scrubQuery("srv.acme.consulting:8443 refuses")).toBe("refuses");
+    expect(ws.scrubQuery("setup.exe/log?x=Acme")).toBe("");
+  });
+
+  test("keeps .NET names, product names and file names", () => {
+    expect(ws.scrubQuery("System.IO.FileNotFoundException on start")).toBe("System.IO.FileNotFoundException on start");
+    expect(ws.scrubQuery("System.Net.WebException timeout")).toBe("System.Net.WebException timeout");
+    expect(ws.scrubQuery("Microsoft.Graph 403 Node.js ASP.NET")).toBe("Microsoft.Graph 403 Node.js ASP.NET");
+    expect(ws.scrubQuery("msiexec.exe error 1603 in web.config")).toBe("msiexec.exe error 1603 in web.config");
+    expect(ws.scrubQuery("system.evil leaks")).toBe("leaks");
+  });
+
   test("removes web addresses and host names, but keeps product names", () => {
     expect(ws.scrubQuery("see https://evil.example/?d=Client error 1603")).toBe("see error 1603");
     expect(ws.scrubQuery("srv01.contoso.local rejects logons")).toBe("rejects logons");
@@ -92,6 +109,8 @@ describe("web search: Microsoft 365 sources", () => {
       { attributionType: "citation", providerDisplayName: "New Teams", seeMoreWebUrl: "https://teams.cloud.microsoft/x" },
       { attributionType: "citation", providerDisplayName: "M365", seeMoreWebUrl: "https://www.microsoft365.com/x" },
       { attributionType: "citation", providerDisplayName: "Gov", seeMoreWebUrl: "https://contoso.sharepoint.us/x" },
+      { attributionType: "citation", providerDisplayName: "Gov Teams", seeMoreWebUrl: "https://teams.microsoft.us/x" },
+      { attributionType: "citation", providerDisplayName: "Gov Office", seeMoreWebUrl: "https://www.office365.us/x" },
       { attributionType: "annotation", providerDisplayName: "Note", seeMoreWebUrl: "https://example.com/n" },
       { attributionType: "citation", providerDisplayName: "Plain", seeMoreWebUrl: "http://example.com/plain" },
       { attributionType: "citation", providerDisplayName: "Bad", seeMoreWebUrl: "not a url" },

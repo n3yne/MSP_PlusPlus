@@ -593,3 +593,27 @@
   object-fit: cover;
   border-radius: 3px;
 }
+
+.aa-web.aa-web-on {
+  background: var(--accent, #0b6bcb);
+  color: #fff;
+}
+
+.aa-web-sources {
+  margin: 6px 0;
+  font-size: 12px;
+}
+
+.aa-web-sources summary {
+  cursor: pointer;
+}
+
+.aa-web-sources ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.aa-web-searches {
+  margin-top: 4px;
+  opacity: 0.8;
+}

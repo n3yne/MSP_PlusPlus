@@ -11,16 +11,15 @@ Ground rules for new work: the core app stays site-agnostic, features go in plug
 Most of the app has only been run through automated tests and the Linux dev build. These need a real Windows PC and a real account.
 
 - [ ] **Sign-in profiles** (app 0.8.13): two accounts on the same site in different profiles, the Temporary profile (`Ctrl+Shift+N`), Reopen in Profile, pop-outs staying in their profile, device sign-on turned off in one profile, and deleting a profile.
-- [ ] ConnectWise Manage **Custom URL**: Chrome user agent, sign-in pop-ups, note sync.
-- [ ] **Tray and Startup** (app 0.8.13): close to tray, tray menu, start with Windows and start hidden, in the installer, portable and Store builds (the Store startup task most of all).
 - [ ] **API features behind a proxy or TLS inspection** (app 0.9.0, `api.fetch`): Freshservice (ticket preview, time entry, and a wrong key still shows the 401 message without hanging), ConnectWise ticket lookup, AI Features (Azure OpenAI Suggest/Summarize, AI Assistant with a picture), Note Backup pasting a picture the page couldn't copy. Then the same behind a proxy (Windows "Use a proxy server", or Fiddler with its root certificate trusted).
-- [ ] **Settings pages** (app 0.8.18): the left list (App and Plugins headings, dimmed turned-off plugins), each of the six pages, every setting still saving, the in-page links (Bookmarks Bar, Updates), and the old open-at targets (profile menu "Manage Profiles", Ctrl+K commands, plugin notices).
+- [ ] **Metrics Bar profile choice** (app 0.8.13 and later, Metrics Bar 0.8.14): set **Read the dashboard with profile** to a profile you signed in to a private dashboard with, and check the bar, **Test selectors** and **+ Add Field** all read it; delete that profile and check it falls back to Default.
+- [ ] **Sleep and lock pause** (app 0.8.20 and later): Time Tracker pauses timers when the PC sleeps (and stops a synced Freshservice timer once back online), and leaves them paused on wake. With the setting off, the clock leaves out the time asleep. Also check the Metrics Bar, SLA Countdown and Ticket Notifications don't read the site while the screen is locked or the PC is asleep, and catch up once on unlock or wake.
+- [ ] **Audit fix areas** (0.9.0 beta): Canned Responses text expander still works after moving to an isolated world; Password Vault removing a security key asks for the master password; Freshservice write calls on a tab with no page host are refused; the credentials in `settings.json` stay out of the file after saving (and still work); a damaged `open-tabs.json`, `tree.json` or Ticket Notifications `state.json` is kept aside and the backup used; a `window.open` image popup only downloads right after a click; the `ai-attachments` folder is empty after a crash and restart.
+- [ ] **AI Assistant attachments** (AI Assistant 0.8.14.1 to 0.8.14.4): attach a .log and an .eml, paste a file, drop a file; on the Copilot website attach a screenshot and a PDF (and check your Copilot account allows uploads at all) and ask a long question with Send Automatically on, which should go in 2 or 3 parts; with Azure OpenAI on a vision deployment attach a screenshot (a non-vision deployment should give the clear message). Microsoft 365 Copilot can't take pictures. Plan: project file `ai-attachments/plan.md`.
 
 ## Next up
 
 Nothing queued. Pick the next item from Feature ideas.
-
-- [ ] **AI Assistant attachments.** Text files are in (AI Assistant 0.8.14.1) and long Copilot website requests are split into parts (0.8.14.2, hands-off mode only). Pictures and Office/PDF uploads on the Copilot website are in (0.8.14.3, untested live; also test whether your Copilot account allows uploads at all). Pictures on Azure OpenAI, OpenAI and Anthropic are in (0.8.14.4, untested live; needs a vision-capable deployment). Microsoft 365 Copilot can't take pictures (its API is text only). Optional later: Office/PDF text for the API providers. Plan: project file `ai-attachments/plan.md`. Test live: attach a .log and an .eml, paste a file, drop a file, attach a screenshot and a PDF on the Copilot website; attach a screenshot with Azure OpenAI on a vision deployment (and check a non-vision one gives the clear message); ask a long question on the Copilot website with Send Automatically on and check it goes in 2 or 3 parts.
 
 ## Fixes and gaps
 
@@ -28,7 +27,8 @@ No open fixes right now.
 
 ## Feature ideas
 
-- [ ] **ConnectWise SLA Countdown, Ticket Notifications and Metrics Bar.** Still Freshservice only. They poll on a timer, so they need a careful look at ConnectWise's rate limits first, and SLA due times have to be worked out from the ticket's SLA fields.
+- [ ] **ConnectWise SLA Countdown, Ticket Notifications and Metrics API queries.** SLA Countdown and Ticket Notifications are still Freshservice only (the ConnectWise plugin has no `ticketSla` provider, and Ticket Notifications requires Freshservice). The Metrics Bar already reads dashboards on any site; only its API ticket counts are Freshservice only. They poll on a timer, so they need a careful look at ConnectWise's rate limits first, and SLA due times have to be worked out from the ticket's SLA fields.
+- [ ] **Work Queue plugin.** Read each assigned open ticket and put them in a ranked list by urgency and priority. The list can be sorted by hand (drag) or with AI's help, so the user can work through it top to bottom during the day.
 - [ ] **Ticket Watchlist plugin.** Pin any ticket (not just ones assigned to you) and get alerted when it changes; useful for escalations, tickets you've handed over, and ones a customer is chasing.
 - [ ] **Customer Context plugin.** A side panel tab showing the requester's company, other open tickets from the same company, and their assets, so the history is in view without searching.
 - [ ] **Screenshot to note.** Capture the page or a region and paste it into the ticket note in one step, for evidence and handover notes.

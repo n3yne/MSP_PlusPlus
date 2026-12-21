@@ -304,3 +304,21 @@ describe("freshservice ticketSla adapter part", () => {
     expect(await a.ticketSla.get({ id: "x" })).toMatchObject({ skipped: true });
   });
 });
+
+describe("away gate", () => {
+  test("is away while locked or asleep and calls back when back", () => {
+    const handlers = {};
+    const api = { power: { supported: true }, events: { on: (name, fn) => { handlers[name] = fn; } } };
+    const back = jest.fn();
+    const gate = sla.createAwayGate(api, back);
+    handlers["power:suspend"]();
+    expect(gate.away).toBe(true);
+    handlers["power:resume"]();
+    expect(gate.away).toBe(false);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  test("never goes away without power events", () => {
+    expect(sla.createAwayGate({ power: { supported: false }, events: { on() {} } }, jest.fn()).away).toBe(false);
+  });
+});

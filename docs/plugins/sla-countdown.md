@@ -14,7 +14,7 @@ A live countdown to each ticket's **first response** and **resolution** due time
 - **Alerts** – A notification under the bell when a ticket turns red or goes past due. At start-up, or when more than three go red at once, you get one summary instead.
 - **On hold** – Tickets in a status that stops the SLA clock show **Hold** instead of a countdown. Choose those statuses with the **Stops SLA** boxes in [Freshservice → Ticket Statuses](freshservice.md#which-statuses-stop-the-sla-clock) (Freshservice plugin 0.8.8.8 or later). Until you do, Pending and custom statuses named On Hold, Awaiting… or Waiting… count as on hold, names typed there included. Resolved and closed tickets show nothing.
 
-Due times are read again every 5 minutes (a setting) and when you switch to a ticket's tab. The countdown itself ticks every 30 seconds.
+Due times are read again every 5 minutes (a setting) and when you switch to a ticket's tab. The countdown itself ticks every 30 seconds. While the screen is locked or the computer is asleep (app 0.8.20 and later) nothing is read from the site; the first read after you unlock or wake it catches up.
 
 ## Settings
 

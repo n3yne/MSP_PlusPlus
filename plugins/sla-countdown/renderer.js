@@ -168,10 +168,35 @@
     return siteId + "|" + t.id + "|" + d.kind + "|" + level;
   }
 
+  // ===================== Locked screen and sleep =====================
+  // App 0.8.20 and later tell plugins when the screen is locked or the computer
+  // sleeps. Nobody is looking then, so the timed reads wait; the first read
+  // after unlocking or waking catches up. (Focusing the window clears the wait,
+  // in case an unlock or wake event was missed.)
+  function createAwayGate(api, onBack) {
+    const gate = { away: false };
+    if (!api || !api.power || !api.power.supported || !api.events || typeof api.events.on !== "function") return gate;
+    let locked = false;
+    let asleep = false;
+    function update() {
+      const was = gate.away;
+      gate.away = locked || asleep;
+      if (was && !gate.away && onBack) onBack();
+    }
+    api.events.on("power:lock", function () { locked = true; update(); });
+    api.events.on("power:unlock", function () { locked = false; update(); });
+    api.events.on("power:suspend", function () { asleep = true; update(); });
+    api.events.on("power:resume", function () { asleep = false; update(); });
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("focus", function () { locked = false; asleep = false; update(); });
+    }
+    return gate;
+  }
+
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       readSettings, nextDeadline, urgency, formatSpan, badgeText, formatDue,
-      describeDeadline, describeAll, sortByDeadline, alertKey,
+      describeDeadline, describeAll, sortByDeadline, alertKey, createAwayGate,
     };
   }
   if (typeof window === "undefined" || !window.pluginAPI) return;
@@ -597,15 +622,20 @@
   });
 
   let lastRefresh = Date.now();
-  setInterval(function () {
-    if (Date.now() - lastRefresh >= settings.refresh * MINUTE) {
+  function tick() {
+    // While the screen is locked or the computer sleeps the countdown still
+    // runs, but nothing is read from the site; the first tick after returning
+    // is overdue, so it reads once.
+    if (!away.away && Date.now() - lastRefresh >= settings.refresh * MINUTE) {
       lastRefresh = Date.now();
       refreshTabs(settings.refresh * MINUTE - TICK_MS);
       // The list is read in the background only for alerts, or when it shows.
       if (settings.notify || tab.isActive()) refreshMine();
     }
     renderAll();
-  }, TICK_MS);
+  }
+  const away = createAwayGate(api, tick);
+  setInterval(tick, TICK_MS);
 
   // Sites register after this script may have run (and onRegistered calls back
   // straight away for those already registered); pick up their tabs then.

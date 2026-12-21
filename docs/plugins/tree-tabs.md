@@ -26,7 +26,7 @@ Shows your open tabs as a tree in the side panel: named groups, tabs under a mas
 
 ## Data
 
-`plugins\tree-tabs\tree.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id).
+`plugins\tree-tabs\tree.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id). The last good save is also kept as `tree.json.bak`. If the file is damaged, MSP++ keeps a copy of it (`tree.corrupt-<time>.json`) and restores the tree from the backup instead of starting empty.
 
 ## Limits and known issues
 

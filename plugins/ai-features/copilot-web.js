@@ -774,6 +774,16 @@ function createCopilotWeb(api, deps) {
     if (err) p.reject(err); else p.resolve(text);
   }
 
+  // Files left for the user to drag in are normally deleted when the request ends
+  // or the app quits; after a crash or forced shutdown they would stay. So the
+  // whole folder is cleared when this starts.
+  function clearLeftoverStaged() {
+    try {
+      fs.rmSync(path.join(electron.app.getPath("userData"), "ai-attachments"), { recursive: true, force: true });
+    } catch { /* nothing there, or in use */ }
+  }
+  clearLeftoverStaged();
+
   function removeStaged(dir) {
     stagedDirs.delete(dir);
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* already gone */ }

@@ -37,6 +37,7 @@ This page covers the basics. Two pages go deeper:
 | Show Metrics Bar | Show the bar. | Off |
 | Refresh interval | Every 5, 15, 30 or 60 minutes. | 15 minutes |
 | Dashboards | Each dashboard's address and its tracked fields. **Test selectors** reloads it and shows what each field finds. | none |
+| Read the dashboard with profile | Per dashboard, shown once you have [sign-in profiles](../browser.md#sign-in-profiles) (app 0.8.13+). The hidden page, **Test selectors** and **+ Add Field** all open the dashboard in this profile, so use the one you signed in to it with. A deleted profile falls back to Default. | Default |
 | Field: label | Text under the value. | – |
 | Field: CSS selector | Where the value is on the page. Captured by the picker; edit by hand if needed, or **Re-pick**. | – |
 | Field: API query | Optional Freshservice filter. See [API queries](metrics-bar-api-queries.md). | empty |
@@ -50,7 +51,8 @@ Settings are in `settings.json`. The last value of each field is cached in the b
 ## Limits and known issues
 
 - Reading a dashboard depends on its layout. If it changes, a field can show `(not found — check selector)`: click **Test selectors**, then **Re-pick** the field.
-- Dashboards are read in a hidden page, so they must open without a sign-in (public dashboards), unless you're already signed in to them in MSP++.
+- Dashboards are read in a hidden page, so they must open without a sign-in (public dashboards), unless you're already signed in to them in MSP++ (in the Default profile, or the one chosen for the dashboard under **Read the dashboard with profile**).
+- No dashboard reads or API queries run while the screen is locked or the computer is asleep (app 0.8.20 and later); one read runs when you unlock or wake it if a refresh was missed.
 - Freshservice's own dashboard widgets are drawn after the page loads, so the bar waits up to 30 seconds for the numbers to settle. An [API query](metrics-bar-api-queries.md) is faster and more reliable.
 
 ## See also

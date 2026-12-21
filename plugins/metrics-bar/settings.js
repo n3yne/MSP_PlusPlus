@@ -30,15 +30,31 @@
   document.body.appendChild(metricsPickerOverlay);
 
   // Off-screen scraper webview used by "Test selectors"
-  const metricsScraperWebview = document.createElement("webview");
-  metricsScraperWebview.id = "metrics-scraper-webview";
-  metricsScraperWebview.className = "metrics-scraper-webview";
-  metricsScraperWebview.src = "about:blank";
+  // Both it and the picker read the dashboard in the sign-in profile chosen for
+  // it (app 0.8.13+), so they're made again when the partition differs.
+  function dashboardPartition(db) {
+    const id = db && db.profile;
+    const P = window.Profiles;
+    if (!id || id === "temp" || !P || typeof P.partitionFor !== "function" || typeof P.exists !== "function") return "";
+    return P.exists(window.pluginSettingsAPI.getSettings(), id) ? P.partitionFor(id) : "";
+  }
+  function makeWebview(oldView, partition, id, className) {
+    if (oldView) oldView.remove();
+    const view = document.createElement("webview");
+    view.id = id;
+    view.className = className;
+    if (partition) view.setAttribute("partition", partition);
+    view.src = "about:blank";
+    return view;
+  }
+  let metricsScraperWebview = makeWebview(null, "", "metrics-scraper-webview", "metrics-scraper-webview");
+  let metricsScraperPartition = "";
   document.body.appendChild(metricsScraperWebview);
 
   // ==================== Picker element refs ====================
 
-  const metricsPickerWebview = document.getElementById("metrics-picker-webview");
+  let metricsPickerWebview = document.getElementById("metrics-picker-webview");
+  let metricsPickerPartition = "";
   const metricsPickerCaptureBar = document.getElementById("metrics-picker-capture-bar");
   const metricsPickerValuePreview = document.getElementById("metrics-picker-value-preview");
   const metricsPickerSelectorInput = document.getElementById("metrics-picker-selector-input");
@@ -565,6 +581,38 @@
       urlWrap.appendChild(urlLabel);
       urlWrap.appendChild(urlInput);
 
+      // Which sign-in profile reads the dashboard (app 0.8.13+, only when profiles exist).
+      const profileWrap = document.createElement("div");
+      const P = window.Profiles;
+      const profileList = P && typeof P.profilesOf === "function" ? P.profilesOf(appSettings) : [];
+      if (profileList.length || db.profile) {
+        profileWrap.className = "settings-field settings-field-column";
+        const profileLabel = document.createElement("label");
+        profileLabel.className = "settings-field-label";
+        profileLabel.textContent = "Read the dashboard with profile";
+        const profileSelect = document.createElement("select");
+        profileSelect.className = "settings-select-input";
+        profileSelect.title = "The sign-in profile the dashboard is opened in, here and in the background. Choose the one you signed in to the dashboard site with.";
+        const known = new Set(profileList.map(function (p) { return p.id; }));
+        const choices = [{ id: "", name: "Default" }].concat(profileList);
+        if (db.profile && !known.has(db.profile)) choices.push({ id: db.profile, name: "(deleted profile, using Default)" });
+        choices.forEach(function (c) {
+          const opt = document.createElement("option");
+          opt.value = c.id;
+          opt.textContent = c.name;
+          profileSelect.appendChild(opt);
+        });
+        profileSelect.value = db.profile || "";
+        profileSelect.addEventListener("change", function () {
+          const db_ = (appSettings.metricsBarDashboards || []).find(function (d) { return d.id === db.id; });
+          if (!db_) return;
+          if (profileSelect.value) db_.profile = profileSelect.value; else delete db_.profile;
+          saveSettings();
+        });
+        profileWrap.appendChild(profileLabel);
+        profileWrap.appendChild(profileSelect);
+      }
+
       const fieldsWrap = document.createElement("div");
       fieldsWrap.className = "settings-field-column";
 
@@ -613,6 +661,7 @@
 
       section.appendChild(header);
       section.appendChild(urlWrap);
+      if (profileWrap.firstChild) section.appendChild(profileWrap);
       section.appendChild(fieldsWrap);
       metricsDashboardsList.appendChild(section);
 
@@ -693,6 +742,12 @@
     if (statusEl) statusEl.textContent = "Testing…";
 
     try {
+      const wantPartition = dashboardPartition(db);
+      if (wantPartition !== metricsScraperPartition) {
+        metricsScraperWebview = makeWebview(metricsScraperWebview, wantPartition, "metrics-scraper-webview", "metrics-scraper-webview");
+        metricsScraperPartition = wantPartition;
+        document.body.appendChild(metricsScraperWebview);
+      }
       await new Promise(function (resolve, reject) {
         const loadTimer = setTimeout(function () { reject(new Error("load timeout")); }, 30000);
         function handler() {
@@ -735,6 +790,22 @@
 
   // ==================== Picker logic ====================
 
+  // The picker page loads in the dashboard's sign-in profile, so its webview is
+  // replaced when the partition differs from the one it was made with.
+  function usePickerWebviewFor(db) {
+    const partition = dashboardPartition(db);
+    if (partition === metricsPickerPartition) return;
+    const view = document.createElement("webview");
+    view.id = "metrics-picker-webview";
+    view.className = "metrics-picker-webview";
+    if (partition) view.setAttribute("partition", partition);
+    view.src = "about:blank";
+    metricsPickerWebview.replaceWith(view);
+    metricsPickerWebview = view;
+    metricsPickerPartition = partition;
+    wirePickerWebview(view);
+  }
+
   function openMetricsPicker(dbId, targetFieldId) {
     metricsPickerViewOnly = false;
     metricsPickerDashboardId = dbId;
@@ -753,6 +824,7 @@
     metricsPickerCaptureBar.classList.remove("visible");
     metricsPickerOverlay.classList.add("visible");
     const db = (appSettings.metricsBarDashboards || []).find(function (d) { return d.id === dbId; });
+    usePickerWebviewFor(db);
     metricsPickerWebview.src = db && isWebAddress(db.url) ? db.url : "about:blank";
   }
 
@@ -765,28 +837,32 @@
     metricsPickerTargetFieldId = null;
   }
 
-  metricsPickerWebview.addEventListener("did-finish-load", function () {
-    if (metricsPickerViewOnly) return;
-    setTimeout(function () {
-      if (!metricsPickerViewOnly) {
-        metricsPickerWebview.executeJavaScript(METRICS_PICKER_INJECT_SCRIPT).catch(function () { /* ignore */ });
-      }
-    }, 2000);
-  });
+  function wirePickerWebview(view) {
+    view.addEventListener("did-finish-load", function () {
+      if (metricsPickerViewOnly) return;
+      setTimeout(function () {
+        if (!metricsPickerViewOnly) {
+          metricsPickerWebview.executeJavaScript(METRICS_PICKER_INJECT_SCRIPT).catch(function () { /* ignore */ });
+        }
+      }, 2000);
+    });
 
-  metricsPickerWebview.addEventListener("console-message", function (e) {
-    const msg = e.message || "";
-    const PREFIX = "[METRICS-PICK] ";
-    if (!msg.startsWith(PREFIX)) return;
-    try {
-      const data = JSON.parse(msg.slice(PREFIX.length));
-      metricsPickerPendingSelector = data.selector;
-      metricsPickerValuePreview.textContent = data.text || "(no text)";
-      metricsPickerSelectorInput.value = data.selector;
-      metricsPickerCaptureBar.classList.add("visible");
-      metricsPickerLabelInput.focus();
-    } catch { /* ignore malformed messages */ }
-  });
+    view.addEventListener("console-message", function (e) {
+      const msg = e.message || "";
+      const PREFIX = "[METRICS-PICK] ";
+      if (!msg.startsWith(PREFIX)) return;
+      try {
+        const data = JSON.parse(msg.slice(PREFIX.length));
+        metricsPickerPendingSelector = data.selector;
+        metricsPickerValuePreview.textContent = data.text || "(no text)";
+        metricsPickerSelectorInput.value = data.selector;
+        metricsPickerCaptureBar.classList.add("visible");
+        metricsPickerLabelInput.focus();
+      } catch { /* ignore malformed messages */ }
+    });
+
+  }
+  wirePickerWebview(metricsPickerWebview);
 
   btnMetricsPickerCancel.addEventListener("click", closeMetricsPicker);
 

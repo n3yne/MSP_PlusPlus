@@ -6,7 +6,7 @@ MSP++ is a tabbed browser built for ticketing sites. This page covers what the a
 
 ## Tabs
 
-- **Restore tabs** – The tabs you had open come back the next time the app starts. Turn off **Settings → General → Restore Tabs from Last Session** to start on the Home URL instead (pinned tabs always come back).
+- **Restore tabs** – The tabs you had open come back the next time the app starts, each with its Back and Forward history. If a site asks you to sign in again first, the tab returns to the page it was on once you're signed in (within 15 minutes). Forward history is lost on a tab that had to sign in. Turn off **Settings → General → Restore Tabs from Last Session** to start on the Home URL instead (pinned tabs always come back).
 - **Unread dot** – A dot marks a background tab whose page changed on its own (a new reply changing the title, for example) until you switch to it. Turn it off with **Settings → Tabs & Windows → Unread Badge on Tabs**.
 - **Site colours** – A thin stripe along the top of each tab shows which site it's on (green for Freshservice, orange for ConnectWise Manage). Change or turn off the colours in [Settings](settings.md#tab-colours).
 - **Right-click a tab** to pin, duplicate (the copy opens next to the original), close others, reopen closed tabs, copy the URL, copy a clean ticket link, open in your default browser, or **Open in New Window**. Plugins add their own items here, such as **⏱ Start Timer for This Ticket** from [Time Tracker](plugins/time-tracker.md).

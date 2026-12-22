@@ -162,7 +162,7 @@ function migrateCoreSettings(raw) {
 
 // Which saved tabs to open at startup, from open-tabs.json's entries (old
 // builds saved bare URL strings) and the restoreTabs setting. Returns
-// { tabs: [{ url, pinned, profile? }], openHome } where openHome means also open
+// { tabs: [{ url, pinned, profile?, history? }], openHome } where openHome means also open
 // a Home URL tab and show it, because the last session's other tabs were left
 // closed. profile is the sign-in profile id of a tab not on Default.
 function tabsToRestore(saved, restoreTabs) {
@@ -172,6 +172,8 @@ function tabsToRestore(saved, restoreTabs) {
     .map((item) => {
       const tab = { url: item.url, pinned: item.pinned === true };
       if (Profiles.isProfileId(item.profile)) tab.profile = item.profile;
+      // Back/Forward history; checked by tab-history.js before use.
+      if (item.history) tab.history = item.history;
       return tab;
     });
   if (restoreTabs !== false) return { tabs: list, openHome: list.length === 0 };

@@ -37,3 +37,9 @@ describe("sessionTabEntries", () => {
     ]);
   });
 });
+
+test("a tab whose history is still being restored is saved with the address it was opened with", () => {
+  const { sessionTabEntries } = require("../src/shared/session-tabs");
+  const tab = { liveUrl: () => "about:blank", lastUrl: "", srcUrl: "https://a.example/t/1", contentsId: 4 };
+  expect(sessionTabEntries([tab])).toEqual([{ url: "https://a.example/t/1", pinned: false, contentsId: 4 }]);
+});

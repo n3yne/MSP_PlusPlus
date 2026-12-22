@@ -239,6 +239,35 @@ describe("freshservice SLA handlers", () => {
     expect(res.warnings).toContain("Showing the first 150 of your 200 open tickets.");
   });
 
+  test("my-sla-tickets names only the account's statuses when Freshservice refuses the range", async () => {
+    const choices = [[2, "Open"], [3, "Pending"], [4, "Resolved"], [5, "Closed"], [6, "Awaiting Vendor"], [7, "On Hold"], [10, "In Progress"]];
+    const urls = [];
+    global.fetch = jest.fn(async (url) => {
+      if (url.includes("/agents/me")) return jsonResponse({ agent: { id: 9 } });
+      if (url.includes("/ticket_form_fields")) {
+        return jsonResponse({ ticket_fields: [{ name: "status", choices: choices.map(([id, value]) => ({ id, value })) }] });
+      }
+      if (url.includes("/tickets/filter")) {
+        const query = decodeURIComponent(url);
+        urls.push(query);
+        if (query.includes("status:>")) {
+          return jsonResponse({ errors: [{ field: "status", message: "It should be one of these values: '6,10,7,2,3,4,5'" }] }, 400);
+        }
+        return jsonResponse({ tickets: [{ id: 1, status: 10, due_by: at(60) }], total: 1 });
+      }
+      return jsonResponse({}, 404);
+    });
+    const res = await handlers["my-sla-tickets"]({});
+    expect(res.error).toBeUndefined();
+    expect(res.tickets.map((t) => t.id)).toEqual([1]);
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toContain("\"agent_id:9 AND (status:2 OR status:3 OR status:6 OR status:7 OR status:10)\"");
+    // The next refresh goes straight to the query that worked.
+    await handlers["my-sla-tickets"]({});
+    expect(urls).toHaveLength(3);
+    expect(urls[2]).toBe(urls[1]);
+  });
+
   test("slaOpenStatusQuery", () => {
     expect(fsApi.slaOpenStatusQuery(fsApi.choicesToLabels({}))).toBe("(status:2 OR status:3 OR status:>6)");
     expect(fsApi.slaOpenStatusQuery(fsApi.choicesToLabels({ status: [

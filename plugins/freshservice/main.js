@@ -989,6 +989,10 @@ module.exports = {
       return { first_responded_at: hit.firstRespondedAt || null };
     }
 
+    // domain → { statuses, at }: the status numbers Freshservice listed when it
+    // refused the open-status range, so the next refresh doesn't ask twice.
+    const acceptedStatuses = new Map();
+
     // The open tickets assigned to the API key's agent, with due times, soonest
     // first. Tickets still waiting on a first response get their stats read
     // (cached until the ticket changes), so a response already sent isn't
@@ -1000,14 +1004,30 @@ module.exports = {
         const me = Number(await currentAgentId(conn));
         const labels = await fieldLabels(conn);
         const paused = pausedSetting();
-        const built = buildFilterQuery("agent_id:" + me + " AND " + slaOpenStatusQuery(labels));
+        const build = (statuses) => buildFilterQuery("agent_id:" + me + " AND " +
+          (statuses ? namedOpenStatusQuery(statuses, labels) : slaOpenStatusQuery(labels)));
+        const known = acceptedStatuses.get(conn.domain);
+        let built = build(known && Date.now() - known.at < ACTION_OPTIONS_CACHE_MS ? known.statuses : null);
         if (built.error) return built;
         const what = Object.assign({ what: "Ticket filter" }, conn);
-        const q = encodeURIComponent("\"" + built.query + "\"");
+        const filterPage = (page) => apiGet(what,
+          "/tickets/filter?query=" + encodeURIComponent("\"" + built.query + "\"") + "&page=" + page);
         const raw = [];
         let total = 0;
         for (let page = 1; page <= MAX_SLA_PAGES; page++) {
-          const json = await apiGet(what, "/tickets/filter?query=" + q + "&page=" + page);
+          let json;
+          try {
+            json = await filterPage(page);
+          } catch (err) {
+            // The open-status range can name a status the account doesn't have,
+            // which Freshservice refuses (400) with the list it does have.
+            const valid = err && err.status === 400 && page === 1 ? assistantTools.allowedStatuses(err.message) : null;
+            if (!valid) throw err;
+            acceptedStatuses.set(conn.domain, { statuses: valid, at: Date.now() });
+            built = build(valid);
+            if (built.error) return built;
+            json = await filterPage(page);
+          }
           const batch = Array.isArray(json.tickets) ? json.tickets.filter((t) => t && isId(t.id)) : [];
           if (typeof json.total === "number") total = json.total;
           raw.push(...batch);
@@ -1892,6 +1912,13 @@ function slaOpenStatusQuery(labels) {
     .sort((a, b) => a - b);
   const top = Math.max(5, ...all) + 1;
   return "(" + open.map((n) => "status:" + n).concat("status:>" + top).join(" OR ") + ")";
+}
+
+// The same filter naming only statuses from the list Freshservice accepts.
+function namedOpenStatusQuery(statuses, labels) {
+  const names = (labels && labels.status) || STATUS_LABELS;
+  const open = statuses.filter((n) => !isClosedStatus(n, String(names[n] || ""))).sort((a, b) => a - b);
+  return "(" + open.map((n) => "status:" + n).join(" OR ") + ")";
 }
 
 // A ticket from the API (raw, with or without ?include=stats) → its SLA view

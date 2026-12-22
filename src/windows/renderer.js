@@ -1935,6 +1935,7 @@ document.addEventListener("DOMContentLoaded", function () {
         liveUrl: function () { return t.webview.getURL(); },
         lastUrl: t.lastUrl || "",
         srcUrl: (function () { try { return t.webview.getAttribute("src") || ""; } catch { return ""; } })(),
+        contentsId: (function () { try { return t.webview.getWebContentsId(); } catch { return t.contentsId; } })(),
         pinned: t.pinned,
         profileId: t.profileId,
       };
@@ -2183,6 +2184,11 @@ document.addEventListener("DOMContentLoaded", function () {
     function noteUrl(url) {
       if (typeof url === "string" && url && url !== "about:blank") tabData.lastUrl = url;
     }
+
+    // Kept for saving the session after the page is gone (main adds its history).
+    on(webview, "dom-ready", function () {
+      try { tabData.contentsId = webview.getWebContentsId(); } catch { /* already gone */ }
+    });
 
     on(webview, "did-stop-loading", function () {
       try { noteUrl(webview.getURL()); } catch { /* not attached */ }

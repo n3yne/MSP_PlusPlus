@@ -11,6 +11,7 @@
   function pickTabUrl(tab) {
     let live = "";
     try { live = tab.liveUrl() || ""; } catch { /* not attached yet, or already closed */ }
+    if (live === "about:blank") live = ""; // a tab whose history is still being restored
     return live || tab.lastUrl || tab.srcUrl || "";
   }
 
@@ -23,6 +24,7 @@
       if (tempProfileId && tab.profileId === tempProfileId) continue;
       const entry = { url, pinned: tab.pinned || false };
       if (tab.profileId) entry.profile = tab.profileId;
+      if (tab.contentsId) entry.contentsId = tab.contentsId;
       entries.push(entry);
     }
     return entries;

@@ -28,6 +28,7 @@ const { createPluginFetch, PLUGIN_SESSION_PARTITION } = require("./plugin-fetch"
 const Profiles = require("../shared/profiles");
 const SettingsPages = require("../shared/settings-pages");
 const { createProfileSessions } = require("./profile-sessions");
+const { createTabHistory } = require("./tab-history");
 const TrayStartup = require("./tray-startup");
 
 // The log file (logger.js): everything the main process writes to the console
@@ -150,6 +151,7 @@ function lockDownWindow(win) {
     }
     // Set the profile's session up like the default one before its page loads.
     if (partition && profileSessions) profileSessions.ensure(partition);
+    if (win === mainWindow) tabHistory.claim(params, partition);
   });
 }
 
@@ -339,6 +341,7 @@ function createWindow() {
 
   mainWindow.webContents.on("did-attach-webview", (event, webviewContents) => {
     setupGuestContents(mainWindow, webviewContents);
+    tabHistory.attach(webviewContents);
   });
 
   // Windows opened with "Open in New Window" belong to this one and close with it.
@@ -709,6 +712,8 @@ function setupGuestContents(hostWin, webviewContents) {
 // plugins, so it can't be mistaken for the main window. Each uses the sign-in
 // profile of the tab or link it came from and closes when the main window closes.
 const childWindows = new Set();
+// Back/Forward history of the main window's tabs, kept across restarts.
+const tabHistory = createTabHistory();
 // Child window -> the sign-in profile partition its page uses ("" for Default).
 const childWindowPartitions = new WeakMap();
 const CHILD_WINDOW_MAX = 20;
@@ -1718,11 +1723,16 @@ function registerIpcHandlers() {
     });
   }
 
+  // The window's tab list plus each tab's Back/Forward history (tab-history.js).
+  function tabEntriesToSave(tabUrls) {
+    return sanitizeTabUrls(sanitizeTabUrls(tabUrls).map((entry) => tabHistory.describe(entry)));
+  }
+
   // Save open tab URLs to disk (async, returns result)
   electron.ipcMain.handle("save-tabs", async (event, tabUrls) => {
     await ensureDataDir();
     try {
-      await safeFile.writeFileAtomic(TABS_FILE, JSON.stringify(sanitizeTabUrls(tabUrls), null, 2));
+      await safeFile.writeFileAtomic(TABS_FILE, JSON.stringify(tabEntriesToSave(tabUrls), null, 2));
       return { success: true };
     } catch (e) {
       console.error("[Tabs] Error saving tabs:", e);
@@ -1734,7 +1744,7 @@ function registerIpcHandlers() {
   electron.ipcMain.on("save-tabs-sync", (event, tabUrls) => {
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
-      safeFile.writeFileAtomicSync(TABS_FILE, JSON.stringify(sanitizeTabUrls(tabUrls), null, 2));
+      safeFile.writeFileAtomicSync(TABS_FILE, JSON.stringify(tabEntriesToSave(tabUrls), null, 2));
     } catch (e) {
       console.error("[Tabs] Error saving tabs (sync):", e);
     }
@@ -2254,6 +2264,12 @@ function registerIpcHandlers() {
     for (const tab of restore.tabs) {
       if (tab.profile && !Profiles.describe(settings, tab.profile)) delete tab.profile;
     }
+    tabHistory.queue(restore.tabs.map((tab) => ({
+      url: tab.url,
+      partition: tab.profile ? Profiles.partitionFor(tab.profile) : "",
+      history: tab.history,
+    })));
+    for (const tab of restore.tabs) delete tab.history;
     // homeUrl: the renderer's own settings copy may not have loaded yet.
     return Object.assign(restore, { homeUrl: settings.defaultUrl });
   });

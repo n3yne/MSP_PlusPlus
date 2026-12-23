@@ -180,6 +180,7 @@
     <div
       id="note-content"
       contenteditable="true"
+      data-text-expand
       data-placeholder="Type or paste your ticket notes here. You can use formatting and paste images..."
     ></div>
     <!-- HTML Source Editor (shown when HTML toggle is active) -->

@@ -90,6 +90,28 @@ function describePlugins(rawSettings, plugins, credentialFields) {
   return cleanPluginDetails(details);
 }
 
+const TOKEN_PARAMS = ["access_token", "id_token", "code"];
+
+// The address without a user name, password or sign-in token; unchanged when it
+// has none of them.
+function withoutSecrets(address) {
+  const url = new URL(address);
+  let changed = Boolean(url.username || url.password);
+  url.username = "";
+  url.password = "";
+  for (const name of TOKEN_PARAMS) {
+    if (url.searchParams.has(name)) { url.searchParams.delete(name); changed = true; }
+  }
+  // Some sign-ins hand the token back after the "#".
+  if (/(^#|&)(access_token|id_token|code)=/.test(url.hash)) {
+    const rest = new URLSearchParams(url.hash.slice(1));
+    for (const name of TOKEN_PARAMS) rest.delete(name);
+    url.hash = rest.toString();
+    changed = true;
+  }
+  return changed ? url.href : address;
+}
+
 // [{ url, pinned, profile? }]: http and https only, at most MAX_OPEN_TABS. Also
 // takes the plain strings old versions saved. Back/Forward history and the
 // like are dropped.
@@ -103,7 +125,7 @@ function cleanOpenTabs(tabs) {
       const protocol = new URL(url).protocol;
       if (protocol !== "http:" && protocol !== "https:") continue;
     } catch { continue; }
-    const tab = { url, pinned: Boolean(entry && entry.pinned === true) };
+    const tab = { url: withoutSecrets(url), pinned: Boolean(entry && entry.pinned === true) };
     if (entry && Profiles.isProfileId(entry.profile)) tab.profile = entry.profile;
     out.push(tab);
   }
@@ -220,8 +242,10 @@ function sensitiveChanges(existingRaw, importedSettings, watched) {
   const out = [];
   const existing = isPlainObject(existingRaw) ? existingRaw : {};
   const imported = isPlainObject(importedSettings) ? importedSettings : {};
+  const seen = new Set();
   for (const w of watched || []) {
-    if (!w || typeof w.key !== "string" || UNSAFE_KEYS.has(w.key)) continue;
+    if (!w || typeof w.key !== "string" || UNSAFE_KEYS.has(w.key) || seen.has(w.key)) continue;
+    seen.add(w.key);
     if (!Object.prototype.hasOwnProperty.call(imported, w.key)) continue;
     const value = imported[w.key];
     if (value === "" || value === false || value === null || value === undefined) continue;
@@ -259,7 +283,7 @@ function describeDataImport(results, pluginData) {
     const label = r.label || (pluginData && pluginData[r.id] && pluginData[r.id].label) || r.id;
     if (r.ok) lines.push(r.message || label + " imported.");
     else if (r.label) lines.push("Couldn't import " + inSentence(label) + (r.message ? ": " + r.message : "."));
-    else lines.push("Didn't import " + inSentence(label) + ": turn on the plugin it belongs to (" + r.id + "), restart MSP++ and import the file again.");
+    else lines.push("Didn't import " + inSentence(label) + ": install and turn on the plugin it belongs to (" + r.id + "), restart MSP++, then use Import Settings in Settings > Backup & Help with the same file.");
   }
   return lines;
 }

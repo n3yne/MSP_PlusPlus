@@ -53,7 +53,9 @@ function merge(here, imported, sanitizeStore, now) {
   }
   const logIds = new Set(here.log.map((e) => e.id));
   const log = here.log.concat(theirs.log.filter((e) => !logIds.has(e.id)));
-  const store = sanitizeStore({ timers, log, savedAt: at });
+  // savedAt stays: after a crash a running timer is counted up to it, so moving
+  // it to now would add the time MSP++ was closed.
+  const store = sanitizeStore({ timers, log, savedAt: here.savedAt || at });
   const added = store.timers.length - here.timers.length;
   const entries = store.log.length - here.log.length;
   const parts = [];

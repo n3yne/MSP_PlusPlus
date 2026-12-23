@@ -67,6 +67,11 @@ describe("Time Tracker", () => {
     expect(store.timers[0]).toMatchObject({ remoteRunning: false, runningSince: null });
   });
 
+  test("a running timer here isn't counted on to the time of the import", () => {
+    const here = sanitizeStore({ timers: [timer({ runningSince: NOW - DAY })], savedAt: NOW - DAY / 2 });
+    expect(merge(here, { version: 1, timers: [], log: [] }, sanitizeStore, NOW).store.savedAt).toBe(NOW - DAY / 2);
+  });
+
   test("this PC's timer wins, and importing twice adds nothing", () => {
     const here = sanitizeStore({ timers: [timer({ id: "mine", accumulatedMs: 1000 })] });
     const file = {

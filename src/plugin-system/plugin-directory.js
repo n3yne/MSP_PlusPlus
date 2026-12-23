@@ -68,6 +68,19 @@ function cleanText(value, max) {
 
 // Validates a parsed index.json. Returns { plugins: [entry] }; entries that are
 // malformed are dropped (and logged), so one bad entry can't hide the rest.
+// An entry's "sensitiveSettings": [{ key, label, default? }], checked.
+function parseSensitive(list) {
+  const out = [];
+  for (const s of Array.isArray(list) ? list.slice(0, 10) : []) {
+    if (!s || typeof s.key !== "string" || !/^[a-z][A-Za-z0-9]{0,60}$/.test(s.key)) continue;
+    const label = cleanText(s.label, 80);
+    if (!label) continue;
+    const scalar = ["string", "number", "boolean"].includes(typeof s.default);
+    out.push(Object.assign({ key: s.key, label }, scalar ? { default: s.default } : {}));
+  }
+  return out;
+}
+
 // Package URLs are resolved against the index URL and must stay inside the same
 // release folder.
 function parseIndex(json, indexUrl, logger = console) {
@@ -110,6 +123,7 @@ function parseIndex(json, indexUrl, logger = console) {
       size: e.size,
       changelog: cleanText(e.changelog, 2000),
       site: e.site === true,
+      sensitiveSettings: parseSensitive(e.sensitiveSettings),
       // Release stage (plugin-stages.js); missing or unknown is stable.
       stage: PluginStages.normalizeStage(e.stage),
       // A deprecated plugin's last version (ranks as stable for updates), and

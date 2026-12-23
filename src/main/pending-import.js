@@ -20,6 +20,8 @@ const { cleanOpenTabs, cleanPluginData, cleanPluginDetails } = require("./settin
 
 const VERSION = 1;
 const PLUGIN_TIMEOUT_MS = 30 * 1000;
+// Antivirus can hold a file just written for a moment (as in safe-file.js).
+const RENAME_RETRIES = [50, 150, 400];
 
 function isPlainObject(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -39,7 +41,24 @@ function clean(raw) {
   return out;
 }
 
-function createPendingImport(file) {
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function renameWithRetry(from, to, rename) {
+  for (let i = 0; ; i++) {
+    try {
+      rename(from, to);
+      return;
+    } catch (err) {
+      if (i >= RENAME_RETRIES.length) throw err;
+      sleepSync(RENAME_RETRIES[i]);
+    }
+  }
+}
+
+// rename is for tests.
+function createPendingImport(file, { rename = fs.renameSync } = {}) {
   const running = file.replace(/\.json$/, "") + ".running.json";
 
   function read(path) {
@@ -54,18 +73,25 @@ function createPendingImport(file) {
     try { fs.unlinkSync(path); } catch { /* not there */ }
   }
 
-  // Adds to anything already waiting; a later part replaces the same plugin's data.
-  async function stage(part) {
-    const have = read(file) || { version: VERSION };
+  // Adds to anything already waiting: a later part replaces the same plugin's
+  // data, and tabs are added to the earlier ones. With replace (a first-run
+  // restore) whatever was waiting is dropped. Returns the labels of the data
+  // that was replaced.
+  async function stage(part, { replace = false } = {}) {
+    const have = (!replace && read(file)) || { version: VERSION };
+    const openTabs = mergeOpenTabs(have.openTabs, part.openTabs).tabs;
     const next = Object.assign({}, have, part, {
       version: VERSION,
+      openTabs,
       pluginDetails: Object.assign({}, have.pluginDetails, part.pluginDetails),
       pluginData: Object.assign({}, have.pluginData, part.pluginData),
     });
     await safeFile.writeFileAtomic(file, JSON.stringify(clean(next)));
+    return Object.keys(part.pluginData || {}).filter((id) => have.pluginData && have.pluginData[id])
+      .map((id) => have.pluginData[id].label);
   }
 
-  // { data, crashed, damaged }. data is null when there's nothing to apply.
+  // { data, crashed, damaged, locked }. data is null when there's nothing to apply.
   // Call done() after applying it.
   function take() {
     let crashed = false;
@@ -75,17 +101,17 @@ function createPendingImport(file) {
     }
     if (!fs.existsSync(file)) return { data: null, crashed, damaged: false };
     try {
-      fs.renameSync(file, running);
+      renameWithRetry(file, running, rename);
     } catch (err) {
       console.error("[Import] Couldn't open the waiting import:", err.message);
-      return { data: null, crashed, damaged: false };
+      return { data: null, crashed, damaged: false, locked: true };
     }
     const data = read(running);
     if (!data) remove(running);
     return { data, crashed, damaged: !data };
   }
 
-  return { stage, take, done: () => remove(running) };
+  return { stage, take, done: () => remove(running), clear: () => remove(file) };
 }
 
 // Adds the backup's tabs to the saved tab list, skipping any already in it (the
@@ -107,13 +133,14 @@ function mergeOpenTabs(saved, imported) {
 // Applies the waiting import. Returns null when there was none, otherwise
 // { lines } to show the person, one per thing that happened.
 //   applySettings(settings)  → { ok, reset } (only for a first-run restore)
-//   addOpenTabs(tabs)        → number added
+//   addOpenTabs(tabs)        → { added, leftOut }
 //   importPluginData(dataById, { timeoutMs }) → pluginManager.importTransferData
 //   describe(results, pluginData) → settingsTransfer.describeDataImport
 //   missingKeys(pluginDetails) → names of plugins whose API key isn't saved here
 async function applyPendingImport({ store, applySettings, addOpenTabs, importPluginData, describe, missingKeys }) {
-  const { data, crashed, damaged } = store.take();
+  const { data, crashed, damaged, locked } = store.take();
   if (!data) {
+    if (locked) return { lines: ["Your backup couldn't be opened yet, so it hasn't been restored. MSP++ will try again at the next start, over any changes you make before then."] };
     if (crashed) return { lines: ["MSP++ stopped while restoring your backup last time, so the rest wasn't restored. Import the backup file again in Settings > Backup & Help."] };
     if (damaged) return { lines: ["The data waiting to be restored was damaged, so it wasn't restored. Import the backup file again in Settings > Backup & Help."] };
     return null;
@@ -141,8 +168,9 @@ async function applyPendingImport({ store, applySettings, addOpenTabs, importPlu
     }
     if (data.openTabs) {
       await step("your open tabs", async () => {
-        const added = await addOpenTabs(data.openTabs);
+        const { added, leftOut } = await addOpenTabs(data.openTabs);
         if (added) lines.push("Opened " + added + (added === 1 ? " tab." : " tabs."));
+        if (leftOut) lines.push("Left out " + leftOut + (leftOut === 1 ? " tab that wasn't pinned" : " tabs that weren't pinned") + ", because Restore tabs from last session is off.");
       });
     }
     // Last: plugins may read the restored settings while they import.

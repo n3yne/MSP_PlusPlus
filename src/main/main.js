@@ -308,9 +308,12 @@ async function applyStagedImport(initialSettings) {
     },
     addOpenTabs: async (tabs) => {
       const saved = await safeFile.readJsonFile(TABS_FILE);
-      const merged = mergeOpenTabs(saved.value, tabs);
+      // With tab restore off only pinned tabs open, and the next save would
+      // drop the rest.
+      const opening = settings.restoreTabs === false ? tabs.filter((t) => t.pinned) : tabs;
+      const merged = mergeOpenTabs(saved.value, opening);
       if (merged.added) await safeFile.writeFileAtomic(TABS_FILE, JSON.stringify(merged.tabs, null, 2));
-      return merged.added;
+      return { added: merged.added, leftOut: tabs.length - opening.length };
     },
     importPluginData: (byId, options) => pluginManager.importTransferData(byId, options),
     describe: settingsTransfer.describeDataImport,
@@ -2045,6 +2048,15 @@ function registerIpcHandlers() {
     }
   });
 
+  // Sensitive settings of every plugin in the directory, installed or not (when
+  // the directory has been fetched), and their defaults.
+  function directorySensitiveSettings() {
+    const watched = pluginDirectory ? pluginDirectory.getState().plugins.flatMap((p) => p.sensitiveSettings || []) : [];
+    const defaults = {};
+    for (const s of watched) if (s.default !== undefined) defaults[s.key] = s.default;
+    return { watched, defaults };
+  }
+
   // Reads and checks an export file picked for import.
   async function readBackupFile(file) {
     let text;
@@ -2078,8 +2090,10 @@ function registerIpcHandlers() {
     // Settings that change where pages go or what gets installed are named in the
     // prompt, and can be left out, so a settings file someone sent can't quietly
     // set them.
+    const listed = directorySensitiveSettings();
     const sensitive = settingsTransfer.sensitiveChanges(
-      await readSettingsFile(), imported.settings, CORE_SENSITIVE_SETTINGS.concat(pluginManager.getSensitiveSettings()));
+      Object.assign(listed.defaults, await readSettingsFile()), imported.settings,
+      CORE_SENSITIVE_SETTINGS.concat(pluginManager.getSensitiveSettings(), listed.watched));
 
     // Plugin data in the file (saved notes, say) is added to what's here, never
     // replacing it; a checkbox in the prompt can leave it out.
@@ -2102,7 +2116,7 @@ function registerIpcHandlers() {
         "This replaces your bookmarks, canned responses, home page and plugin settings. " +
         "API keys aren't in the file, so any keys saved on this PC are kept. " +
         (dataLabels.length
-          ? "The file also has " + listLabels(dataLabels) + ". If you import them they're added to what's on this PC; nothing here is replaced or deleted."
+          ? "The file also has " + listLabels(dataLabels) + ". If you import them they're added to what's on this PC."
           : "Notes, timers and other plugin data aren't changed.") +
         (sensitive.length
           ? "\n\nThe file also changes these. Only import them if you know where the file came from:\n" +
@@ -2142,8 +2156,9 @@ function registerIpcHandlers() {
         if (imported.openTabs.length) labels.push("Open tabs");
         if (labels.length) {
           try {
-            await pendingImportStore().stage({ pluginData: waiting, openTabs: imported.openTabs });
+            const replaced = await pendingImportStore().stage({ pluginData: waiting, openTabs: imported.openTabs });
             staged = true;
+            if (replaced.length) dataMessages.push("This replaces the " + listLabels(replaced) + " still waiting from an earlier import.");
             const words = listLabels(labels);
             dataMessages.push(words.charAt(0).toUpperCase() + words.slice(1) + " will be added when MSP++ restarts.");
           } catch (err) {
@@ -2426,11 +2441,14 @@ function registerIpcHandlers() {
 
     // Settings that redirect pages are named first, as Import Settings does. The
     // plugins aren't loaded yet, so their manifests are read from the download.
-    const watched = CORE_SENSITIVE_SETTINGS.concat(pluginManager.getSensitiveSettings());
+    // The directory's list covers plugins that aren't being installed, so a
+    // backup can't quietly set something that takes effect when one is added.
+    const listed = directorySensitiveSettings();
+    const watched = CORE_SENSITIVE_SETTINGS.concat(pluginManager.getSensitiveSettings(), listed.watched);
     const credentials = pluginManager.getCredentialFields().slice();
     // A new PC has none of these saved yet, so a value that's just the default
     // isn't a change worth asking about.
-    const defaults = Object.assign({}, DEFAULT_SETTINGS, pluginManager.getPluginDefaultSettings());
+    const defaults = Object.assign(listed.defaults, DEFAULT_SETTINGS, pluginManager.getPluginDefaultSettings());
     for (const id of coming) {
       const dir = path.join(userData, PluginDirectory.INSTALLED_DIR, PluginDirectory.PENDING_DIR, id);
       let manifest;
@@ -2470,23 +2488,30 @@ function registerIpcHandlers() {
     for (const [id, part] of Object.entries(restore.data.pluginData)) {
       if (dataIds.includes(id)) pluginData[id] = part;
     }
-    await pendingImportStore().stage({
+    const store = pendingImportStore();
+    await store.stage({
       settings,
       pluginDetails: restore.data.pluginDetails,
       openTabs: payload.openTabs === true ? restore.data.openTabs : [],
       pluginData,
-    });
-    // Plugins that were off stay off at the restart.
-    for (const [id, enabled] of Object.entries(SetupRestore.enabledStates(restore.plan, coming))) {
-      await pluginManager.setPluginEnabled(id, enabled);
+    }, { replace: true });
+    // If what follows fails, nothing must be left to apply at the next start.
+    try {
+      // Plugins that were off stay off at the restart.
+      for (const [id, enabled] of Object.entries(SetupRestore.enabledStates(restore.plan, coming))) {
+        await pluginManager.setPluginEnabled(id, enabled);
+      }
+      // The backup says which plugins were in use, so the next start doesn't
+      // offer any that moved out of the app and weren't in it.
+      pluginDirectory.dismissMoved(await movedPluginIds());
+      const offered = pluginDirectory.getState().plugins;
+      const hasSite = pluginManager.getPluginInfo().some(SetupRestore.isSite) ||
+        offered.some((p) => coming.includes(p.id) && SetupRestore.isSite(p));
+      if (!hasSite) PluginDirectory.writeSetupState(userData, { dontAsk: true });
+    } catch (err) {
+      store.clear();
+      throw err;
     }
-    // The backup says which plugins were in use, so the next start doesn't
-    // offer any that moved out of the app and weren't in it.
-    pluginDirectory.dismissMoved(await movedPluginIds());
-    const offered = pluginDirectory.getState().plugins;
-    const hasSite = pluginManager.getPluginInfo().some(SetupRestore.isSite) ||
-      offered.some((p) => coming.includes(p.id) && SetupRestore.isSite(p));
-    if (!hasSite) PluginDirectory.writeSetupState(userData, { dontAsk: true });
     pluginSetup.active = false;
     setTimeout(() => {
       electron.app.relaunch();

@@ -101,6 +101,15 @@ function checkManifests(plugins) {
   return problems;
 }
 
+// The manifest's "sensitiveSettings" with each one's default, for the index, so
+// a restore can name them for a plugin it isn't installing.
+function sensitiveEntries(p) {
+  const list = Object.entries(p.manifest.sensitiveSettings || {});
+  if (!list.length) return [];
+  const defaults = (p.manifest.main && require(path.join(p.dir, p.manifest.main)).defaultSettings) || {};
+  return list.map(([key, label]) => Object.assign({ key, label }, key in defaults ? { default: defaults[key] } : {}));
+}
+
 function buildDirectory({ root = ROOT, outDir = path.join(ROOT, "dist-plugins") } = {}) {
   const plugins = readPluginManifests(root);
   const problems = checkManifests(plugins);
@@ -130,6 +139,8 @@ function buildDirectory({ root = ROOT, outDir = path.join(ROOT, "dist-plugins") 
     };
     if (m.minAppVersion) entry.minAppVersion = m.minAppVersion;
     if (m.site) entry.site = true;
+    const sensitive = sensitiveEntries(p);
+    if (sensitive.length) entry.sensitiveSettings = sensitive;
     // Only written when not stable, so the index of a stable plugin is unchanged.
     if (m.stage === PluginStages.DEPRECATED) {
       entry.stage = PluginStages.DEPRECATED;

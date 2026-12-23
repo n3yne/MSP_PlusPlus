@@ -20,7 +20,7 @@ function deps(over) {
   return Object.assign({
     store: createPendingImport(file),
     applySettings: jest.fn(async () => ({ ok: true, reset: [] })),
-    addOpenTabs: jest.fn(async (tabs) => tabs.length),
+    addOpenTabs: jest.fn(async (tabs) => ({ added: tabs.length, leftOut: 0 })),
     importPluginData: jest.fn(async (byId) => Object.keys(byId).map((id) => ({ id, label: id, ok: true, message: id + " done" }))),
     describe: describeDataImport,
     missingKeys: () => ["Freshservice"],
@@ -90,4 +90,35 @@ test("open tabs already saved aren't added twice", () => {
   const out = mergeOpenTabs(saved, [{ url: "https://a/", pinned: true }, { url: "https://b/" }, { url: "file:///c" }]);
   expect(out.added).toBe(1);
   expect(out.tabs).toEqual([...saved, { url: "https://b/", pinned: false }]);
+});
+
+test("a locked file is retried, then reported and kept", async () => {
+  await createPendingImport(file).stage({ settings: {} });
+  const rename = jest.fn(() => { throw Object.assign(new Error("locked"), { code: "EPERM" }); });
+  const d = deps({ store: createPendingImport(file, { rename }) });
+  const report = await applyPendingImport(d);
+  expect(rename).toHaveBeenCalledTimes(4);
+  expect(report.lines[0]).toMatch(/try again at the next start/);
+  expect(fs.existsSync(file)).toBe(true);
+});
+
+test("a first-run restore replaces what was waiting, and clear drops it", async () => {
+  const store = createPendingImport(file);
+  await store.stage({ pluginData: { notes: part("Saved notes", 1) } });
+  await store.stage({ settings: {}, pluginData: {} }, { replace: true });
+  const d = deps();
+  await applyPendingImport(d);
+  expect(d.importPluginData).not.toHaveBeenCalled();
+  await store.stage({ settings: {} });
+  store.clear();
+  expect(await applyPendingImport(deps())).toBeNull();
+});
+
+test("a second import keeps the first one's tabs and names what it replaces", async () => {
+  const store = createPendingImport(file);
+  await store.stage({ openTabs: ["https://a/"], pluginData: { t: part("Timers", 1) } });
+  expect(await store.stage({ openTabs: [], pluginData: { t: part("Timers", 2) } })).toEqual(["Timers"]);
+  const d = deps();
+  await applyPendingImport(d);
+  expect(d.addOpenTabs.mock.calls[0][0]).toEqual([{ url: "https://a/", pinned: false }]);
 });

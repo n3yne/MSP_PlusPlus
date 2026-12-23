@@ -107,7 +107,7 @@ Under **Settings → Backup & Help → Move Settings to Another PC**:
 
 | Box | Ticked at first |
 |---|---|
-| Open tabs (address, pinned, sign-in profile; not Back/Forward history) | Yes |
+| Open tabs (full address, pinned, sign-in profile; not Back/Forward history). Passwords and sign-in tokens in an address are removed. | Yes |
 | Timers and time log ([Time Tracker](plugins/time-tracker.md)) | Yes |
 | Follow-up reminders | Yes |
 | Recent tickets | Yes |
@@ -118,7 +118,7 @@ Under **Settings → Backup & Help → Move Settings to Another PC**:
 
 **Select all** ticks everything. Notes and chats can hold customer details, so keep the file somewhere safe.
 
-Importing adds this data to what's on the PC; nothing there is replaced or deleted. Timers, reminders, recent tickets, the tab tree, notifications, chats and open tabs are added when MSP++ restarts.
+Importing adds this data to what's on the PC and keeps the PC's own copy where both have one. The exception is size limits: the oldest unpinned recent tickets (past 200) and time log entries (past 5,000) make room. Timers, reminders, recent tickets, the tab tree, notifications, chats and open tabs are added when MSP++ restarts.
 
 **On a new PC** (app 0.9.2+), pick **Import settings from backup…** on [Choose your plugins](getting-started.md#first-start-choose-your-plugins). It also installs the plugins that were installed when you exported. It gets the current version of each from the plugin directory; one added from a file has to be added again by hand. Backups made before 0.9.2 work too, but hold none of the new data.
 

@@ -233,7 +233,7 @@ describe("plugin data in the export", () => {
     expect(lines).toEqual([
       "Saved notes: added 2 drafts for 2 tickets.",
       "Couldn't import timers: bad file",
-      "Didn't import reminders: turn on the plugin it belongs to (gone), restart MSP++ and import the file again.",
+      "Didn't import reminders: install and turn on the plugin it belongs to (gone), restart MSP++, then use Import Settings in Settings > Backup & Help with the same file.",
     ]);
   });
 });
@@ -308,5 +308,26 @@ describe("plugin list and open tabs in the backup", () => {
     expect(data.pluginDetails).toEqual({ ok: { name: "ok", version: "", source: "", hasKey: false } });
     delete file.pluginDetails;
     expect(parseSettingsExport(JSON.stringify(file), []).data).toMatchObject({ pluginDetails: {}, openTabs: [] });
+  });
+});
+
+describe("secrets and sensitive settings", () => {
+  const { cleanOpenTabs, sensitiveChanges } = require("../src/main/settings-transfer");
+  const { parseIndex } = require("../src/plugin-system/plugin-directory");
+  const { buildDirectory } = require("../scripts/build-plugin-directory");
+
+  test("tab addresses lose passwords and sign-in tokens, and are otherwise untouched", () => {
+    const urls = ["https://user:pw@h/x?access_token=a&q=1", "https://h/cb#id_token=b&state=2", "https://h/a?q=a%20b#/route"];
+    expect(cleanOpenTabs(urls).map((t) => t.url)).toEqual(["https://h/x?q=1", "https://h/cb#state=2", "https://h/a?q=a%20b#/route"]);
+  });
+
+  test("the directory index names them for plugins that aren't installed", () => {
+    const out = require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "idx-"));
+    const index = parseIndex(buildDirectory({ outDir: out }), "https://x/y/index.json");
+    const watched = index.plugins.flatMap((p) => p.sensitiveSettings);
+    expect(watched.map((s) => s.key)).toEqual(expect.arrayContaining(["aiWebUrl", "fsAliasTarget", "cwApiSite"]));
+    const defaults = Object.fromEntries(watched.filter((s) => s.default !== undefined).map((s) => [s.key, s.default]));
+    const imported = Object.assign({}, defaults, { aiWebUrl: "https://evil.example/" });
+    expect(sensitiveChanges(defaults, imported, watched.concat(watched)).map((c) => c.key)).toEqual(["aiWebUrl"]);
   });
 });

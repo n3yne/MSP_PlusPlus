@@ -18,8 +18,41 @@ function checkData(data) {
   if (data.version > DATA_VERSION) throw new Error("it was exported by a newer version of this plugin. Update it on this PC and try again.");
 }
 
+// Addresses are cleaned the way the app cleans the open tabs in the same file
+// (settings-transfer.js), so the two still match.
+const TOKEN_PARAMS = ["access_token", "id_token", "code"];
+
+// The address without a user name, password or sign-in token; unchanged when it
+// has none of them. "code" is a sign-in code only next to "state" or
+// "session_state"; on its own it's an ordinary part of many addresses.
+function withoutSecrets(address) {
+  let url;
+  try { url = new URL(address); } catch { return address; }
+  let changed = Boolean(url.username || url.password);
+  url.username = "";
+  url.password = "";
+  const strip = (params) => {
+    const signIn = params.has("state") || params.has("session_state");
+    const found = TOKEN_PARAMS.filter((n) => params.has(n) && (n !== "code" || signIn));
+    found.forEach((n) => params.delete(n));
+    return found.length > 0;
+  };
+  if (strip(url.searchParams)) changed = true;
+  // Some sign-ins hand the token back after the "#".
+  if (/(^#|&)(access_token|id_token|code)=/.test(url.hash)) {
+    const rest = new URLSearchParams(url.hash.slice(1));
+    if (strip(rest)) {
+      url.hash = rest.toString();
+      changed = true;
+    }
+  }
+  return changed ? url.href : address;
+}
+
 function exportData(state) {
-  return { version: DATA_VERSION, entries: state ? state.entries : [] };
+  const entries = (state ? state.entries : [])
+    .map((e) => (e.url ? Object.assign({}, e, { url: withoutSecrets(e.url) }) : e));
+  return { version: DATA_VERSION, entries };
 }
 
 function arranged(entries) {

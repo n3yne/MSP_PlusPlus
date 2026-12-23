@@ -65,6 +65,7 @@ test("one part failing doesn't stop the others", async () => {
   const d = deps({ addOpenTabs: async () => { throw new Error("locked"); } });
   const { lines } = await applyPendingImport(d);
   expect(lines).toContain("Couldn't restore your open tabs.");
+  expect((await applyPendingImport(deps())) || {}).not.toHaveProperty("failed", true);
   expect(lines).toContain("a done");
 });
 
@@ -72,6 +73,7 @@ test("a run that stopped part-way isn't tried again", async () => {
   fs.writeFileSync(running(), JSON.stringify({ version: 1, settings: {} }));
   const d = deps();
   const report = await applyPendingImport(d);
+  expect(report.failed).toBe(true);
   expect(report.lines[0]).toMatch(/stopped while restoring/);
   expect(d.applySettings).not.toHaveBeenCalled();
   expect(fs.existsSync(running())).toBe(false);
@@ -80,6 +82,7 @@ test("a run that stopped part-way isn't tried again", async () => {
 test("a damaged file is dropped and reported", async () => {
   fs.writeFileSync(file, "{ nope");
   const report = await applyPendingImport(deps());
+  expect(report.failed).toBe(true);
   expect(report.lines[0]).toMatch(/damaged/);
   expect(fs.existsSync(file)).toBe(false);
   expect(fs.existsSync(running())).toBe(false);
@@ -98,7 +101,7 @@ test("a locked file is retried, then reported and kept", async () => {
   const d = deps({ store: createPendingImport(file, { rename }) });
   const report = await applyPendingImport(d);
   expect(rename).toHaveBeenCalledTimes(4);
-  expect(report.lines[0]).toMatch(/try again at the next start/);
+  expect(report).toMatchObject({ failed: true, lines: [expect.stringMatching(/try again at the next start/)] });
   expect(fs.existsSync(file)).toBe(true);
 });
 

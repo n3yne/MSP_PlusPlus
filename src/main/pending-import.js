@@ -131,7 +131,8 @@ function mergeOpenTabs(saved, imported) {
 }
 
 // Applies the waiting import. Returns null when there was none, otherwise
-// { lines } to show the person, one per thing that happened.
+// { lines, failed } to show the person, one line per thing that happened.
+// failed: nothing was restored (locked, stopped part-way or damaged).
 //   applySettings(settings)  → { ok, reset } (only for a first-run restore)
 //   addOpenTabs(tabs)        → { added, leftOut }
 //   importPluginData(dataById, { timeoutMs }) → pluginManager.importTransferData
@@ -140,9 +141,9 @@ function mergeOpenTabs(saved, imported) {
 async function applyPendingImport({ store, applySettings, addOpenTabs, importPluginData, describe, missingKeys }) {
   const { data, crashed, damaged, locked } = store.take();
   if (!data) {
-    if (locked) return { lines: ["Your backup couldn't be opened yet, so it hasn't been restored. MSP++ will try again at the next start, over any changes you make before then."] };
-    if (crashed) return { lines: ["MSP++ stopped while restoring your backup last time, so the rest wasn't restored. Import the backup file again in Settings > Backup & Help."] };
-    if (damaged) return { lines: ["The data waiting to be restored was damaged, so it wasn't restored. Import the backup file again in Settings > Backup & Help."] };
+    if (locked) return { failed: true, lines: ["Your backup couldn't be opened yet, so it hasn't been restored. MSP++ will try again at the next start, over any changes you make before then."] };
+    if (crashed) return { failed: true, lines: ["MSP++ stopped while restoring your backup last time, so the rest wasn't restored. Import the backup file again in Settings > Backup & Help."] };
+    if (damaged) return { failed: true, lines: ["The data waiting to be restored was damaged, so it wasn't restored. Import the backup file again in Settings > Backup & Help."] };
     return null;
   }
   const lines = [];
@@ -191,7 +192,9 @@ async function applyPendingImport({ store, applySettings, addOpenTabs, importPlu
   } finally {
     store.done();
   }
-  return lines.length ? { lines } : null;
+  // A part that failed is enough not to call it restored.
+  const failed = lines.some((l) => l.startsWith("Couldn't restore"));
+  return lines.length ? { lines, failed } : null;
 }
 
 module.exports = { createPendingImport, applyPendingImport, mergeOpenTabs, PLUGIN_TIMEOUT_MS };

@@ -321,7 +321,7 @@ async function applyStagedImport(initialSettings) {
       details, pluginManager.getPluginInfo(), settings, pluginManager.getCredentialFields()),
   }).catch((err) => {
     console.error("[Import] Restoring the backup failed:", err);
-    return { lines: ["Couldn't restore your backup. Import the backup file again in Settings > Backup & Help."] };
+    return { failed: true, lines: ["Couldn't restore your backup. Import the backup file again in Settings > Backup & Help."] };
   });
   return { settings, report };
 }
@@ -334,9 +334,9 @@ function showRestoreReport(win) {
   if (!report || !win || win.isDestroyed()) return;
   restoreReport = null;
   electron.dialog.showMessageBox(win, {
-    type: "info",
+    type: report.failed ? "warning" : "info",
     title: "Import Settings",
-    message: "Your backup was restored.",
+    message: report.failed ? "Your backup wasn't fully restored." : "Your backup was restored.",
     detail: report.lines.join("\n"),
     buttons: ["OK"],
   }).catch(() => {});

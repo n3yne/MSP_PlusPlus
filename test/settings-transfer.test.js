@@ -317,8 +317,14 @@ describe("secrets and sensitive settings", () => {
   const { buildDirectory } = require("../scripts/build-plugin-directory");
 
   test("tab addresses lose passwords and sign-in tokens, and are otherwise untouched", () => {
-    const urls = ["https://user:pw@h/x?access_token=a&q=1", "https://h/cb#id_token=b&state=2", "https://h/a?q=a%20b#/route"];
-    expect(cleanOpenTabs(urls).map((t) => t.url)).toEqual(["https://h/x?q=1", "https://h/cb#state=2", "https://h/a?q=a%20b#/route"]);
+    const urls = ["https://user:pw@h/x?access_token=a&q=1", "https://h/cb#id_token=b&state=2", "https://h/a?q=a%20b#/route",
+      "https://h/item?code=AB12", "https://h/cb?code=xyz&state=1"];
+    const cleaned = ["https://h/x?q=1", "https://h/cb#state=2", "https://h/a?q=a%20b#/route",
+      "https://h/item?code=AB12", "https://h/cb?state=1"];
+    expect(cleanOpenTabs(urls).map((t) => t.url)).toEqual(cleaned);
+    // The tab tree cleans them the same way, so its tabs still match.
+    const tree = require("../plugins/tree-tabs/transfer").exportData({ entries: urls.map((url) => ({ kind: "tab", url })) });
+    expect(tree.entries.map((e) => e.url)).toEqual(cleaned);
   });
 
   test("the directory index names them for plugins that aren't installed", () => {

@@ -93,21 +93,28 @@ function describePlugins(rawSettings, plugins, credentialFields) {
 const TOKEN_PARAMS = ["access_token", "id_token", "code"];
 
 // The address without a user name, password or sign-in token; unchanged when it
-// has none of them.
+// has none of them. "code" is a sign-in code only next to "state" or
+// "session_state"; on its own it's an ordinary part of many addresses.
 function withoutSecrets(address) {
-  const url = new URL(address);
+  let url;
+  try { url = new URL(address); } catch { return address; }
   let changed = Boolean(url.username || url.password);
   url.username = "";
   url.password = "";
-  for (const name of TOKEN_PARAMS) {
-    if (url.searchParams.has(name)) { url.searchParams.delete(name); changed = true; }
-  }
+  const strip = (params) => {
+    const signIn = params.has("state") || params.has("session_state");
+    const found = TOKEN_PARAMS.filter((n) => params.has(n) && (n !== "code" || signIn));
+    found.forEach((n) => params.delete(n));
+    return found.length > 0;
+  };
+  if (strip(url.searchParams)) changed = true;
   // Some sign-ins hand the token back after the "#".
   if (/(^#|&)(access_token|id_token|code)=/.test(url.hash)) {
     const rest = new URLSearchParams(url.hash.slice(1));
-    for (const name of TOKEN_PARAMS) rest.delete(name);
-    url.hash = rest.toString();
-    changed = true;
+    if (strip(rest)) {
+      url.hash = rest.toString();
+      changed = true;
+    }
   }
   return changed ? url.href : address;
 }

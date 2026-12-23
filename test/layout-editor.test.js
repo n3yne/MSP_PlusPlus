@@ -33,6 +33,7 @@ function setup(layout, options) {
     setEditing: (on) => state.editing.push(on),
     canUseSecondPanel: () => !opts.noSecond,
     sidePanelOn: () => true,
+    setTabDragging: opts.setTabDragging,
   };
   const editor = LayoutEditor.create(deps);
   return { editor, page, state, tabs, slots, mainTop, mainBottom, secondTop, strip };
@@ -71,7 +72,7 @@ describe("layout editor", () => {
     expect(t.state.saves).toEqual([]);
     expect(t.state.previews[1].sidePanelPanes).toEqual({});
     expect(t.state.editing).toEqual([true, false]);
-    expect(t.tabs[0].getAttribute("draggable")).toBeNull();
+    expect(t.slots[0].getAttribute("draggable")).toBeNull();
   });
 
   test("Escape cancels", () => {
@@ -162,5 +163,40 @@ describe("layout editor", () => {
     expect(drag(t.tabs[0], t.secondTop, "tab", 500)).toBe(false);
     expect(t.state.previews).toEqual([]);
     expect(t.editor.draft()).toBeNull();
+  });
+
+  test("a tab dragged outside Edit Mode moves and is saved at once", () => {
+    const t = setup();
+    t.editor.wireRegions();
+    expect(drag(t.tabs[1], t.secondTop, "tab", 500)).toBe(true);
+    expect(t.state.saves).toHaveLength(1);
+    expect(t.state.saves[0].sidePanelPanes).toEqual({ b: "second-top" });
+    expect(t.editor.isActive()).toBe(false);
+    expect(t.editor.draft()).toBeNull();
+  });
+
+  test("the drop places show only while a tab is dragged outside Edit Mode", () => {
+    const shown = [];
+    const t = setup({}, { setTabDragging: (on) => shown.push(on) });
+    t.editor.wireRegions();
+    t.tabs[0].dispatchEvent(new Event("dragstart", { bubbles: true }));
+    t.tabs[0].dispatchEvent(new Event("dragend", { bubbles: true }));
+    expect(shown).toEqual([true, false]);
+    expect(t.state.saves).toEqual([]);
+  });
+
+  test("a slot can't be dragged outside Edit Mode", () => {
+    const t = setup();
+    t.editor.wireRegions();
+    expect(drag(t.slots[1], t.strip, "slot", 0)).toBe(false);
+    expect(t.state.saves).toEqual([]);
+  });
+
+  test("tabs stay draggable after leaving Edit Mode, slots don't", () => {
+    const t = setup();
+    t.editor.enter();
+    t.editor.exit(false);
+    expect(t.tabs[0].getAttribute("draggable")).toBe("true");
+    expect(t.slots[0].getAttribute("draggable")).toBeNull();
   });
 });

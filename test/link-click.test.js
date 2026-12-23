@@ -1,6 +1,6 @@
 "use strict";
 
-const { isCtrlMiddleClick, isRecentClick, opensInBackground, CLICK_WINDOW_MS } = require("../src/shared/link-click");
+const { isCtrlMiddleClick, isRecentClick, createCtrlTracker, opensInBackground, CLICK_WINDOW_MS } = require("../src/shared/link-click");
 
 describe("isCtrlMiddleClick", () => {
   const press = (button, control, time) => ({ button, control, time });
@@ -18,6 +18,36 @@ describe("isCtrlMiddleClick", () => {
     expect(isCtrlMiddleClick(press("middle", true, 1000), 1000 + CLICK_WINDOW_MS + 1)).toBe(false);
     expect(isCtrlMiddleClick(press("middle", true, 2000), 1000)).toBe(false);
     expect(isCtrlMiddleClick(null, 1000)).toBe(false);
+  });
+});
+
+describe("createCtrlTracker", () => {
+  const key = (type, name, control) => ({ type, key: name, control });
+
+  test("follows Ctrl down and up", () => {
+    const ctrl = createCtrlTracker();
+    expect(ctrl.isDown()).toBe(false);
+    ctrl.key(key("keyDown", "Control", true));
+    expect(ctrl.isDown()).toBe(true);
+    ctrl.key(key("keyUp", "Control", true));
+    expect(ctrl.isDown()).toBe(false);
+  });
+
+  test("takes Ctrl from other keys, and ignores other event types", () => {
+    const ctrl = createCtrlTracker();
+    ctrl.key(key("keyDown", "Tab", true));
+    expect(ctrl.isDown()).toBe(true);
+    ctrl.key({ type: "char", key: "a", control: false });
+    expect(ctrl.isDown()).toBe(true);
+    ctrl.key(key("keyUp", "a", false));
+    expect(ctrl.isDown()).toBe(false);
+  });
+
+  test("reset forgets a Ctrl whose release went to another app", () => {
+    const ctrl = createCtrlTracker();
+    ctrl.key(key("keyDown", "Control", true));
+    ctrl.reset();
+    expect(ctrl.isDown()).toBe(false);
   });
 });
 

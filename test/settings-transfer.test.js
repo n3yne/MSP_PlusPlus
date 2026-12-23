@@ -280,3 +280,33 @@ describe("credentialSettingNames", () => {
     expect(names.has("fsApiKeyNotes")).toBe(false);
   });
 });
+
+describe("plugin list and open tabs in the backup", () => {
+  const { buildSettingsExport, parseSettingsExport } = require("../src/main/settings-transfer");
+  const fields = [{ plain: "fsApiKey", encrypted: "fsApiKeyEncrypted" }];
+  const plugins = [{ id: "freshservice", name: "Freshservice", version: "1.0.0", source: "directory", enabled: true, credentials: ["fsApiKey"] }];
+  const tabs = [
+    { url: "https://x.freshservice.com/", pinned: true, profile: "abcd1234", history: { entries: [] }, contentsId: 4 },
+    { url: "file:///etc/passwd" },
+    { url: "https://y/", profile: "../bad" },
+  ];
+
+  test("round trip, with no key value anywhere", () => {
+    const out = buildSettingsExport({ fsApiKeyEncrypted: "SECRET" }, plugins, fields, "0.9.2", undefined, undefined, { openTabs: tabs });
+    expect(JSON.stringify(out)).not.toContain("SECRET");
+    const { data } = parseSettingsExport(JSON.stringify(out), fields);
+    expect(data.pluginDetails).toEqual({ freshservice: { name: "Freshservice", version: "1.0.0", source: "directory", hasKey: true } });
+    expect(data.openTabs).toEqual([
+      { url: "https://x.freshservice.com/", pinned: true, profile: "abcd1234" },
+      { url: "https://y/", pinned: false },
+    ]);
+  });
+
+  test("an edited file loses bad ids and extra fields, and an old one still reads", () => {
+    const file = { kind: "msp-pp-settings", formatVersion: 1, settings: {}, pluginDetails: { "../x": {}, ok: { extra: 1, source: "evil" } } };
+    const { data } = parseSettingsExport(JSON.stringify(file), []);
+    expect(data.pluginDetails).toEqual({ ok: { name: "ok", version: "", source: "", hasKey: false } });
+    delete file.pluginDetails;
+    expect(parseSettingsExport(JSON.stringify(file), []).data).toMatchObject({ pluginDetails: {}, openTabs: [] });
+  });
+});

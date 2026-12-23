@@ -1,0 +1,169 @@
+"use strict";
+
+// Plugin data (and, for a first-run restore, settings and tabs) from a backup,
+// waiting to be applied at the next start.
+//
+// It can't be applied while MSP++ runs: plugins keep their lists in the main
+// window and save the whole list on change and on close, which would write over
+// anything imported. On a new PC the plugins also aren't loaded yet, so their
+// settings checks and import code only exist after the restart. So the import
+// is written to a file here and applied at startup, after plugins load and
+// before the main window opens.
+//
+// The file is renamed to *.running.json while it's applied. If that file is
+// still there at a later start, MSP++ stopped part-way: it's deleted and not
+// tried again, so a bad file can't stop MSP++ from starting every time.
+
+const fs = require("fs");
+const safeFile = require("./safe-file");
+const { cleanOpenTabs, cleanPluginData, cleanPluginDetails } = require("./settings-transfer");
+
+const VERSION = 1;
+const PLUGIN_TIMEOUT_MS = 30 * 1000;
+
+function isPlainObject(v) {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+// Known fields only. settings is present only for a first-run restore.
+function clean(raw) {
+  if (!isPlainObject(raw) || raw.version !== VERSION) return null;
+  const out = { version: VERSION };
+  if (isPlainObject(raw.settings)) out.settings = raw.settings;
+  const details = cleanPluginDetails(raw.pluginDetails);
+  if (Object.keys(details).length) out.pluginDetails = details;
+  const openTabs = cleanOpenTabs(raw.openTabs);
+  if (openTabs.length) out.openTabs = openTabs;
+  const data = cleanPluginData(raw.pluginData);
+  if (Object.keys(data).length) out.pluginData = data;
+  return out;
+}
+
+function createPendingImport(file) {
+  const running = file.replace(/\.json$/, "") + ".running.json";
+
+  function read(path) {
+    try {
+      return clean(JSON.parse(fs.readFileSync(path, "utf-8")));
+    } catch {
+      return null;
+    }
+  }
+
+  function remove(path) {
+    try { fs.unlinkSync(path); } catch { /* not there */ }
+  }
+
+  // Adds to anything already waiting; a later part replaces the same plugin's data.
+  async function stage(part) {
+    const have = read(file) || { version: VERSION };
+    const next = Object.assign({}, have, part, {
+      version: VERSION,
+      pluginDetails: Object.assign({}, have.pluginDetails, part.pluginDetails),
+      pluginData: Object.assign({}, have.pluginData, part.pluginData),
+    });
+    await safeFile.writeFileAtomic(file, JSON.stringify(clean(next)));
+  }
+
+  // { data, crashed, damaged }. data is null when there's nothing to apply.
+  // Call done() after applying it.
+  function take() {
+    let crashed = false;
+    if (fs.existsSync(running)) {
+      crashed = true;
+      remove(running);
+    }
+    if (!fs.existsSync(file)) return { data: null, crashed, damaged: false };
+    try {
+      fs.renameSync(file, running);
+    } catch (err) {
+      console.error("[Import] Couldn't open the waiting import:", err.message);
+      return { data: null, crashed, damaged: false };
+    }
+    const data = read(running);
+    if (!data) remove(running);
+    return { data, crashed, damaged: !data };
+  }
+
+  return { stage, take, done: () => remove(running) };
+}
+
+// Adds the backup's tabs to the saved tab list, skipping any already in it (the
+// same address in the same sign-in profile). Returns { tabs, added }.
+function mergeOpenTabs(saved, imported) {
+  const tabs = Array.isArray(saved) ? saved.slice() : [];
+  const key = (t) => (typeof t === "string" ? t : t.url) + "\0" + ((t && t.profile) || "");
+  const seen = new Set(tabs.filter(Boolean).map(key));
+  let added = 0;
+  for (const tab of cleanOpenTabs(imported)) {
+    if (seen.has(key(tab))) continue;
+    seen.add(key(tab));
+    tabs.push(tab);
+    added++;
+  }
+  return { tabs, added };
+}
+
+// Applies the waiting import. Returns null when there was none, otherwise
+// { lines } to show the person, one per thing that happened.
+//   applySettings(settings)  → { ok, reset } (only for a first-run restore)
+//   addOpenTabs(tabs)        → number added
+//   importPluginData(dataById, { timeoutMs }) → pluginManager.importTransferData
+//   describe(results, pluginData) → settingsTransfer.describeDataImport
+//   missingKeys(pluginDetails) → names of plugins whose API key isn't saved here
+async function applyPendingImport({ store, applySettings, addOpenTabs, importPluginData, describe, missingKeys }) {
+  const { data, crashed, damaged } = store.take();
+  if (!data) {
+    if (crashed) return { lines: ["MSP++ stopped while restoring your backup last time, so the rest wasn't restored. Import the backup file again in Settings > Backup & Help."] };
+    if (damaged) return { lines: ["The data waiting to be restored was damaged, so it wasn't restored. Import the backup file again in Settings > Backup & Help."] };
+    return null;
+  }
+  const lines = [];
+  // Each part is separate: one that fails is named and the others still happen.
+  const step = async (what, fn) => {
+    try {
+      await fn();
+    } catch (err) {
+      console.error("[Import] Couldn't restore " + what + ":", err);
+      lines.push("Couldn't restore " + what + ".");
+    }
+  };
+  try {
+    if (data.settings) {
+      await step("your settings", async () => {
+        const result = await applySettings(data.settings);
+        if (!result.ok) lines.push("Couldn't restore your settings: " + result.error);
+        else {
+          lines.push("Settings restored.");
+          if (result.reset.length) lines.push("These settings in the file weren't valid and are at their defaults: " + result.reset.join(", ") + ".");
+        }
+      });
+    }
+    if (data.openTabs) {
+      await step("your open tabs", async () => {
+        const added = await addOpenTabs(data.openTabs);
+        if (added) lines.push("Opened " + added + (added === 1 ? " tab." : " tabs."));
+      });
+    }
+    // Last: plugins may read the restored settings while they import.
+    if (data.pluginData) {
+      await step("plugin data", async () => {
+        const byId = {};
+        for (const [id, part] of Object.entries(data.pluginData)) byId[id] = part.data;
+        const results = await importPluginData(byId, { timeoutMs: PLUGIN_TIMEOUT_MS });
+        lines.push(...describe(results, data.pluginData));
+      });
+    }
+    // Only a first-run restore says which keys to enter again.
+    if (data.settings && data.pluginDetails) {
+      const names = missingKeys(data.pluginDetails);
+      if (names.length) lines.push("Enter the API key again for: " + names.join(", ") + ".");
+      lines.push("API keys and sign-ins are never in a backup, so sign in to your sites again.");
+    }
+  } finally {
+    store.done();
+  }
+  return lines.length ? { lines } : null;
+}
+
+module.exports = { createPendingImport, applyPendingImport, mergeOpenTabs, PLUGIN_TIMEOUT_MS };

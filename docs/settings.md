@@ -100,11 +100,29 @@ Move settings to another PC, and what to send when you report a problem. **Troub
 
 Under **Settings → Backup & Help → Move Settings to Another PC**:
 
-- **Export Settings…** saves your app and plugin settings, bookmarks, canned responses and which plugins are on to a `.json` file.
-- **Include saved notes** (app 0.8.13+, shown when [Note Backup](plugins/note-backup.md) 0.8.12.0 or later is on) puts every saved draft and snapshot in the file too. It's off by default: notes can be large and can hold customer details, so keep the file somewhere safe.
-- **Import Settings…** on the other PC loads it. When the file has notes, the prompt has an **Also import saved notes** box (ticked). Imported notes are added to the ones already on that PC; nothing there is replaced or deleted, and importing the same file twice adds nothing the second time. See [Note Backup → Moving notes to another PC](plugins/note-backup.md#moving-notes-to-another-pc).
+- **Export Settings…** saves your app and plugin settings, bookmarks, canned responses, which plugins you have and whether they're on, and whatever is ticked above the button, to a `.json` file.
+- **Import Settings…** on the other PC loads it. It doesn't install plugins; for that use the first-start screen (below).
 
-API keys are never in the file: they're encrypted for this PC and couldn't be read elsewhere, so enter them again on the new PC (importing keeps any keys already saved there). Timers, reminders, the [Password Vault](plugins/password-vault.md) and other plugin data aren't included; to move those, copy the [data folder](data-files.md#the-data-folder).
+**What you can tick** (app 0.9.2+ for all but saved notes). Each box appears when its plugin is installed and on; the plugin has to be 0.9.1.0 or later.
+
+| Box | Ticked at first |
+|---|---|
+| Open tabs (address, pinned, sign-in profile; not Back/Forward history) | Yes |
+| Timers and time log ([Time Tracker](plugins/time-tracker.md)) | Yes |
+| Follow-up reminders | Yes |
+| Recent tickets | Yes |
+| Tab tree ([Tree Style Tabs](plugins/tree-tabs.md)) | Yes |
+| Seen ticket notifications | Yes |
+| AI Assistant chats | No |
+| Saved notes ([Note Backup](plugins/note-backup.md#moving-notes-to-another-pc)) | No |
+
+**Select all** ticks everything. Notes and chats can hold customer details, so keep the file somewhere safe.
+
+Importing adds this data to what's on the PC; nothing there is replaced or deleted. Timers, reminders, recent tickets, the tab tree, notifications, chats and open tabs are added when MSP++ restarts.
+
+**On a new PC** (app 0.9.2+), pick **Import settings from backup…** on [Choose your plugins](getting-started.md#first-start-choose-your-plugins). It also installs the plugins that were installed when you exported. It gets the current version of each from the plugin directory; one added from a file has to be added again by hand. Backups made before 0.9.2 work too, but hold none of the new data.
+
+API keys are never in the file: they're encrypted for this PC and couldn't be read elsewhere, so enter them again on the new PC (importing keeps any keys already saved there). Sign-ins to sites and Microsoft 365 aren't in it either.
 
 ## Plugins
 

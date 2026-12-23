@@ -8,6 +8,7 @@
 
 const path = require("path");
 const safeJson = require("./safe-json");
+const transfer = require("./transfer");
 
 const INTERVALS = [1, 2, 5, 10, 15, 30];
 const MAX_SEEN = 1000;
@@ -70,6 +71,27 @@ module.exports = {
 
     function stateFile() {
       return path.join(api.getDataPath(), "state.json");
+    }
+
+    function readState() {
+      const res = safeJson.readJson(stateFile(), function (v) { return cleanState(v) !== null; }, api.log);
+      return res.value ? cleanState(res.value) : null;
+    }
+
+    // Settings > Export Settings (app 0.9.2+). Only there: on an older app the
+    // import would run under the open window, which would save over it.
+    if (api.transferAtStart === true) {
+      api.registerTransferData({
+        label: "Seen ticket notifications",
+        applyAtStart: true,
+        onByDefault: true,
+        exportData: () => transfer.exportData(readState()),
+        importData: (data) => {
+          const merged = transfer.merge(readState(), data, cleanState);
+          if (merged.state) safeJson.writeJson(stateFile(), JSON.stringify(merged.state));
+          return merged.message;
+        },
+      });
     }
 
     api.handle("get-state", async function () {

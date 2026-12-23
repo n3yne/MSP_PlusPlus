@@ -360,16 +360,18 @@
             <h3 class="settings-section-title">Move Settings to Another PC</h3>
             <p class="settings-description settings-description-field settings-description-field-spaced">
               Export your settings to a file, then import it in MSP++ on the other PC. The file has your app and
-              plugin settings, bookmarks, canned responses and which plugins are on. API keys are left out:
-              enter them again on the other PC. Importing replaces the settings on this PC, except for its saved
-              API keys. Timers and most other plugin data aren't included.
+              plugin settings, bookmarks, canned responses and which plugins you have. API keys and sign-ins are
+              left out: enter them again on the other PC. Importing replaces the settings on this PC, except for
+              its saved API keys. On a new PC, choose Import settings from backup on the Choose your plugins screen
+              to install the plugins too.
             </p>
 
             <div id="settings-transfer-data" class="settings-transfer-data" hidden>
               <p class="settings-description settings-description-field">
-                Tick to put this in the file as well. It's added to what the other PC has when you import,
-                never replacing it. Notes can hold customer details, so keep the file somewhere safe.
+                Ticked items go in the file as well. They're added to what the other PC has when you import,
+                never replacing it. Notes and chats can hold customer details, so keep the file somewhere safe.
               </p>
+              <button type="button" id="btn-transfer-select-all" class="btn-link">Select all</button>
               <div id="settings-transfer-data-list"></div>
             </div>
 

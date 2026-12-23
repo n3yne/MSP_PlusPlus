@@ -338,12 +338,17 @@ if (typeof api.registerTransferData === "function") {
     label: "Saved notes",                       // "Include saved notes", "Also import saved notes"
     exportData: async () => ({ version: 1, items: await readAll() }),
     importData: async (data) => { /* check it, add it */ return "Saved notes: added 3 drafts."; },
+    applyAtStart: false,                        // app 0.9.2+
+    onByDefault: false,                         // app 0.9.2+
   });
 }
 ```
 
 - `exportData()` returns anything JSON can hold. If it throws, the rest of the file is still written and the person is told your data was left out.
 - `importData(data)` gets that value back on the other PC, after the settings are imported, if the person leaves **Also import …** ticked. Check everything in it: the file may have been edited or come from someone else. Add to what's there rather than replacing it, and return a short sentence saying what you did; it's shown after the import. Throw an `Error` with a short reason to report a failure.
+- `applyAtStart` (app 0.9.2+): import at the next start, after plugins load and before the main window opens, instead of straight away. Use it when your page script holds the data in memory and saves it over the file. Register with it **only** when `api.transferAtStart === true`, since an older app would import under the open window. At startup each plugin has 30 seconds. See `plugins/follow-ups/transfer.js`.
+- `onByDefault` (app 0.9.2+): the box starts ticked. Leave it off for data that can hold customer text or passwords.
+- On a first-run restore, every plugin's data is imported at startup whatever its `applyAtStart`.
 - One registration per plugin; a later call replaces it. Only plugins that are on register, so a file's data for a plugin that is off here is skipped and the person is told to turn it on and import again.
 
 #### `api.registerSettingsTransformer(fn)`
@@ -855,7 +860,8 @@ api.windowsPasskey?: { isSupported(): Promise<boolean>, create(opts?: { name?: s
 api.windowsSso?: { isAvailable(): Promise<boolean>, setForPartition(partition: string, on: boolean): boolean }   // app 0.8.6+, Windows
 api.clipboard?: { writePrivate(text: string): boolean, isSupported(): boolean }   // app 0.8.9+
 api.fetch?(url: string | URL, init?: { method?, headers?, body?, redirect?: "same-origin" | "follow" | "error", signal?: AbortSignal, timeoutMs?: number, maxBytes?: number }): Promise<{ ok, status, statusText, url, headers, text(), json(), arrayBuffer() }>   // app 0.9.0+
-api.registerTransferData(opts: { label: string, exportData: () => any, importData: (data: any) => string | Promise<string> }): void   // app 0.8.13+
+api.registerTransferData(opts: { label: string, exportData: () => any, importData: (data: any) => string | Promise<string>, applyAtStart?: boolean, onByDefault?: boolean }): void   // app 0.8.13+; the two flags 0.9.2+
+api.transferAtStart?: true   // app 0.9.2+
 api.registerSettingsTransformer(fn: (settings: AppSettings) => AppSettings | void | Promise<AppSettings | void>): void   // may be async from app 0.8.16
 ```
 

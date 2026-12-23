@@ -631,7 +631,8 @@ describe("plugin data for settings exports", () => {
     // The repo's own plugins load too (Note Backup registers its notes); look at ours.
     const ours = pluginManager.getTransferProviders().filter((p) => p.id.endsWith("-x"));
     expect(ours.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
-      { id: "broken-x", label: "Broken" }, { id: "notes-x", label: "Saved notes" },
+      { id: "broken-x", label: "Broken", applyAtStart: false, onByDefault: false },
+      { id: "notes-x", label: "Saved notes", applyAtStart: false, onByDefault: false },
     ]);
     const out = await pluginManager.exportTransferData(["notes-x", "broken-x", "missing"]);
     expect(out).toEqual({ data: { "notes-x": { n: 1 } }, failed: ["Broken"] });
@@ -641,5 +642,32 @@ describe("plugin data for settings exports", () => {
       { id: "broken-x", label: "Broken", ok: false, message: "bad data" },
       { id: "other", label: null, ok: false, message: "" },
     ]);
+  });
+});
+
+describe("plugin data applied at the next start", () => {
+  const ipcMain = { handle: () => {}, on: () => {} };
+
+  test("flags are reported, and a plugin that hangs is given up on", async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "transfer-start-"));
+    const dir = path.join(userData, "plugins", "slow-x");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ id: "slow-x", name: "slow-x", main: "main.js" }));
+    fs.writeFileSync(path.join(dir, "main.js"), `module.exports = { init(api) {
+      if (api.transferAtStart) api.registerTransferData({ label: "Slow", applyAtStart: true, onByDefault: true,
+        exportData: () => 1, importData: () => new Promise(() => {}) });
+    } };`);
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await pluginManager.initPlugins(userData, {}, ipcMain, () => {});
+    expect(pluginManager.getTransferProviders().find((p) => p.id === "slow-x"))
+      .toEqual({ id: "slow-x", label: "Slow", applyAtStart: true, onByDefault: true });
+    const [result] = await pluginManager.importTransferData({ "slow-x": 1 }, { timeoutMs: 10 });
+    expect(result).toMatchObject({ ok: false, message: "it took too long." });
+    jest.restoreAllMocks();
+  });
+
+  test("sensitive settings are read from a manifest", () => {
+    expect(pluginManager.parseSensitiveSettings({ sensitiveSettings: { fsAliasHost: "Alias Host", "bad key": "x" } }))
+      .toEqual([{ key: "fsAliasHost", label: "Alias Host" }]);
   });
 });

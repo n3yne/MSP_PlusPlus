@@ -13,6 +13,13 @@
 // Plugin data (Note Backup's saved notes, say) is only in the file when the
 // person ticks it on export. It sits under "pluginData", keyed by plugin ID,
 // and each plugin reads its own part back (api.registerTransferData).
+//
+// "pluginDetails" describes the installed plugins (name, version, where each
+// came from, and whether it had an API key saved, never the key) so a restore on
+// a new PC can install them. "openTabs" is the tab list, when ticked. Both are
+// optional, so the format version stays 1.
+
+const Profiles = require("../shared/profiles");
 
 const EXPORT_KIND = "msp-pp-settings";
 const FORMAT_VERSION = 1;
@@ -23,6 +30,9 @@ const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 // Keys that describe this install rather than the person's preferences.
 const MACHINE_KEYS = new Set(["dismissedReleaseVersion"]);
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_OPEN_TABS = 500;
+const MAX_URL = 4096;
+const PLUGIN_SOURCES = new Set(["bundled", "directory", "imported"]);
 
 function isPlainObject(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -42,9 +52,88 @@ function isExportableKey(key, credentialFields) {
   return !UNSAFE_KEYS.has(key) && !MACHINE_KEYS.has(key) && !isSecretKey(key, credentialFields);
 }
 
-// rawSettings: settings.json as saved. plugins: [{ id, enabled }].
+function validPluginId(id) {
+  return typeof id === "string" && !UNSAFE_KEYS.has(id) && PLUGIN_ID_PATTERN.test(id);
+}
+
+function text(value, max) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+// { [id]: { name, version, source, hasKey } }, known fields only.
+function cleanPluginDetails(details) {
+  const out = {};
+  for (const [id, d] of Object.entries(isPlainObject(details) ? details : {})) {
+    if (!validPluginId(id) || !isPlainObject(d)) continue;
+    out[id] = {
+      name: text(d.name, 80) || id,
+      version: text(d.version, 40),
+      source: PLUGIN_SOURCES.has(d.source) ? d.source : "",
+      hasKey: d.hasKey === true,
+    };
+  }
+  return out;
+}
+
+// pluginDetails for the installed plugins. plugins: pluginManager.getPluginInfo().
+// Only whether a key is saved is recorded, never the key.
+function describePlugins(rawSettings, plugins, credentialFields) {
+  const raw = isPlainObject(rawSettings) ? rawSettings : {};
+  const details = {};
+  for (const p of plugins || []) {
+    if (!p || !validPluginId(p.id)) continue;
+    const own = new Set(p.credentials || []);
+    const hasKey = (credentialFields || []).some((c) => own.has(c.plain) &&
+      typeof raw[c.encrypted] === "string" && raw[c.encrypted] !== "");
+    details[p.id] = { name: p.name, version: p.version, source: p.source, hasKey };
+  }
+  return cleanPluginDetails(details);
+}
+
+// [{ url, pinned, profile? }]: http and https only, at most MAX_OPEN_TABS. Also
+// takes the plain strings old versions saved. Back/Forward history and the
+// like are dropped.
+function cleanOpenTabs(tabs) {
+  const out = [];
+  for (const entry of Array.isArray(tabs) ? tabs : []) {
+    if (out.length >= MAX_OPEN_TABS) break;
+    const url = typeof entry === "string" ? entry : entry && entry.url;
+    if (typeof url !== "string" || url.length > MAX_URL) continue;
+    try {
+      const protocol = new URL(url).protocol;
+      if (protocol !== "http:" && protocol !== "https:") continue;
+    } catch { continue; }
+    const tab = { url, pinned: Boolean(entry && entry.pinned === true) };
+    if (entry && Profiles.isProfileId(entry.profile)) tab.profile = entry.profile;
+    out.push(tab);
+  }
+  return out;
+}
+
+// { [id]: { label, data } }. Each plugin checks its own data when it imports
+// it; here only the shape.
+function cleanPluginData(pluginData) {
+  const out = {};
+  for (const [id, part] of Object.entries(isPlainObject(pluginData) ? pluginData : {})) {
+    if (!validPluginId(id) || !isPlainObject(part) || part.data === undefined) continue;
+    out[id] = { label: text(part.label, 60) || id, data: part.data };
+  }
+  return out;
+}
+
+// { [id]: enabled }.
+function cleanPluginStates(plugins) {
+  const out = {};
+  for (const [id, enabled] of Object.entries(isPlainObject(plugins) ? plugins : {})) {
+    if (validPluginId(id) && typeof enabled === "boolean") out[id] = enabled;
+  }
+  return out;
+}
+
+// rawSettings: settings.json as saved. plugins: pluginManager.getPluginInfo().
 // pluginData (optional): { [pluginId]: { label, data } }, the plugin data to include.
-function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion, now, pluginData) {
+// extras (optional): { openTabs }, and settings as saved for pluginDetails.
+function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion, now, pluginData, extras = {}) {
   const settings = {};
   for (const [key, value] of Object.entries(isPlainObject(rawSettings) ? rawSettings : {})) {
     if (isExportableKey(key, credentialFields)) settings[key] = value;
@@ -61,12 +150,12 @@ function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion,
     settings,
     plugins: pluginStates,
   };
-  const extra = {};
-  for (const [id, part] of Object.entries(isPlainObject(pluginData) ? pluginData : {})) {
-    if (UNSAFE_KEYS.has(id) || !PLUGIN_ID_PATTERN.test(id) || !isPlainObject(part) || part.data === undefined) continue;
-    extra[id] = { label: String(part.label || id).slice(0, 60), data: part.data };
-  }
-  if (Object.keys(extra).length) out.pluginData = extra;
+  const details = describePlugins(rawSettings, plugins, credentialFields);
+  if (Object.keys(details).length) out.pluginDetails = details;
+  const openTabs = cleanOpenTabs(extras.openTabs);
+  if (openTabs.length) out.openTabs = openTabs;
+  const data = cleanPluginData(pluginData);
+  if (Object.keys(data).length) out.pluginData = data;
   return out;
 }
 
@@ -93,31 +182,16 @@ function parseSettingsExport(text, credentialFields) {
   for (const [key, value] of Object.entries(parsed.settings)) {
     if (isExportableKey(key, credentialFields)) settings[key] = value;
   }
-  const plugins = {};
-  if (isPlainObject(parsed.plugins)) {
-    for (const [id, enabled] of Object.entries(parsed.plugins)) {
-      if (!UNSAFE_KEYS.has(id) && PLUGIN_ID_PATTERN.test(id) && typeof enabled === "boolean") {
-        plugins[id] = enabled;
-      }
-    }
-  }
-  // Each plugin checks its own data when it imports it; here only the shape.
-  const pluginData = {};
-  if (isPlainObject(parsed.pluginData)) {
-    for (const [id, part] of Object.entries(parsed.pluginData)) {
-      if (UNSAFE_KEYS.has(id) || !PLUGIN_ID_PATTERN.test(id) || !isPlainObject(part) || part.data === undefined) continue;
-      const label = typeof part.label === "string" && part.label.trim() ? part.label.trim().slice(0, 60) : id;
-      pluginData[id] = { label, data: part.data };
-    }
-  }
   return {
     ok: true,
     data: {
       appVersion: typeof parsed.appVersion === "string" ? parsed.appVersion.slice(0, 20) : "",
       exportedAt: typeof parsed.exportedAt === "string" ? parsed.exportedAt.slice(0, 40) : "",
       settings,
-      plugins,
-      pluginData,
+      plugins: cleanPluginStates(parsed.plugins),
+      pluginDetails: cleanPluginDetails(parsed.pluginDetails),
+      openTabs: cleanOpenTabs(parsed.openTabs),
+      pluginData: cleanPluginData(parsed.pluginData),
     },
   };
 }
@@ -171,6 +245,12 @@ function pluginChanges(currentPlugins, importedPlugins) {
   return changes;
 }
 
+// A label used mid-sentence: "Saved notes" → "saved notes", but "AI Assistant
+// chats" stays as it is.
+function inSentence(label) {
+  return /^[A-Z][A-Z]/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
+}
+
 // The status line after an import: what each plugin said it did with its data,
 // and the parts nothing here could take. results from pluginManager.importTransferData.
 function describeDataImport(results, pluginData) {
@@ -178,8 +258,8 @@ function describeDataImport(results, pluginData) {
   for (const r of results || []) {
     const label = r.label || (pluginData && pluginData[r.id] && pluginData[r.id].label) || r.id;
     if (r.ok) lines.push(r.message || label + " imported.");
-    else if (r.label) lines.push("Couldn't import " + label.toLowerCase() + (r.message ? ": " + r.message : "."));
-    else lines.push("Didn't import " + label.toLowerCase() + ": turn on the plugin it belongs to (" + r.id + "), restart MSP++ and import the file again.");
+    else if (r.label) lines.push("Couldn't import " + inSentence(label) + (r.message ? ": " + r.message : "."));
+    else lines.push("Didn't import " + inSentence(label) + ": turn on the plugin it belongs to (" + r.id + "), restart MSP++ and import the file again.");
   }
   return lines;
 }
@@ -230,9 +310,14 @@ module.exports = {
   isSecretKey,
   buildSettingsExport,
   parseSettingsExport,
+  describePlugins,
+  cleanOpenTabs,
+  cleanPluginData,
+  cleanPluginDetails,
   mergeImportedSettings,
   pluginChanges,
   sensitiveChanges,
   describeDataImport,
+  inSentence,
   defaultExportFileName,
 };

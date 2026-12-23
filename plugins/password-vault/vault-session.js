@@ -785,14 +785,17 @@ class VaultSession {
 
   // Puts an exported vault on a PC that has none. It's checked but not
   // decrypted: it still needs its own master password. A vault already here is
-  // never replaced. Returns "restored", "same" or "exists".
+  // never replaced. Nor is one that's only open in memory, or only left as
+  // .bak: the next save would overwrite that last copy. Returns "restored",
+  // "same", "exists" or "backup" (only the .bak is left).
   restoreText(text) {
     return this._serial(async () => {
       const file = C.parseFile(text);
-      for (const box of [file.keyWrap, file.data]) {
-        C.unb64(box && box.nonce, 12);
-        C.unb64(box && box.ct);
-      }
+      // Lengths too: a cut-off file could never be unlocked, nor deleted.
+      C.unb64(file.keyWrap && file.keyWrap.nonce, C.NONCE_BYTES);
+      C.unb64(file.keyWrap && file.keyWrap.ct, C.KEY_BYTES + C.TAG_BYTES);
+      C.unb64(file.data && file.data.nonce, C.NONCE_BYTES);
+      if (C.unb64(file.data && file.data.ct).length <= C.TAG_BYTES) throw new VaultError("bad-file", "Data too short");
       let here = null;
       try {
         here = await fsp.readFile(this.filePath, "utf8");
@@ -804,6 +807,13 @@ class VaultSession {
         try { current = C.parseFile(here); } catch { /* unreadable: still not replaced */ }
         const same = !!current && !!current.data && current.data.ct === file.data.ct;
         return same ? "same" : "exists";
+      }
+      if (this.state === "unlocked" || this.state === "reprompt") return "exists";
+      try {
+        await fsp.access(this.filePath + ".bak");
+        return "backup";
+      } catch (e) {
+        if (!e || e.code !== "ENOENT") throw e;
       }
       await writeAtomic(this.filePath, C.serializeFile(file));
       this.lock();

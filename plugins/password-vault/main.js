@@ -417,6 +417,7 @@ module.exports = {
           }
           if (result === "restored") return "Password vault: restored. Unlock it in the 🔑 Vault tab with the master password it had when exported.";
           if (result === "same") return "Password vault: this PC already has it.";
+          if (result === "backup") return "Password vault: not restored, because this PC still has a backup of an earlier vault (vault.json.bak in the plugin's data folder). Move that file somewhere else, then import again.";
           return "Password vault: not restored, because this PC already has a different vault. To use the one in the file, delete this PC's vault in the Vault tab's ⚙, then import again.";
         },
       });

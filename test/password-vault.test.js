@@ -928,6 +928,22 @@ describe("password-vault in the settings export", () => {
     expect(fs.readFileSync(otherFile(), "utf8")).toBe(before);
   });
 
+  test("leaves a lone .bak alone, and a vault still open in memory", async () => {
+    const text = await exported();
+    const s = makeSession({ filePath: otherFile() });
+    await s.init();
+    await s.create(PW2);
+    await s.saveEntry({ name: "Old", password: "x" });
+    fs.unlinkSync(otherFile());
+    expect(await s.restoreText(text)).toBe("exists");
+    expect(s.listEntries().map((e) => e.name)).toEqual(["Old"]);
+    s.lock();
+    const bak = fs.readFileSync(otherFile() + ".bak", "utf8");
+    expect(await s.restoreText(text)).toBe("backup");
+    expect(fs.existsSync(otherFile())).toBe(false);
+    expect(fs.readFileSync(otherFile() + ".bak", "utf8")).toBe(bak);
+  });
+
   test("a damaged file restores nothing", async () => {
     const text = await exported();
     const s = makeSession({ filePath: otherFile() });
@@ -936,6 +952,11 @@ describe("password-vault in the settings export", () => {
     const noData = JSON.parse(text);
     delete noData.data;
     await rejectsCode(s.restoreText(JSON.stringify(noData)), "bad-file");
+    for (const [box, length] of [["data", 0], ["data", 16], ["keyWrap", 40]]) {
+      const cut = JSON.parse(text);
+      cut[box].ct = Buffer.alloc(length).toString("base64");
+      await rejectsCode(s.restoreText(JSON.stringify(cut)), "bad-file");
+    }
     expect(fs.existsSync(otherFile())).toBe(false);
     expect(s.status().state).toBe("none");
   });

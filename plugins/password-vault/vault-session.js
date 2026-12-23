@@ -774,6 +774,45 @@ class VaultSession {
     });
   }
 
+  // The encrypted file's text, for Export Settings. Needs the vault unlocked,
+  // like backupTo.
+  exportText() {
+    return this._serial(async () => {
+      this._requireUnlocked();
+      return C.serializeFile(await this._readFile());
+    });
+  }
+
+  // Puts an exported vault on a PC that has none. It's checked but not
+  // decrypted: it still needs its own master password. A vault already here is
+  // never replaced. Returns "restored", "same" or "exists".
+  restoreText(text) {
+    return this._serial(async () => {
+      const file = C.parseFile(text);
+      for (const box of [file.keyWrap, file.data]) {
+        C.unb64(box && box.nonce, 12);
+        C.unb64(box && box.ct);
+      }
+      let here = null;
+      try {
+        here = await fsp.readFile(this.filePath, "utf8");
+      } catch (e) {
+        if (!e || e.code !== "ENOENT") throw e;
+      }
+      if (here !== null) {
+        let current = null;
+        try { current = C.parseFile(here); } catch { /* unreadable: still not replaced */ }
+        const same = !!current && !!current.data && current.data.ct === file.data.ct;
+        return same ? "same" : "exists";
+      }
+      await writeAtomic(this.filePath, C.serializeFile(file));
+      this.lock();
+      this.state = "locked";
+      this._slots = file.passkeys;
+      return "restored";
+    });
+  }
+
   deleteVault(password) {
     return this._serial(async () => {
       this._requireUnlocked();

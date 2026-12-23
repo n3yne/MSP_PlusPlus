@@ -23,7 +23,7 @@
       "    less strict needs the master password." +
       "  </p>" +
       '  <p class="settings-description">' +
-      "    <strong>Ctrl+Shift+L</strong> locks the vault from anywhere. It goes into " +
+      "    <strong>Ctrl+Shift+L</strong> locks the vault from anywhere. The vault goes into " +
       "    <strong>Move Settings to Another PC</strong>, still encrypted, only if you tick <strong>Include password vault</strong>. " +
       "    There is no way to recover it if you forget the master password." +
       "  </p>" +

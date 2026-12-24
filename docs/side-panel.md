@@ -56,7 +56,7 @@ Only these places can be changed; the tab bar, address bar and bookmarks bar sta
 
 ## Split view
 
-Drag a tab to the bottom half's row, or right-click it and choose **Move Tab to Bottom**, to show it in a bottom half under the other tabs, for example Notes on top and Solutions below.
+Drag a tab to the bottom half's row, or right-click it and choose **Move Tab to Bottom**, to show it in a bottom half under the other tabs, for example Notes on top and the Assistant below.
 
 - Each half has its own tabs. Drag the bar between them to change how much room each gets; double-click it to even them out.
 - **Move Tab to Top** puts a tab back. The split closes when the bottom half is empty.

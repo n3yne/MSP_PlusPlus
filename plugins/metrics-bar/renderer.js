@@ -73,6 +73,10 @@
   useScraperFor(null);
 
   // --- State ---
+  // The side panel tab's elements, once it exists (app versions with tabs).
+  let panelTab = null;
+  const hasSidePanel = Boolean(stripUi && typeof stripUi.addSidePanelTab === "function");
+  let statusText = "";
   let appSettings = window.pluginAPI.getSettings();
   let metricsPollTimer = null;
   let metricsScraperBusy = false;
@@ -120,10 +124,72 @@
     try { localStorage.setItem(API_STATE_KEY, JSON.stringify(apiState)); } catch { /* storage unavailable */ }
   }
 
-  function apiConnections(settings) {
+  // --- Layout helpers (the same block is in renderer.js and settings.js) ---
+  // ids: every defined metric, in definition order (dashboards, then API connections).
+  function resolveLayout(layout, ids) {
+    const known = new Set(ids);
+    const pick = function (list) {
+      return Array.from(new Set(Array.isArray(list) ? list : [])).filter(function (id) { return known.has(id); });
+    };
+    const bar = pick(layout && layout.bar);
+    const panel = pick(layout && layout.panel);
+    ids.forEach(function (id) {
+      if (!bar.includes(id) && !panel.includes(id)) bar.push(id);
+    });
+    return { bar: Array.from(new Set(bar)), panel: panel };
+  }
+  // Puts id before beforeId, or at the end when beforeId is null.
+  function moveBefore(list, id, beforeId) {
+    if (id === beforeId) return list.slice();
+    const out = list.filter(function (x) { return x !== id; });
+    const at = beforeId === null ? -1 : out.indexOf(beforeId);
+    out.splice(at === -1 ? out.length : at, 0, id);
+    return out;
+  }
+  // Adds to or removes from one place; a metric always keeps at least one.
+  function setPlace(layout, place, id, on) {
+    const other = place === "bar" ? "panel" : "bar";
+    const has = layout[place].includes(id);
+    if (on === has || (!on && !layout[other].includes(id))) return layout;
+    const next = { bar: layout.bar.slice(), panel: layout.panel.slice() };
+    next[place] = on ? next[place].concat(id) : next[place].filter(function (x) { return x !== id; });
+    return next;
+  }
+  function definedMetricIds(settings) {
+    const ids = [];
+    (settings.metricsBarDashboards || []).forEach(function (db) {
+      (db.fields || []).forEach(function (f) { ids.push(f.id); });
+    });
+    (settings.metricsApiConnections || []).forEach(function (c) {
+      (c.metrics || []).forEach(function (m) { ids.push(m.id); });
+    });
+    return ids;
+  }
+  // --- End of layout helpers ---
+
+  function layoutOf(settings) {
+    return resolveLayout(settings.metricsLayout, definedMetricIds(settings));
+  }
+
+  // The metrics on show somewhere, so worth reading: the bar's while the bar is
+  // on, and the side panel tab's while the side panel is.
+  function wantedIds(settings) {
+    const layout = layoutOf(settings);
+    const wanted = new Set(settings.metricsBarEnabled ? layout.bar : []);
+    if (settings.sidePanelEnabled !== false && hasSidePanel) layout.panel.forEach(function (id) { wanted.add(id); });
+    return wanted;
+  }
+
+  // A metric just added, with nothing filled in yet, isn't shown or read.
+  function readyMetrics(c) {
+    return (c.metrics || []).filter(function (m) { return m.path || m.pick || m.mode !== "value"; });
+  }
+
+  // Connections and dashboards with only the metrics in `wanted` (all of them
+  // when it is left out).
+  function apiConnections(settings, wanted) {
     return (settings.metricsApiConnections || []).map(function (c) {
-      // A metric just added, with nothing filled in yet, isn't shown or read.
-      const ready = (c.metrics || []).filter(function (m) { return m.path || m.pick || m.mode !== "value"; });
+      const ready = readyMetrics(c).filter(function (m) { return !wanted || wanted.has(m.id); });
       return Object.assign({}, c, { metrics: ready });
     }).filter(function (c) {
       return c.baseUrl && c.metrics.length > 0;
@@ -134,7 +200,10 @@
   // colour and target edits aren't in it, so they cause no call.
   function connectionSignature(settings, c) {
     const key = (settings.metricsApiKeyHosts || {})[c.id];
-    return JSON.stringify([c.baseUrl, c.auth, key ? key.savedAt : 0, (c.metrics || []).map(function (m) {
+    // All of the connection's metrics, not only the ones on show, so hiding the
+    // bar or moving a card doesn't look like an edit.
+    const full = (settings.metricsApiConnections || []).find(function (x) { return x.id === c.id; }) || c;
+    return JSON.stringify([c.baseUrl, c.auth, key ? key.savedAt : 0, readyMetrics(full).map(function (m) {
       return [m.id, m.path, m.pick, m.mode, m.sumField, m.decimals, m.prefix, m.suffix];
     })]);
   }
@@ -143,17 +212,23 @@
     if (manual) return true;
     const last = apiState[c.id];
     if (!last || last.sig !== connectionSignature(appSettings, c)) return true;
+    // A metric that wasn't on show at the last read.
+    if (last.ids && c.metrics.some(function (m) { return !last.ids.includes(m.id); })) return true;
     return Date.now() - last.at >= (c.intervalMinutes || 30) * 60 * 1000 - API_DUE_SLACK_MS;
   }
 
-  function dashboardsWithFields(settings) {
-    return (settings.metricsBarDashboards || []).filter(function (db) {
-      return db.url && (db.fields || []).length > 0;
+  function dashboardsWithFields(settings, wanted) {
+    return (settings.metricsBarDashboards || []).map(function (db) {
+      const fields = (db.fields || []).filter(function (f) { return !wanted || wanted.has(f.id); });
+      return Object.assign({}, db, { fields: fields });
+    }).filter(function (db) {
+      return db.url && db.fields.length > 0;
     });
   }
 
-  function hasSources(settings) {
-    return dashboardsWithFields(settings).length > 0 || apiConnections(settings).length > 0;
+  // Whether there is anything to read, or with `wanted` left out, anything set up.
+  function hasSources(settings, wanted) {
+    return dashboardsWithFields(settings, wanted).length > 0 || apiConnections(settings, wanted).length > 0;
   }
 
   try {
@@ -403,9 +478,11 @@
   }
 
   // One card. item: { id, label, weeklyTarget, resetsWeekly }.
-  function renderCard(item, sourceText, clickUrl, clickText) {
+  function renderCard(container, item, sourceText, clickUrl, clickText) {
     const card = document.createElement("div");
     card.className = "metrics-card";
+    card.setAttribute("data-id", item.id);
+    card.setAttribute("draggable", "true");
     const valEl = document.createElement("span");
     valEl.className = "metrics-card-value";
     const val = metricsValues[item.id];
@@ -466,23 +543,309 @@
     }
 
     if (tooltipLines.length) card.title = tooltipLines.join("\n");
-    metricsBarItems.appendChild(card);
+    container.appendChild(card);
   }
 
-  function renderMetricsBar() {
-    metricsBarItems.innerHTML = "";
+  // Every card that can be drawn, by metric id.
+  function cardsById() {
+    const cards = new Map();
     (appSettings.metricsBarDashboards || []).forEach(function (db) {
       (db.fields || []).forEach(function (f) {
         const source = metricsSource[f.id] === "api" ? "From the Freshservice API"
           : metricsSource[f.id] === "dashboard" ? "From the dashboard" : "";
-        renderCard(f, source, db.url, "Click to open dashboard");
+        cards.set(f.id, [f, source, db.url, "Click to open dashboard"]);
       });
     });
     apiConnections(appSettings).forEach(function (c) {
       c.metrics.forEach(function (m) {
-        renderCard(m, "From " + (c.name || "an API connection"), isWebAddress(m.clickUrl) ? m.clickUrl : "", "Click to open the page");
+        cards.set(m.id, [m, "From " + (c.name || "an API connection"),
+          isWebAddress(m.clickUrl) ? m.clickUrl : "", "Click to open the page"]);
       });
     });
+    return cards;
+  }
+
+  // The ids drawn in one place ("bar" or "panel"), in order.
+  function shownIds(place, cards) {
+    return layoutOf(appSettings)[place].filter(function (id) { return cards.has(id); });
+  }
+
+  // Draws the bar and the side panel tab. A redraw would end a drag, so one
+  // that comes due during a drag waits for it to finish.
+  function renderMetrics() {
+    if (dragging) {
+      redrawDue = true;
+      return;
+    }
+    const cards = cardsById();
+    const barIds = shownIds("bar", cards);
+    metricsBarItems.innerHTML = "";
+    barIds.forEach(function (id) { renderCard(metricsBarItems, ...cards.get(id)); });
+
+    const barOn = Boolean(appSettings.metricsBarEnabled) && hasSources(appSettings) && barIds.length > 0;
+    if (barOn) metricsBar.classList.add("visible");
+    else metricsBar.classList.remove("visible");
+    if (stripSlot) stripSlot.setVisible(barOn);
+
+    const panelIds = shownIds("panel", cards);
+    if (panelIds.length && !panelTab) createPanelTab();
+    if (!panelTab) return;
+    panelTab.items.innerHTML = "";
+    panelIds.forEach(function (id) { renderCard(panelTab.items, ...cards.get(id)); });
+    panelTab.empty.style.display = panelIds.length ? "none" : "";
+  }
+
+  function setStatus(text) {
+    statusText = text;
+    metricsBarStatus.textContent = text;
+    if (panelTab) panelTab.status.textContent = text;
+  }
+
+  // ===================== Side panel tab =====================
+  // Made the first time a metric is assigned to it; the app can't remove a tab,
+  // so an emptied one says so until the next start.
+  function createPanelTab() {
+    if (!hasSidePanel) return;
+    const tab = window.pluginAPI.ui.addSidePanelTab({
+      id: "metrics", label: "Metrics", icon: "📊", title: "Your metrics", order: 18,
+    });
+    const root = document.createElement("div");
+    root.className = "metrics-panel";
+    const header = document.createElement("div");
+    header.className = "metrics-panel-header";
+    const status = document.createElement("span");
+    status.className = "metrics-bar-status";
+    status.textContent = statusText;
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.className = "metrics-bar-btn";
+    refresh.title = "Refresh metrics now";
+    refresh.textContent = "↻";
+    refresh.addEventListener("click", refreshNow);
+    header.appendChild(status);
+    header.appendChild(refresh);
+    const items = document.createElement("div");
+    items.className = "metrics-panel-items";
+    const empty = document.createElement("div");
+    empty.className = "metrics-panel-empty";
+    empty.textContent = "No metrics here. Right-click a metric in the bar to show it in this tab.";
+    root.appendChild(header);
+    root.appendChild(empty);
+    root.appendChild(items);
+    tab.element.appendChild(root);
+    panelTab = { items: items, empty: empty, status: status };
+    wireCards(items, "panel");
+  }
+
+  // ===================== Layout: drag and menu =====================
+  // Saves only the layout. The app doesn't send a save back to the window that
+  // made it, so the local copy changes first; until the save answers, a
+  // settings change from elsewhere may still carry the old layout.
+  let pendingLayout = null;
+  let savedLayout = null;
+  let layoutSaves = 0;
+
+  function saveLayout(next) {
+    if (!layoutSaves) savedLayout = appSettings.metricsLayout;
+    layoutSaves++;
+    pendingLayout = next;
+    applySettings(Object.assign({}, appSettings, { metricsLayout: next }));
+    const done = function (ok) {
+      layoutSaves--;
+      if (ok) savedLayout = next;
+      if (layoutSaves) return;
+      pendingLayout = null;
+      if (!ok) {
+        applySettings(Object.assign({}, appSettings, { metricsLayout: savedLayout }));
+        setStatus("Couldn't save the layout");
+      }
+    };
+    let result;
+    try { result = window.backupAPI.saveSettings({ metricsLayout: next }); } catch { result = Promise.reject(); }
+    Promise.resolve(result).then(
+      function (r) { done(!r || r.success !== false); },
+      function () { done(false); }
+    );
+  }
+
+  // Moves id before beforeId (null: to the end) in one place.
+  function reorder(place, id, beforeId) {
+    const layout = layoutOf(appSettings);
+    const list = moveBefore(layout[place], id, beforeId);
+    if (list.join("\n") === layout[place].join("\n")) return;
+    const next = { bar: layout.bar, panel: layout.panel };
+    next[place] = list;
+    saveLayout(next);
+  }
+
+  let dragging = null; // { place, id }
+  let redrawDue = false;
+
+  function cardOf(e) {
+    const t = e.target;
+    return t && t.closest ? t.closest(".metrics-card") : null;
+  }
+
+  function endDrag() {
+    clearMarker();
+    if (!dragging) return;
+    dragging = null;
+    if (redrawDue) {
+      redrawDue = false;
+      renderMetrics();
+    }
+  }
+
+  // The id a drop goes in front of (null: the end), or undefined for no move.
+  // Worked out from where the cards are, so the gaps between them count too.
+  function dropTarget(container, place, e) {
+    const cards = Array.from(container.children);
+    const bounds = container.getBoundingClientRect();
+    const next = cards.find(function (card) {
+      const box = card.getBoundingClientRect();
+      // A narrow tab has one card per row, so above or below decides there.
+      if (place === "panel" && bounds.width < box.width * 2) return e.clientY < box.top + box.height / 2;
+      if (e.clientY < box.top) return true;
+      return e.clientY <= box.top + box.height && e.clientX < box.left + box.width / 2;
+    });
+    const before = next ? next.getAttribute("data-id") : null;
+    const at = cards.findIndex(function (c) { return c.getAttribute("data-id") === dragging.id; });
+    // In front of itself or of the card already after it changes nothing.
+    const following = cards[at + 1] ? cards[at + 1].getAttribute("data-id") : null;
+    return before === dragging.id || (at !== -1 && before === following) ? undefined : before;
+  }
+
+  // A line on the card a drop would go in front of, or after the last card.
+  let marked = null;
+
+  function clearMarker() {
+    if (!marked) return;
+    marked.card.classList.remove(marked.className);
+    marked = null;
+  }
+
+  function showMarker(container, before) {
+    clearMarker();
+    if (before === undefined) return;
+    const cards = Array.from(container.children);
+    const card = before === null ? cards[cards.length - 1]
+      : cards.find(function (c) { return c.getAttribute("data-id") === before; });
+    if (!card) return;
+    marked = { card: card, className: before === null ? "metrics-drop-after" : "metrics-drop-before" };
+    card.classList.add(marked.className);
+  }
+
+  function wireCards(container, place) {
+    container.addEventListener("dragstart", function (e) {
+      const card = cardOf(e);
+      // Customize Layout drags the whole bar, not a card in it.
+      if (!card || document.body.classList.contains("layout-editing")) return;
+      dragging = { place: place, id: card.getAttribute("data-id") };
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", dragging.id);
+      }
+    });
+    container.addEventListener("dragover", function (e) {
+      if (!dragging || dragging.place !== place) return;
+      e.preventDefault();
+      showMarker(container, dropTarget(container, place, e));
+    });
+    container.addEventListener("dragleave", function (e) {
+      if (!e.relatedTarget || !container.contains(e.relatedTarget)) clearMarker();
+    });
+    container.addEventListener("drop", function (e) {
+      if (!dragging || dragging.place !== place) return;
+      e.preventDefault();
+      const id = dragging.id;
+      const before = dropTarget(container, place, e);
+      clearMarker();
+      // The redraw below replaces the card, so its dragend may never arrive.
+      dragging = null;
+      redrawDue = false;
+      if (before !== undefined) reorder(place, id, before);
+      renderMetrics();
+    });
+    container.addEventListener("dragend", endDrag);
+    container.addEventListener("contextmenu", function (e) {
+      const card = cardOf(e);
+      if (!card || document.body.classList.contains("layout-editing")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      showMenu(place, card.getAttribute("data-id"), e.clientX, e.clientY);
+    });
+  }
+
+  // Clicks in a web page never reach this document, so a backdrop over the
+  // window catches the click that closes the menu.
+  let menu = null;
+
+  function hideMenu() {
+    if (!menu) return;
+    menu.backdrop.remove();
+    menu.element.remove();
+    menu = null;
+  }
+
+  function menuEntries(place, id) {
+    const layout = layoutOf(appSettings);
+    const toggle = function (target, label) {
+      const on = layout[target].includes(id);
+      const other = target === "bar" ? "panel" : "bar";
+      return {
+        label: (on ? "✓ " : "\u2003 ") + label,
+        disabled: on && !layout[other].includes(id),
+        run: function () { saveLayout(setPlace(layoutOf(appSettings), target, id, !on)); },
+      };
+    };
+    const ids = shownIds(place, cardsById());
+    const at = ids.indexOf(id);
+    const entries = [toggle("bar", "Metrics bar")];
+    if (hasSidePanel) entries.push(toggle("panel", "Side panel tab"));
+    entries.push(null);
+    entries.push({
+      label: "Move earlier", disabled: at <= 0,
+      run: function () { reorder(place, id, ids[at - 1]); },
+    });
+    entries.push({
+      label: "Move later", disabled: at === -1 || at >= ids.length - 1,
+      // The same as moving the next card in front of this one.
+      run: function () { reorder(place, ids[at + 1], id); },
+    });
+    return entries;
+  }
+
+  function showMenu(place, id, x, y) {
+    hideMenu();
+    const backdrop = document.createElement("div");
+    backdrop.className = "metrics-menu-backdrop";
+    backdrop.addEventListener("mousedown", function (e) { e.preventDefault(); hideMenu(); });
+    backdrop.addEventListener("contextmenu", function (e) { e.preventDefault(); hideMenu(); });
+    const element = document.createElement("div");
+    element.className = "context-menu visible metrics-menu";
+    menuEntries(place, id).forEach(function (entry) {
+      const item = document.createElement("div");
+      if (!entry) {
+        item.className = "context-menu-separator";
+      } else {
+        item.className = "context-menu-item" + (entry.disabled ? " disabled" : "");
+        item.textContent = entry.label;
+        if (!entry.disabled) item.addEventListener("click", function () { hideMenu(); entry.run(); });
+      }
+      element.appendChild(item);
+    });
+    document.body.appendChild(backdrop);
+    document.body.appendChild(element);
+    // Kept inside the window.
+    const width = element.offsetWidth || 200;
+    const height = element.offsetHeight || 130;
+    element.style.left = Math.max(0, Math.min(x, (window.innerWidth || x + width) - width)) + "px";
+    element.style.top = Math.max(0, Math.min(y, (window.innerHeight || y + height) - height)) + "px";
+    menu = { backdrop: backdrop, element: element };
+  }
+
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") hideMenu(); });
   }
 
   function localDateString(d) {
@@ -558,7 +921,10 @@
       const startedAt = Date.now();
       let res;
       try {
-        res = await window.pluginAPI.invoke("metrics-bar", "api-read", { connectionId: c.id, vars: vars, manual: manual });
+        res = await window.pluginAPI.invoke("metrics-bar", "api-read", {
+          connectionId: c.id, vars: vars, manual: manual,
+          metricIds: c.metrics.map(function (m) { return m.id; }),
+        });
       } catch {
         res = { requested: false, error: "restart MSP++ to finish updating the Metrics Bar" };
       }
@@ -582,7 +948,15 @@
       });
       // Only a real call starts the wait for the next one; a missing key, say,
       // is checked again on the next pass at no cost.
-      if (res.requested) apiState[c.id] = { at: startedAt, sig: sig, errors: errors };
+      if (res.requested) {
+        // Errors of metrics that weren't read this time still stand.
+        const kept = Object.assign({}, (apiState[c.id] || {}).errors);
+        c.metrics.forEach(function (m) { delete kept[m.id]; });
+        apiState[c.id] = {
+          at: startedAt, sig: sig, errors: Object.assign(kept, errors),
+          ids: c.metrics.map(function (m) { return m.id; }),
+        };
+      }
     }
     saveApiState();
     try { localStorage.setItem("fspp-metrics-cache", JSON.stringify(metricsCache)); } catch { /* storage unavailable */ }
@@ -591,24 +965,25 @@
 
   async function scrapeMetrics(manual) {
     if (metricsScraperBusy) return;
-    if (!hasSources(appSettings)) return;
-    const dashboards = dashboardsWithFields(appSettings);
+    const wanted = wantedIds(appSettings);
+    if (!hasSources(appSettings, wanted)) return;
+    const dashboards = dashboardsWithFields(appSettings, wanted);
 
     metricsScraperBusy = true;
-    if (resetForNewWeek()) renderMetricsBar();
-    const connections = apiConnections(appSettings).filter(function (c) { return isDue(c, manual); });
+    if (resetForNewWeek()) renderMetrics();
+    const connections = apiConnections(appSettings, wanted).filter(function (c) { return isDue(c, manual); });
     if (!dashboards.length && !connections.length) {
       metricsScraperBusy = false;
       return;
     }
-    metricsBarStatus.textContent = "Refreshing…";
+    setStatus("Refreshing…");
     let anySuccess = false;
 
     try {
       // API connections are quick, so their cards are drawn before any dashboard loads.
       if (connections.length) {
         if (await readConnections(connections, manual === true)) anySuccess = true;
-        renderMetricsBar();
+        renderMetrics();
       }
 
       // 1. Fields with a Freshservice API query: ask the API first.
@@ -634,7 +1009,10 @@
           // added in Settings during a refresh is picked up.
           const currentFields = function () {
             const live = (appSettings.metricsBarDashboards || []).find(function (d) { return d.id === db.id; });
-            return (live ? (live.fields || []) : db.fields).filter(function (f) { return !api.done.has(f.id); });
+            const onShow = wantedIds(appSettings);
+            // A metric hidden mid-pass is still read, or the read would wait for it.
+            return (live ? (live.fields || []) : db.fields)
+              .filter(function (f) { return (onShow.has(f.id) || wanted.has(f.id)) && !api.done.has(f.id); });
           };
           const results = await readUntilSettled(
             function () { return metricsScraperWebview.executeJavaScript(buildMetricsScrapeScript(currentFields())); },
@@ -685,13 +1063,13 @@
 
       const now = new Date();
       const shown = dashboards.reduce(function (all, db) { return all.concat(db.fields || []); }, [])
-        .concat(apiConnections(appSettings).reduce(function (all, c) { return all.concat(c.metrics); }, []));
+        .concat(apiConnections(appSettings, wanted).reduce(function (all, c) { return all.concat(c.metrics); }, []));
       const staleCount = shown.filter(function (f) { return metricsStale.has(f.id); }).length;
-      metricsBarStatus.textContent = anySuccess
+      setStatus(anySuccess
         ? "Updated " + now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) +
           (staleCount ? " (" + staleCount + " not refreshed)" : "")
-        : "Refresh failed";
-      renderMetricsBar();
+        : "Refresh failed");
+      renderMetrics();
     } finally {
       metricsScraperBusy = false;
     }
@@ -765,14 +1143,14 @@
     clearTimeout(metricsPollTimer);
     const intervalMs = (appSettings.metricsBarInterval || 15) * 60 * 1000;
     metricsPollTimer = setTimeout(function () {
-      if (appSettings.metricsBarEnabled && hasSources(appSettings)) {
+      if (hasSources(appSettings, wantedIds(appSettings))) {
         if (metricsAway.away) {
           // Locked or asleep: skip this read, keep the timer going, read once on return.
           metricsReadMissed = true;
           scheduleNextMetricsPoll();
           return;
         }
-        scrapeMetrics().finally(scheduleNextMetricsPoll);
+        scrapeMetrics().finally(afterPass);
       }
     }, intervalMs);
   }
@@ -784,14 +1162,18 @@
       return;
     }
     metricsRescheduleNeeded = false;
-    scrapeMetrics().finally(function () {
-      if (metricsRescheduleNeeded) {
-        metricsRescheduleNeeded = false;
-        startMetricsPoll();
-      } else {
-        scheduleNextMetricsPoll();
-      }
-    });
+    scrapeMetrics().finally(afterPass);
+  }
+
+  // Every pass ends here: read again if something came on show while it ran,
+  // otherwise wait for the next one.
+  function afterPass() {
+    if (metricsScraperBusy) return;
+    if (metricsRescheduleNeeded) startMetricsPoll();
+    else {
+      stopMetricsPoll();
+      if (hasSources(appSettings, wantedIds(appSettings))) scheduleNextMetricsPoll();
+    }
   }
 
   function stopMetricsPoll() {
@@ -817,61 +1199,70 @@
   }
 
   function applyMetrics(settings) {
-    const metricsActive = settings.metricsBarEnabled && hasSources(settings);
-    if (metricsActive) {
-      metricsBar.classList.add("visible");
-      if (stripSlot) stripSlot.setVisible(true);
-      applyInitialValues(settings);
-      renderMetricsBar();
-      startMetricsPoll();
-    } else {
-      metricsBar.classList.remove("visible");
-      if (stripSlot) stripSlot.setVisible(false);
-      stopMetricsPoll();
-    }
+    applyInitialValues(settings);
+    renderMetrics();
+    if (hasSources(settings, wantedIds(settings))) startMetricsPoll();
+    else stopMetricsPoll();
   }
 
-  // The settings that decide what the bar shows and how it reads its numbers:
-  // the plugin's own (they all start with "metrics") and the Freshservice API
-  // connection used for counts.
+  // The settings that decide how the numbers are read: the plugin's own (they
+  // all start with "metrics") and the Freshservice API connection used for
+  // counts. Where the cards go is not one of them.
   function metricsSettingsSignature(settings) {
     const relevant = {};
     Object.keys(settings || {}).sort().forEach(function (key) {
+      if (key === "metricsLayout" || key === "metricsBarEnabled") return;
       if (key.indexOf("metrics") === 0 || key.indexOf("fsApi") === 0) relevant[key] = settings[key];
     });
     return JSON.stringify(relevant);
   }
 
-  window.pluginAPI.events.on("settings:changed", function (settings) {
-    const changed = metricsSettingsSignature(settings) !== metricsSettingsSignature(appSettings);
+  // Where the cards go and which places are on.
+  function placesSignature(settings) {
+    return JSON.stringify([settings.metricsLayout, settings.metricsBarEnabled, settings.sidePanelEnabled]);
+  }
+
+  // Takes new settings. Reads again only when what is read changed or a metric
+  // came on show; a reorder or a hidden bar just redraws.
+  function applySettings(settings) {
+    const before = appSettings;
     appSettings = settings;
-    // Every settings save arrives here (theme, side panel, another plugin). Only
-    // reload the dashboards when something the bar uses actually changed.
-    if (changed) applyMetrics(settings);
+    const had = wantedIds(before);
+    const wanted = wantedIds(settings);
+    const gained = Array.from(wanted).some(function (id) { return !had.has(id); });
+    if (gained || metricsSettingsSignature(settings) !== metricsSettingsSignature(before)) {
+      applyMetrics(settings);
+    } else if (placesSignature(settings) !== placesSignature(before)) {
+      renderMetrics();
+      if (!hasSources(settings, wanted)) stopMetricsPoll();
+    }
+  }
+
+  window.pluginAPI.events.on("settings:changed", function (settings) {
+    // Every settings save arrives here (theme, side panel, another plugin).
+    // What a failed save goes back to: the layout the app has now.
+    if (pendingLayout && settings.metricsLayout) savedLayout = settings.metricsLayout;
+    applySettings(pendingLayout ? Object.assign({}, settings, { metricsLayout: pendingLayout }) : settings);
   });
 
-  btnMetricsRefresh.addEventListener("click", function () {
+  function refreshNow() {
     if (metricsScraperBusy) {
       metricsRefreshQueued = true;
       metricsRefreshQueuedManual = true;
-      metricsBarStatus.textContent = "Refreshing… (again after this pass)";
+      setStatus("Refreshing… (again after this pass)");
       return;
     }
     stopMetricsPoll();
-    scrapeMetrics(true).finally(function () {
-      if (appSettings.metricsBarEnabled && hasSources(appSettings)) {
-        scheduleNextMetricsPoll();
-      }
-    });
-  });
+    scrapeMetrics(true).finally(afterPass);
+  }
+  btnMetricsRefresh.addEventListener("click", refreshNow);
 
   btnMetricsHide.addEventListener("click", function () {
-    const updated = Object.assign({}, appSettings, { metricsBarEnabled: false });
     // Send only the changed key: this copy of the settings can be out of date.
     window.backupAPI.saveSettings({ metricsBarEnabled: false });
-    appSettings = updated;
-    applyMetrics(updated);
+    applySettings(Object.assign({}, appSettings, { metricsBarEnabled: false }));
   });
 
+  wireCards(metricsBarItems, "bar");
   applyMetrics(appSettings);
 })();

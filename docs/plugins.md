@@ -96,6 +96,7 @@ Every plugin must have a `manifest.json` at its root:
 | `requires` | No | Ids of other plugins this one needs, such as `["ai-features"]`. Installing it from the directory installs those too. |
 | `credentials` | No | Setting names that hold secrets, e.g. `["myApiKey"]` (`/^[a-z][A-Za-z0-9]{0,40}$/`). Your settings transformer should encrypt `myApiKey` with `api.encryptCredential` into `myApiKeyEncrypted` and delete the plain value. The app then keeps the encrypted value out of renderer processes (they see a `myApiKeySet` boolean instead), preserves it across saves that don't include a new key, refuses to save a new key it can't encrypt, and deletes it when settings are saved with `myApiKeyRemove: true`. A plain-text key is never written to `settings.json` (a key that couldn't be encrypted stays in memory only until the next settings save or restart). |
 | `credentialBindings` | No | App 0.9.0+. Other settings tied to a credential, by exact name: `{ "myApiKey": ["myApiKeyHost"] }` (up to 5 per credential, `/^[a-z][A-Za-z0-9]{0,60}$/`, each starting with the credential's name, never another credential's own setting). When the plugin is removed with "Also delete its saved data", MSP++ deletes the credential's four settings (`myApiKey`, `…Encrypted`, `…Set`, `…Remove`) and these, and nothing else. Older apps ignore the field. |
+| `notificationSounds` | No | *App 0.9.3+.* The kinds of notification the plugin sounds, as `[{ "id", "label", "default", "offSetting"? }]` (up to 10; `id` is `/^[a-z0-9-]{1,40}$/`). Each gets a menu in Settings → Notifications. `default` is `chime`, `bell`, `two-tone`, `alert`, `knock`, `ping`, `soft` or `rise`. `offSetting` names a boolean setting of the plugin's own: while it is `false` and the person hasn't picked a sound, there is none. Older apps ignore the field. |
 | `sensitiveSettings` | No | *App 0.8.3+.* Settings that a settings import must point out before changing, as `{ "settingName": "Label" }` (up to 10), for example one that sends page loads to another host. When an imported file would set one to a new value, the import prompt lists it with its new value and offers **Import Without These**. |
 
 > **ID rules:** Use only lowercase letters, digits, hyphens, and underscores. Path-traversal characters (`../`, `/`, `\`) cause the plugin to be rejected at load time.
@@ -572,6 +573,8 @@ window.pluginAPI.ui.notify({
 });
 ```
 
+**Sounds** (app 0.9.3+; test `window.pluginAPI.ui.notificationSounds`). `opts.sound` is one of your `notificationSounds` as `"<plugin id>:<id>"`; it plays even when a notification of that `type` is already listed. Without it (or with one that isn't declared), a new entry plays **Other plugin messages**. `opts.quiet: true` plays nothing. The app plays one sound per 2 seconds, so make your own desktop notification `silent: true` when the app has sounds. One exception for older plugins: with no `sound`, a `type` starting `ticket-reply-` or `follow-up-` plays nothing.
+
 #### `window.pluginAPI.ui.confirm(message, options?)`
 
 Shows the app's confirm dialog (use it instead of `window.confirm()`, which loses focus to the web page). Resolves `true` or `false`. Pass `{ defaultYes: true }` to focus **Yes**.
@@ -791,6 +794,10 @@ Adds a nav button and a content panel `<div>` to the Settings window.
 - `setupFn(panel)` — called once immediately with the panel's empty content `HTMLElement`; populate and attach listeners here
 
 Every plugin's tab starts with an **Enabled** switch and the plugin's badges, added by the app above your content; it's the same switch as in the Plugins list. You don't need to add an on/off switch for the plugin itself. A plugin without a `settings.js`, or one that is turned off, still gets a tab with that switch and a short message such as "There's nothing to configure for this plugin."
+
+#### `pluginSettingsAPI.openPage(target)` and `pluginSettingsAPI.playNotificationSound(key)`
+
+*App 0.9.3+.* `openPage({ panel: "notifications" })` moves Settings to that page. `playNotificationSound("my-plugin:due")` plays what a notification of that kind would, for a test button.
 
 #### `pluginSettingsAPI.getSettings()`
 

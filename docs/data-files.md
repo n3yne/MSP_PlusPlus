@@ -44,6 +44,13 @@ The folder is still called `note-backups` from before Note Backup became a plugi
 | `legacy-import.json` | R W | Which ConnectWise Manage++ notes have already been imported. |
 | `autosave.json.corrupt-<time>` | W | A copy of `autosave.json`, written only if it couldn't be read. |
 
+## Added notification sounds: `DATA\sounds\`
+
+| File | Access | What it holds |
+|---|---|---|
+| `<id>.wav`, `.mp3`, `.m4a` | R W D | Sound files you added in Settings → Notifications (copies; the originals aren't touched). |
+| `sounds.json`, `sounds.json.bak` | R W | Their names. The `.bak` copy is used if the file is damaged, and the damaged one is kept as `sounds.corrupt-<time>.json`. |
+
 ## ConnectWise Manage++ import (read only)
 
 At startup, Note Backup copies notes from ConnectWise Manage++ if it was used on the same computer. It reads `autosave.json` and the ticket folders in:

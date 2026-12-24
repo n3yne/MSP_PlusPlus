@@ -538,7 +538,7 @@ describe("metrics bar API connections", () => {
     const settings = apiSettings();
     settings.metricsApiConnections[0].metrics[0].resetsWeekly = true;
     const friday = new Date(2026, 10, 13, 16, 0).getTime();
-    const invoke = jest.fn(async () => ({ requested: false, paused: true, results: {} }));
+    const invoke = jest.fn(async () => ({ requested: false, error: "the server answered 503; trying again at 09:00", results: {} }));
     const t = setup({
       settings, reads: [{}], invoke,
       cached: { "am-1": { value: "12", ts: friday } },
@@ -547,5 +547,7 @@ describe("metrics bar API connections", () => {
     await jest.advanceTimersByTimeAsync(100);
     expect(t.cache()["am-1"].value).toBe("0");
     expect(invoke).toHaveBeenCalledTimes(1);
+    // The 0 wasn't read from the API, so the paused card says so.
+    expect(t.items.children[0].children[2].title).toMatch(/trying again/);
   });
 });

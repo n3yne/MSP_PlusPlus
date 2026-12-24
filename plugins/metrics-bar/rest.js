@@ -22,9 +22,14 @@ const FORBIDDEN_HEADERS = new Set([
   "keep-alive", "upgrade", "te", "trailer", "proxy-authorization", "proxy-connection",
 ]);
 const QUERY_NAME = /^[A-Za-z0-9_.[\]-]+$/;
-// Address parameters that usually hold a key. Typed into the address they would
-// sit in settings.json in plain text and be exported.
-const KEY_PARAMS = new Set(["api_key", "apikey", "token", "access_token", "key", "secret", "password", "sig"]);
+// Address parameters that usually hold a key (compared without "-" and "_").
+// Typed into the address they would sit in settings.json in plain text and be exported.
+const KEY_PARAMS = new Set([
+  "apikey", "xapikey", "subscriptionkey", "ocpapimsubscriptionkey", "token", "accesstoken", "authtoken",
+  "apitoken", "key", "secret", "clientsecret", "password", "sig",
+]);
+// "code" is often a harmless filter, but Azure Functions keys are long values under it.
+const LONG_CODE = 20;
 
 function isObject(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -53,9 +58,12 @@ function keyParameter(address) {
   const start = q.indexOf("?");
   if (start === -1) return null;
   for (const part of q.slice(start + 1).split("&")) {
-    let name = part.split("=")[0];
+    const equals = part.indexOf("=");
+    let name = equals === -1 ? part : part.slice(0, equals);
     try { name = decodeURIComponent(name); } catch { /* keep as typed */ }
-    if (KEY_PARAMS.has(name.toLowerCase())) return name;
+    const plain = name.toLowerCase().replace(/[-_]/g, "");
+    if (KEY_PARAMS.has(plain)) return name;
+    if (plain === "code" && equals !== -1 && part.length - equals - 1 >= LONG_CODE && !part.includes("{")) return name;
   }
   return null;
 }
@@ -139,6 +147,11 @@ function connectionsError(list) {
   return null;
 }
 
+// False for a metric just added, with nothing that says what to read.
+function isReady(metric) {
+  return Boolean(metric.path || metric.pick || metric.mode !== "value");
+}
+
 function needsNewerVersion(connection) {
   return !AUTH_TYPES.includes(connection && connection.auth && connection.auth.type);
 }
@@ -158,9 +171,17 @@ function buildUrl(baseUrl, path, vars) {
   let joined = String(baseUrl);
   const rest = String(path || "");
   if (rest) {
-    joined = joined.replace(/\/+$/, "");
-    if (rest.startsWith("?")) joined += joined.includes("?") ? "&" + rest.slice(1) : rest;
-    else joined += rest.startsWith("/") ? rest : "/" + rest;
+    if (rest.startsWith("?")) {
+      // More parameters, added after any the base address has.
+      joined += joined.includes("?") ? "&" + rest.slice(1) : rest;
+    } else {
+      // A path goes before the base address's own query, which is kept.
+      const at = joined.indexOf("?");
+      const query = at === -1 ? "" : joined.slice(at + 1);
+      joined = (at === -1 ? joined : joined.slice(0, at)).replace(/\/+$/, "");
+      joined += rest.startsWith("/") ? rest : "/" + rest;
+      if (query) joined += (joined.includes("?") ? "&" : "?") + query;
+    }
   }
   for (const name of ["today", "weekStart", "monthStart"]) {
     if (!joined.includes("{" + name + "}")) continue;
@@ -328,6 +349,7 @@ module.exports = {
   connectionError,
   connectionsError,
   needsNewerVersion,
+  isReady,
   keyParameter,
   originOf,
   buildUrl,

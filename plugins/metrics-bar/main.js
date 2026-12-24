@@ -25,6 +25,10 @@ function findConnection(settings, id) {
   return (settings.metricsApiConnections || []).find(function (c) { return c.id === id; }) || null;
 }
 
+function clock(time) {
+  return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 function hostOf(origin) {
   return origin.replace(/^https?:\/\//, "");
 }
@@ -125,9 +129,11 @@ module.exports = {
   },
 
   init: function (api) {
-    // Pauses are per server, so two connections to one server share them.
+    // A 429 is about the whole server, so connections to it share that pause.
+    // Other errors pause only the connection or address that had them.
     const limited = new Map();   // origin -> time a 429 pause ends
-    const backoff = new Map();   // origin -> { failures, until }
+    const waits = new Map();     // connection id -> { signature, failures, until, error }
+    const addressWaits = new Map(); // address + key -> { failures, until, error }
     const refused = new Map();   // connection id -> signature that got a 401 or 403
     const answers = new Map();   // address + key -> { at, data, more }
     let lastTest = 0;
@@ -144,7 +150,8 @@ module.exports = {
           if (secret === null) { delete keys[id]; continue; }
           const connection = findConnection(current, id);
           const origin = connection ? rest.originOf(connection.baseUrl) : "";
-          const encrypted = origin && typeof secret === "string" && secret.trim()
+          // A key is only ever stored for an https server.
+          const encrypted = origin.startsWith("https:") && typeof secret === "string" && secret.trim()
             ? await api.encryptCredential(secret.trim()) : null;
           if (encrypted) keys[id] = { secret: encrypted, origin, savedAt: Date.now() };
           else complete = false;
@@ -187,21 +194,25 @@ module.exports = {
     function limitedError(origin) {
       const until = limited.get(origin);
       if (!until || until <= Date.now()) return null;
-      return "too many requests; waiting until " +
-        new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return "too many requests; waiting until " + clock(until);
     }
 
-    // One GET. Returns { data, more } or { error, status }.
+    // The app's own wording for a failed request. Never anything that could
+    // repeat the address or its key.
+    function plainError(err, secret, fallback) {
+      return err && err.name !== "TypeError" && typeof err.message === "string" && err.message &&
+        !(secret && err.message.includes(secret)) ? err.message.slice(0, 150) : fallback;
+    }
+
+    // One GET. Returns { data, more } or { error, status }; status 0 means the
+    // server didn't give a whole answer.
     async function request(connection, auth, url) {
       const signed = rest.signRequest(url, connection.auth, auth.secret);
       let res;
       try {
         res = await api.fetch(signed.url, Object.assign({ method: "GET", headers: signed.headers }, REQUEST_LIMITS));
       } catch (err) {
-        // Only the app's own wording: a message could repeat the address and its key.
-        const plain = err && err.name !== "TypeError" && typeof err.message === "string" &&
-          !(auth.secret && err.message.includes(auth.secret)) ? err.message.slice(0, 150) : "the request failed";
-        return { error: plain, status: 0 };
+        return { error: plainError(err, auth.secret, "the request failed"), status: 0 };
       }
       if (res.status === 429) {
         limited.set(auth.origin, Date.now() + rest.retryAfterMs(res.headers.get("retry-after"), Date.now()));
@@ -214,18 +225,23 @@ module.exports = {
       try {
         return { data: await res.json(), more: rest.hasNextPage(res.headers.get("link")), status: res.status };
       } catch (err) {
-        return {
-          error: err && err.name === "SyntaxError" ? "the answer wasn't JSON" : "the answer couldn't be read",
-          status: res.status,
-        };
+        if (err && err.name === "SyntaxError") return { error: "the answer wasn't JSON", status: res.status };
+        const error = plainError(err, auth.secret, "the answer couldn't be read");
+        // Too large is about this address, not about the server being down.
+        return { error, status: /too large/.test(error) ? res.status : 0 };
       }
     }
 
-    function noteFailure(origin, intervalMs, startedAt) {
-      const failures = ((backoff.get(origin) || {}).failures || 0) + 1;
+    // The next wait after a server or network error: the interval, doubling up to 4 hours.
+    function nextWait(previous, intervalMs, startedAt, error) {
+      const failures = ((previous && previous.failures) || 0) + 1;
       const wait = Math.min(intervalMs * Math.pow(2, failures - 1), Math.max(MAX_BACKOFF_MS, intervalMs));
       // A little short, so the bar's next due read isn't just inside the pause.
-      backoff.set(origin, { failures, until: startedAt + wait - CACHE_MS });
+      return { failures, until: startedAt + wait - CACHE_MS, error };
+    }
+
+    function waitingError(wait) {
+      return wait.error + "; trying again at " + clock(wait.until);
     }
 
     // Reads every metric of one connection. requested says whether the server
@@ -239,35 +255,53 @@ module.exports = {
       if (auth.error) return { requested: false, error: auth.error, results: {} };
       const limit = limitedError(auth.origin);
       if (limit) return { requested: false, error: limit, results: {} };
+      // An edit to the connection or its key ends both kinds of pause.
       const signature = JSON.stringify([connection, auth.savedAt]);
       if (!manual) {
         if (refused.get(connection.id) === signature) {
           return { requested: false, error: "the server refused the sign-in. Check the key, then click Refresh", results: {} };
         }
-        const wait = backoff.get(auth.origin);
-        if (wait && wait.until > Date.now()) return { requested: false, paused: true, results: {} };
+        const wait = waits.get(connection.id);
+        if (wait && wait.signature === signature && wait.until > Date.now()) {
+          return { requested: false, error: waitingError(wait), results: {} };
+        }
       }
       refused.delete(connection.id);
 
       const startedAt = Date.now();
+      const intervalMs = connection.intervalMinutes * 60 * 1000;
       const results = {};
       const read = new Map(); // address -> answer, for metrics that share one
-      let stop = null;
-      let failed = false;
+      const failed = new Map(); // address key -> error
+      let requested = false;
       let succeeded = false;
+      let stop = null;
+      for (const [key, value] of answers) {
+        if (Date.now() - value.at >= CACHE_MS) answers.delete(key);
+      }
       for (const metric of connection.metrics) {
+        // A metric just added, with nothing filled in yet, isn't worth a call.
+        if (!rest.isReady(metric)) continue;
         const built = rest.buildUrl(connection.baseUrl, metric.path, data.vars);
         if (built.error) { results[metric.id] = { error: built.error }; continue; }
         let answer = read.get(built.url);
         if (!answer && stop) { results[metric.id] = { error: stop }; continue; }
         if (!answer) {
           const key = JSON.stringify([built.url, connection.auth, auth.savedAt]);
+          const wait = addressWaits.get(key);
           const cached = answers.get(key);
-          if (cached && Date.now() - cached.at < CACHE_MS) answer = cached;
-          else {
+          if (cached) {
+            answer = cached;
+            requested = true;
+            succeeded = true;
+          } else if (!manual && wait && wait.until > Date.now()) {
+            answer = { error: waitingError(wait) };
+          } else {
+            requested = true;
             answer = await request(connection, auth, built.url);
             if (!answer.error) {
               succeeded = true;
+              addressWaits.delete(key);
               answers.set(key, { at: Date.now(), data: answer.data, more: answer.more });
               if (answers.size > 50) answers.delete(answers.keys().next().value);
             } else if (answer.status === 429) {
@@ -276,7 +310,7 @@ module.exports = {
               refused.set(connection.id, signature);
               stop = answer.error;
             } else if (answer.status === 0 || answer.status >= 500) {
-              failed = true;
+              failed.set(key, answer.error);
               // A server that didn't answer isn't asked again for the next metric.
               if (answer.status === 0) stop = answer.error;
             }
@@ -285,9 +319,21 @@ module.exports = {
         }
         results[metric.id] = answer.error ? { error: answer.error } : rest.metricValue(answer.data, metric, answer.more);
       }
-      if (failed) noteFailure(auth.origin, connection.intervalMinutes * 60 * 1000, startedAt);
-      else if (succeeded) backoff.delete(auth.origin);
-      return { requested: true, results };
+      // Only the addresses that failed wait, unless nothing at all worked.
+      if (succeeded) {
+        waits.delete(connection.id);
+        for (const [key, error] of failed) {
+          addressWaits.set(key, nextWait(addressWaits.get(key), intervalMs, startedAt, error));
+          if (addressWaits.size > 50) addressWaits.delete(addressWaits.keys().next().value);
+        }
+      } else if (failed.size) {
+        const previous = waits.get(connection.id);
+        waits.set(connection.id, Object.assign(
+          { signature },
+          nextWait(previous && previous.signature === signature ? previous : null, intervalMs, startedAt, failed.values().next().value)
+        ));
+      }
+      return { requested, results };
     });
 
     // Settings' Test button: the values found at one address. Nothing is saved or logged.
@@ -306,7 +352,8 @@ module.exports = {
       const answer = await request(connection, auth, built.url);
       if (answer.error) return { error: answer.error };
       refused.delete(connection.id);
-      backoff.delete(auth.origin);
+      waits.delete(connection.id);
+      addressWaits.delete(JSON.stringify([built.url, connection.auth, auth.savedAt]));
       return Object.assign({ more: answer.more }, rest.listValues(answer.data));
     });
 

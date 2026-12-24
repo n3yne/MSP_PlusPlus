@@ -120,7 +120,10 @@
     Object.keys(appSettings).forEach(function (key) {
       // API keys are saved on their own (saveApiKeys), so a stale copy of
       // anything about them is never sent back.
-      if (key.indexOf("metrics") === 0 && key.indexOf("metricsApiKey") !== 0) patch[key] = appSettings[key];
+      // The API connections have their own save path too (commitConnections).
+      if (key.indexOf("metrics") === 0 && key.indexOf("metricsApiKey") !== 0 && key !== "metricsApiConnections") {
+        patch[key] = appSettings[key];
+      }
     });
     window.pluginSettingsAPI.saveSettings(patch);
   }
@@ -685,6 +688,8 @@
   ];
   // Changes are saved one after another, so none overwrites the one before.
   let apiSaving = Promise.resolve();
+  // The message shown under each connection, kept across redraws.
+  const apiMessages = {};
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -700,28 +705,27 @@
   const RESTART_HINT = "Restart MSP++ to finish updating the Metrics Bar.";
 
   // change(list) edits a copy of the connections. It is saved only when the
-  // result is valid; otherwise say(why) shows the reason. Resolves to true when saved.
+  // result is valid; otherwise say(why) shows the reason and the page goes back
+  // to what is saved. Resolves to true when saved.
   function commitConnections(change, say) {
+    const refuse = function (why) {
+      say(why);
+      renderApiList();
+      return false;
+    };
     const run = apiSaving.then(async function () {
       const list = JSON.parse(JSON.stringify(appSettings.metricsApiConnections || []));
       change(list);
       let checked;
       try { checked = await apiInvoke("api-check", { connections: list }); } catch { checked = { error: RESTART_HINT }; }
-      if (checked && checked.error) {
-        say("✗ " + checked.error);
-        return false;
-      }
+      if (checked && checked.error) return refuse("✗ " + checked.error);
       const result = await window.pluginSettingsAPI.saveSettings({ metricsApiConnections: list });
-      if (result && result.success === false) {
-        say("✗ " + (result.error || "That change couldn't be saved."));
-        return false;
-      }
+      if (result && result.success === false) return refuse("✗ " + (result.error || "That change couldn't be saved."));
       appSettings.metricsApiConnections = list;
       say("");
       return true;
     }).catch(function () {
-      say("✗ That change couldn't be saved.");
-      return false;
+      return refuse("✗ That change couldn't be saved.");
     });
     apiSaving = run;
     return run;
@@ -822,8 +826,11 @@
 
   function buildApiConnection(c, index) {
     const section = el("div", "metrics-dashboard-section");
-    const status = el("span", "metrics-test-status");
-    const say = function (text) { status.textContent = text; };
+    const status = el("span", "metrics-test-status", apiMessages[c.id] || "");
+    const say = function (text) {
+      apiMessages[c.id] = text;
+      status.textContent = text;
+    };
 
     const header = el("div", "metrics-dashboard-header");
     header.appendChild(el("span", "metrics-dashboard-title", "API connection " + (index + 1)));
@@ -868,6 +875,8 @@
       await apiSaving;
       const now = (appSettings.metricsApiConnections || []).find(function (x) { return x.id === c.id; });
       if (!now || !originOf(now.baseUrl)) { say("✗ Enter the base address first."); return; }
+      if (originOf(now.baseUrl).indexOf("https:") !== 0) { say("✗ A key is only sent over https. Use an https:// address."); return; }
+      if (now.auth.type === "none") { say("✗ Choose a sign-in type first."); return; }
       const error = await saveApiKey(c.id, secret);
       if (error) say("✗ " + error);
       else { keyInput.value = ""; say(""); }

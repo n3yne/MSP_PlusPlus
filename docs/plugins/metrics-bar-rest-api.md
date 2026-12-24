@@ -2,7 +2,7 @@
 
 [Docs home](../README.md) › [All plugins](README.md) › [Metrics Bar](metrics-bar.md) › REST APIs
 
-Show numbers from any web API that answers in JSON, next to your dashboard and Freshservice counts. Needs MSP++ 0.9.0 or later and Metrics Bar 0.9.1.0.
+Show numbers from any web API that answers in JSON, next to your dashboard and Freshservice counts. Needs MSP++ 0.9.0 or later and Metrics Bar 0.9.2.0.
 
 ## Using it
 
@@ -10,6 +10,7 @@ Show numbers from any web API that answers in JSON, next to your dashboard and F
 2. Enter a name, the **Base address** (such as `https://api.example.com/v1`) and the **Sign-in** type.
 3. If it needs a key, paste it and click **Save key**.
 4. Click **+ Add Metric**. Enter a label and, under **Address**, the rest of the address, such as `/stats?from={weekStart}`.
+A new metric is read once it has an address, a value path or a **Show** choice other than the value.
 5. Click **Test**. The values in the answer are listed. Click the one you want and its path is filled in under **Value**.
 6. Under **Show**, choose the value itself, the number of items in a list, or the sum of one field in a list.
 
@@ -34,11 +35,11 @@ Connections, addresses, user names and metrics are in `settings.json` and in **E
 ## Limits and known issues
 
 - **Read-only**: only GET requests. No OAuth yet, so services that need a client ID and secret (such as NinjaOne) don't work. No POST, GraphQL, XML or CSV.
-- Keys are only sent over `https`. A plain `http` address works only without a key. A key typed into an address (`?api_key=…`, `?token=…` and the like) is refused: use **Key in the address**.
+- Keys are only sent over `https`. A plain `http` address works only without a key. A key typed into an address (`?api_key=…`, `?token=…`, a long `?code=…` and the like) is refused: use **Key in the address**.
 - At most 5 connections with 10 metrics each. An answer can be up to 2 MB.
 - **Long lists come in pages.** Only the first page is read. When the server says there are more (a `Link` header), a count or sum ends with `+`. Prefer an address that returns a total.
 - Calls happen when the bar checks, so a 15-minute connection under a 60-minute refresh interval is read hourly. **Refresh** reads now, reusing an answer under 60 seconds old. Nothing is called while the screen is locked or the PC is asleep.
-- **Errors:** after "too many requests" (429) the server is left alone for as long as it asks (15 minutes if it doesn't say, at most 24 hours). After a refused sign-in (401 or 403) timed calls stop until you change the connection or key, or click **Refresh**. After a server or network error the wait doubles, up to 4 hours.
+- **Errors:** after "too many requests" (429) the server is left alone for as long as it asks (15 minutes if it doesn't say, at most 24 hours). After a refused sign-in (401 or 403) timed calls stop until you change the connection or key, or click **Refresh**. After a server or network error the failing address waits, doubling each time up to 4 hours; addresses that work carry on. Changing the connection or its key, or clicking **Refresh**, tries again at once.
 - A sign-in type saved by a newer Metrics Bar shows **Needs a newer Metrics Bar** and is not called.
 
 ## See also

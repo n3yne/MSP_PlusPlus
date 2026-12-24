@@ -107,4 +107,7 @@ test("add a connection, save its key, add a metric and pick a tested value", asy
   await base.fire("change");
   await flush();
   expect(saved).toHaveLength(before);
+  // The page goes back to the saved address and keeps the reason on screen.
+  expect(byPlaceholder("https://api.example.com").value).toBe("https://api.example.com/v1");
+  expect(all().some((n) => String(n.textContent).includes("only sent over https"))).toBe(true);
 });

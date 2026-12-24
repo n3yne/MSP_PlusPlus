@@ -64,6 +64,10 @@ describe("metrics bar REST: requests", () => {
       .toEqual({ url: "https://api.example.com/v1/stats?from=2026-12-21" });
     expect(rest.buildUrl("https://api.example.com/v1?org=1", "?a=2", {}))
       .toEqual({ url: "https://api.example.com/v1?org=1&a=2" });
+    expect(rest.buildUrl("https://x.example/v1?tenant=5", "/stats", {}))
+      .toEqual({ url: "https://x.example/v1/stats?tenant=5" });
+    expect(rest.buildUrl("https://x.example/v1?tenant=5", "stats?a=1", {}))
+      .toEqual({ url: "https://x.example/v1/stats?a=1&tenant=5" });
     expect(rest.buildUrl("https://api.example.com", "/x?d={today}", { today: "soon" }).error).toBeDefined();
   });
 
@@ -113,6 +117,11 @@ describe("metrics bar REST: checking settings", () => {
     expect(error({ baseUrl: "https://me:pw@api.example.com" })).toMatch(/password/);
     expect(error({ baseUrl: "https://api.example.com?api_key=abc" })).toMatch(/looks like a key/);
     expect(error({ metrics: [metric({ path: "/x?Token=abc" })] })).toMatch(/looks like a key/);
+    for (const name of ["api-key", "x-api-key", "subscription-key", "auth_token", "apiToken", "client_secret"]) {
+      expect(rest.keyParameter("/x?" + name + "=abc")).toBe(name);
+    }
+    expect(rest.keyParameter("/x?code=" + "a".repeat(40))).toBe("code");
+    expect(rest.keyParameter("/x?code=US")).toBeNull();
   });
 
   test("keeps a sign-in type from a newer version, so going back doesn't reset the list", () => {

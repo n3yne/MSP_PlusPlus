@@ -121,8 +121,12 @@
   }
 
   function apiConnections(settings) {
-    return (settings.metricsApiConnections || []).filter(function (c) {
-      return c.baseUrl && (c.metrics || []).length > 0;
+    return (settings.metricsApiConnections || []).map(function (c) {
+      // A metric just added, with nothing filled in yet, isn't shown or read.
+      const ready = (c.metrics || []).filter(function (m) { return m.path || m.pick || m.mode !== "value"; });
+      return Object.assign({}, c, { metrics: ready });
+    }).filter(function (c) {
+      return c.baseUrl && c.metrics.length > 0;
     });
   }
 
@@ -558,7 +562,7 @@
       } catch {
         res = { requested: false, error: "restart MSP++ to finish updating the Metrics Bar" };
       }
-      if (!res || res.paused) continue;
+      if (!res) continue;
       const results = res.results || {};
       const errors = {};
       c.metrics.forEach(function (m) {

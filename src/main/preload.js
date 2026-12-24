@@ -50,7 +50,11 @@ contextBridge.exposeInMainWorld("backupAPI", {
   clearSitePermissions: () => ipcRenderer.invoke("clear-site-permissions"),
   getSettingsTransferOptions: () => ipcRenderer.invoke("settings-transfer-options"),
   exportSettings: (options) => ipcRenderer.invoke("export-settings", options),
-  importSettings: () => ipcRenderer.invoke("import-settings"),
+  // payload: { password } to unlock the encrypted file picked a moment ago.
+  importSettings: (payload) => ipcRenderer.invoke("import-settings", payload),
+  cancelImportSettings: () => ipcRenderer.invoke("import-settings-cancel"),
+  generateBackupPassword: () => ipcRenderer.invoke("backup-generate-password"),
+  copyBackupPassword: (text) => ipcRenderer.invoke("backup-copy-password", String(text || "")),
   getUpdateStatus: () => ipcRenderer.invoke("get-update-status"),
   copyDiagnostics: () => ipcRenderer.invoke("copy-diagnostics"),
   openLogFolder: () => ipcRenderer.invoke("open-log-folder"),
@@ -120,7 +124,8 @@ contextBridge.exposeInMainWorld("backupAPI", {
   skipPluginSetup: (dontAsk) => ipcRenderer.invoke("plugin-setup-skip", { dontAsk: dontAsk === true }),
   restartAfterPluginSetup: () => ipcRenderer.invoke("plugin-setup-restart"),
   // "Import settings from backup" on the picker.
-  pickSetupBackup: (retry) => ipcRenderer.invoke("plugin-setup-restore-pick", { retry: retry === true }),
+  pickSetupBackup: (retry, password) => ipcRenderer.invoke("plugin-setup-restore-pick",
+    { retry: retry === true, password: typeof password === "string" ? password : undefined }),
   restoreSetupBackup: (choices) => ipcRenderer.invoke("plugin-setup-restore-run", choices),
   cancelSetupBackup: () => ipcRenderer.invoke("plugin-setup-restore-cancel"),
 });

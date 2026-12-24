@@ -360,9 +360,9 @@
             <h3 class="settings-section-title">Move Settings to Another PC</h3>
             <p class="settings-description settings-description-field settings-description-field-spaced">
               Export your settings to a file, then import it in MSP++ on the other PC. The file has your app and
-              plugin settings, bookmarks, canned responses and which plugins you have. API keys and sign-ins are
-              left out: enter them again on the other PC. Importing replaces the settings on this PC, except for
-              its saved API keys. On a new PC, choose Import settings from backup on the Choose your plugins screen
+              plugin settings, bookmarks, canned responses and which plugins you have. API keys go in only if you
+              encrypt the file with a password and tick them; sign-ins never do. Importing replaces the settings
+              on this PC, except for its saved API keys. On a new PC, choose Import settings from backup on the Choose your plugins screen
               to install the plugins too.
             </p>
 
@@ -375,6 +375,23 @@
               <div id="settings-transfer-data-list"></div>
             </div>
 
+            <label class="settings-transfer-data-item">
+              <input type="checkbox" id="transfer-encrypt" /> Encrypt this backup with a password
+            </label>
+            <div id="transfer-password-fields" class="settings-transfer-password" hidden>
+              <input type="password" id="transfer-password" class="settings-input" placeholder="Password" autocomplete="new-password" spellcheck="false" />
+              <input type="password" id="transfer-password-confirm" class="settings-input" placeholder="Confirm password" autocomplete="new-password" spellcheck="false" />
+              <div class="plugin-import-row">
+                <button type="button" id="btn-transfer-show" class="btn-link">Show</button>
+                <button type="button" id="btn-transfer-generate" class="btn-link">Generate</button>
+                <button type="button" id="btn-transfer-copy" class="btn-link" hidden>Copy</button>
+              </div>
+              <p id="transfer-password-message" class="settings-description settings-description-field" role="status"></p>
+              <p class="settings-description settings-description-field">
+                MSP++ can't recover this password. Without it the file can't be imported.
+              </p>
+            </div>
+
             <div class="plugin-import-row settings-update-row">
               <button type="button" id="btn-export-settings" class="btn btn-small btn-secondary">
                 Export Settings…
@@ -383,6 +400,11 @@
                 Import Settings…
               </button>
               <span id="settings-transfer-status" class="plugin-import-status"></span>
+            </div>
+            <div id="transfer-unlock" class="plugin-import-row settings-update-row" hidden>
+              <input type="password" id="transfer-unlock-password" class="settings-input" placeholder="This file's password" autocomplete="off" spellcheck="false" />
+              <button type="button" id="btn-transfer-unlock" class="btn btn-small btn-secondary">Unlock</button>
+              <button type="button" id="btn-transfer-unlock-cancel" class="btn btn-small btn-secondary">Cancel</button>
             </div>
           </div>
 
@@ -517,6 +539,7 @@
     <script src="../shared/plugin-stages.js"></script>
     <script src="../shared/settings-pages.js"></script>
     <script src="../shared/settings-search.js"></script>
+    <script src="../shared/password-strength.js"></script>
     <script src="settings_renderer.js"></script>
   </body>
 </html>

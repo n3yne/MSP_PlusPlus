@@ -59,7 +59,7 @@ Metrics to start with, using **Number of items in a list**: `/alerts` (open aler
 
 ## Data
 
-Connections, addresses, user names, client IDs and metrics are in `settings.json` and in **Export Settings**. Keys are stored encrypted by Windows, tied to the server they were entered for, and are never exported: after restoring on another PC, enter them again. The answer of a call isn't saved or logged; only the values shown are kept.
+Connections, addresses, user names, client IDs and metrics are in `settings.json` and in **Export Settings**. Keys are stored encrypted by Windows, tied to the server they were entered for. They are only exported in a [password-encrypted backup with API keys ticked](../settings.md#encrypt-the-backup-and-take-api-keys-with-it) (app 0.9.3+, Metrics Bar 0.9.2.2+); otherwise, enter them again after restoring on another PC. The answer of a call isn't saved or logged; only the values shown are kept.
 
 ## Limits and known issues
 

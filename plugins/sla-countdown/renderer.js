@@ -594,7 +594,8 @@
         sound: "sla-countdown:" + (overdue ? "overdue" : "close"),
       });
     } else {
-      fresh.forEach(function (x) {
+      // Past due first: only the first sound of a burst plays.
+      fresh.sort(function (a, b) { return a.d.left - b.d.left; }).forEach(function (x) {
         const label = x.t.label || "#" + x.t.id;
         api.ui.notify({
           type: "sla-countdown-" + x.site.id + "-" + x.t.id,

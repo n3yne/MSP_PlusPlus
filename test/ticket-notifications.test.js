@@ -67,6 +67,16 @@ describe("ticket-notifications check", () => {
     expect(notifications.map((n) => [n.ticket.id, n.ticket.watched === true]).sort()).toEqual([[1, false], [2, true]]);
   });
 
+  test("a lagging search result doesn't hide a reply, or make your own ticket a watched one", async () => {
+    const invoke = makeInvoke({
+      tickets: [ticket(1, NOW - 60 * MIN)],
+      watched: [ticket(1, NOW - MIN), ticket(2, NOW - MIN, { responderId: SETTINGS.ticketNotifyAgentId })],
+      conversations: { 1: [conv(10, NOW - MIN)], 2: [conv(20, NOW - MIN)] },
+    });
+    const { notifications } = await tn.check({ invoke, settings: SETTINGS, state, now: () => NOW });
+    expect(notifications.map((n) => [n.ticket.id, n.ticket.watched === true]).sort()).toEqual([[1, false], [2, false]]);
+  });
+
   test("checks watched tickets too, reading one that's also assigned only once", async () => {
     const invoke = makeInvoke({
       tickets: [ticket(1, NOW - MIN)],

@@ -61,7 +61,7 @@
       '    <span class="settings-toggle-slider"></span>' +
       '    <span class="settings-toggle-label">Show desktop notifications</span>' +
       "  </label>" +
-      '  <p class="settings-description">When this is off, new replies only show under the bell.</p>' +
+      '  <p class="settings-description">When this is off, there is no popup; new replies still show under the bell.</p>' +
       '  <p class="settings-description" id="plugin-tn-sound-link" hidden>' +
       "    <a href=\"#\" data-settings-target='{\"panel\":\"notifications\"}'>Choose the sound in Settings → Notifications</a>." +
       "  </p>" +

@@ -147,9 +147,17 @@
     const watched = settings.ticketNotifyWatched === false
       ? { tickets: [] }
       : await readWatched(deps.invoke, sinceMs);
-    // A ticket can be both assigned to you and watched; it counts as yours.
-    const onlyWatched = watched.tickets.map(function (t) { return Object.assign({}, t, { watched: true }); });
-    const byId = new Map(onlyWatched.concat(list.tickets).map(function (t) { return [t.id, t]; }));
+    // A ticket can be both assigned to you and watched; it counts as yours. The
+    // two lists can disagree (search lags), so keep the newer copy.
+    const byId = new Map(list.tickets.map(function (t) { return [t.id, t]; }));
+    for (const t of watched.tickets) {
+      const mine = byId.get(t.id);
+      if (!mine) {
+        byId.set(t.id, Object.assign({}, t, { watched: Number(t.responderId) !== Number(agentId) }));
+      } else if (Date.parse(t.updatedAt) > Date.parse(mine.updatedAt)) {
+        byId.set(t.id, t);
+      }
+    }
 
     // Oldest first, so a check that stops early can carry on from there next time.
     const updated = Array.from(byId.values())
@@ -330,7 +338,9 @@
     const s = settings();
     const looking = document.hasFocus() ? activeTicketId() : null;
     const popups = [];
-    for (const n of notifications) {
+    // Your own tickets first: only the first sound of a burst plays.
+    const mineFirst = notifications.slice().sort(function (a, b) { return Number(!!a.ticket.watched) - Number(!!b.ticket.watched); });
+    for (const n of mineFirst) {
       const id = n.ticket.id;
       const text = describe(n.ticket, n.replies);
       pluginAPI.ui.notify({

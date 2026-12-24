@@ -12,10 +12,10 @@ Everything the app keeps lives in one data folder, called **DATA** below.
 
 | OS | Path |
 |---|---|
-| Windows | `%APPDATA%\MSP++\` (usually `C:\Users\<you>\AppData\Roaming\MSP++\`) |
-| macOS | `~/Library/Application Support/MSP++/` |
+| Windows | `%APPDATA%\msp-pp\` (usually `C:\Users\<you>\AppData\Roaming\msp-pp\`) |
+| macOS | `~/Library/Application Support/msp-pp/` |
 
-If the app was used when it was called Freshservice++, it keeps using the old folder: `%APPDATA%\Freshservice++\` or `%APPDATA%\freshservice-pp\` (and the same names on macOS). It picks the old folder when the MSP++ folder has no `note-backups` subfolder yet and an old one does. Nothing is moved, so an older build pointed at the same folder still works.
+If the app was used when it was called Freshservice++, it keeps using the old folder: `%APPDATA%\Freshservice++\` or `%APPDATA%\freshservice-pp\` (and the same names on macOS). It picks the old folder when the `msp-pp` folder has no `note-backups` subfolder yet and an old one does. Nothing is moved, so an older build pointed at the same folder still works.
 
 Uninstalling MSP++ leaves the data folder in place.
 

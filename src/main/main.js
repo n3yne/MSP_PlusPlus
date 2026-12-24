@@ -37,6 +37,7 @@ const SettingsPages = require("../shared/settings-pages");
 const { createProfileSessions } = require("./profile-sessions");
 const { createTabHistory } = require("./tab-history");
 const TrayStartup = require("./tray-startup");
+const StorePaths = require("./store-paths");
 
 // Whether Ctrl is held, followed from key events (see link-click.js).
 const ctrlKey = createCtrlTracker();
@@ -62,6 +63,16 @@ try {
 }
 log.init(path.join(electron.app.getPath("userData"), "logs"));
 installErrorLogging();
+
+// The Store copy's new files are really in its package folder; open folders
+// there (store-paths.js). Before plugins load, as they use the same shell.
+StorePaths.install({
+  shell: electron.shell,
+  app: electron.app,
+  windowsStore: process.windowsStore === true,
+  execPath: process.execPath,
+  env: process.env,
+});
 
 let mainWindow;
 let updater = null;

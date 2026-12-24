@@ -55,6 +55,9 @@ module.exports = {
     // Generic REST APIs (rest.js). Kept apart from the dashboards: an older
     // version of this plugin would treat a field without a selector as invalid.
     metricsApiConnections: [],
+    // Where each metric shows and in what order: metric ids for the bar and for
+    // the side panel tab. A metric in neither goes at the end of the bar.
+    metricsLayout: { bar: [], panel: [] },
   },
 
   migrateSettings: function (parsed) {
@@ -126,6 +129,15 @@ module.exports = {
         if (typeof b.dayOfWeek !== "number" || !Number.isInteger(b.dayOfWeek) || b.dayOfWeek < 0 || b.dayOfWeek > 6) return false;
         if (typeof b.hours !== "number" || b.hours <= 0 || b.hours > 24) return false;
         if (b.label !== null && b.label !== undefined && (typeof b.label !== "string" || b.label.length > 100)) return false;
+      }
+    }
+    if (s.metricsLayout !== undefined) {
+      const layout = s.metricsLayout;
+      if (typeof layout !== "object" || layout === null || Array.isArray(layout)) return false;
+      for (const list of [layout.bar, layout.panel]) {
+        if (list === undefined) continue;
+        if (!Array.isArray(list) || list.length > 500) return false;
+        if (list.some(function (id) { return typeof id !== "string" || !id || id.length > 50; })) return false;
       }
     }
     if (s.metricsApiConnections !== undefined && rest.connectionsError(s.metricsApiConnections)) return false;
@@ -419,7 +431,10 @@ module.exports = {
       for (const [key, value] of answers) {
         if (Date.now() - value.at >= CACHE_MS) answers.delete(key);
       }
+      // The bar names the metrics on show; without the list, all are read.
+      const only = Array.isArray(data.metricIds) ? new Set(data.metricIds) : null;
       for (const metric of connection.metrics) {
+        if (only && !only.has(metric.id)) continue;
         // A metric just added, with nothing filled in yet, isn't worth a call.
         if (!rest.isReady(metric)) continue;
         const built = rest.buildUrl(connection.baseUrl, metric.path, data.vars);

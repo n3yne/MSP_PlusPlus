@@ -81,6 +81,7 @@
   // Panel element refs — set after addPanel() creates the DOM
   let metricsDashboardsList = null;
   let metricsApiList = null;
+  let metricsPlacesList = null;
   let settingMetricsEnabled = null;
   let settingMetricsInterval = null;
   let settingMetricsProgressEnabled = null;
@@ -100,6 +101,49 @@
   let metricsBlockLabelInput = null;
   let btnMetricsAddBlock = null;
   let metricsBlockList = null;
+
+  // --- Layout helpers (the same block is in renderer.js and settings.js) ---
+  // ids: every defined metric, in definition order (dashboards, then API connections).
+  function resolveLayout(layout, ids) {
+    const known = new Set(ids);
+    const pick = function (list) {
+      return Array.from(new Set(Array.isArray(list) ? list : [])).filter(function (id) { return known.has(id); });
+    };
+    const bar = pick(layout && layout.bar);
+    const panel = pick(layout && layout.panel);
+    ids.forEach(function (id) {
+      if (!bar.includes(id) && !panel.includes(id)) bar.push(id);
+    });
+    return { bar: Array.from(new Set(bar)), panel: panel };
+  }
+  // Puts id before beforeId, or at the end when beforeId is null.
+  function moveBefore(list, id, beforeId) {
+    if (id === beforeId) return list.slice();
+    const out = list.filter(function (x) { return x !== id; });
+    const at = beforeId === null ? -1 : out.indexOf(beforeId);
+    out.splice(at === -1 ? out.length : at, 0, id);
+    return out;
+  }
+  // Adds to or removes from one place; a metric always keeps at least one.
+  function setPlace(layout, place, id, on) {
+    const other = place === "bar" ? "panel" : "bar";
+    const has = layout[place].includes(id);
+    if (on === has || (!on && !layout[other].includes(id))) return layout;
+    const next = { bar: layout.bar.slice(), panel: layout.panel.slice() };
+    next[place] = on ? next[place].concat(id) : next[place].filter(function (x) { return x !== id; });
+    return next;
+  }
+  function definedMetricIds(settings) {
+    const ids = [];
+    (settings.metricsBarDashboards || []).forEach(function (db) {
+      (db.fields || []).forEach(function (f) { ids.push(f.id); });
+    });
+    (settings.metricsApiConnections || []).forEach(function (c) {
+      (c.metrics || []).forEach(function (m) { ids.push(m.id); });
+    });
+    return ids;
+  }
+  // --- End of layout helpers ---
 
   // ==================== Utilities ====================
 
@@ -121,7 +165,9 @@
       // API keys are saved on their own (saveApiKeys), so a stale copy of
       // anything about them is never sent back.
       // The API connections have their own save path too (commitConnections).
-      if (key.indexOf("metrics") === 0 && key.indexOf("metricsApiKey") !== 0 && key !== "metricsApiConnections") {
+      // So does the layout (saveLayout), which the main window also changes.
+      if (key.indexOf("metrics") === 0 && key.indexOf("metricsApiKey") !== 0 && key !== "metricsApiConnections" &&
+          key !== "metricsLayout") {
         patch[key] = appSettings[key];
       }
     });
@@ -673,6 +719,109 @@
 
       renderMetricsFieldsConfig(db.id, fieldsList);
     });
+    renderPlaces();
+  }
+
+  // ==================== Where metrics show ====================
+
+  function saveLayout(next) {
+    appSettings.metricsLayout = next;
+    window.pluginSettingsAPI.saveSettings({ metricsLayout: next });
+  }
+
+  // Every defined metric by id: its label and the dashboard or connection it is from.
+  function metricNames() {
+    const names = new Map();
+    (appSettings.metricsBarDashboards || []).forEach(function (db, i) {
+      (db.fields || []).forEach(function (f) { names.set(f.id, [f.label, "Dashboard " + (i + 1)]); });
+    });
+    (appSettings.metricsApiConnections || []).forEach(function (c) {
+      (c.metrics || []).forEach(function (m) { names.set(m.id, [m.label, c.name || "API connection"]); });
+    });
+    return names;
+  }
+
+  // focusKey: the button to focus again after a move redrew the list.
+  function renderPlaces(focusKey) {
+    if (!metricsPlacesList) return;
+    metricsPlacesList.innerHTML = "";
+    const names = metricNames();
+    const layout = resolveLayout(appSettings.metricsLayout, definedMetricIds(appSettings));
+    let focus = null;
+    if (!names.size) {
+      metricsPlacesList.appendChild(el("div", "metrics-fields-empty", "No metrics yet."));
+      return;
+    }
+    [["bar", "Metrics Bar"], ["panel", "Side panel tab"]].forEach(function (group) {
+      const place = group[0];
+      metricsPlacesList.appendChild(el("div", "settings-field-label metrics-places-title", group[1]));
+      if (place === "panel" && layout.panel.length && appSettings.sidePanelEnabled === false) {
+        metricsPlacesList.appendChild(el("p", "settings-description",
+          "The tab won't show until the Side Panel setting is on."));
+      }
+      if (!layout[place].length) metricsPlacesList.appendChild(el("div", "metrics-fields-empty", "Nothing here."));
+      layout[place].forEach(function (id, index) {
+        const name = names.get(id);
+        const label = name[0] || "(no label)";
+        const row = el("div", "metrics-places-row");
+        const info = el("div", "metrics-field-config-info");
+        info.appendChild(el("span", "metrics-field-config-label", label));
+        info.appendChild(el("span", "metrics-field-config-found", name[1]));
+        row.appendChild(info);
+
+        const inBar = layout.bar.includes(id);
+        const inPanel = layout.panel.includes(id);
+        const select = el("select", "settings-select-input settings-select-sm");
+        select.setAttribute("aria-label", "Show " + label + " in");
+        [["bar", "Metrics Bar"], ["panel", "Side panel tab"], ["both", "Both"]].forEach(function (choice) {
+          const option = el("option", "", choice[1]);
+          option.value = choice[0];
+          select.appendChild(option);
+        });
+        select.value = inBar && inPanel ? "both" : inBar ? "bar" : "panel";
+        select.addEventListener("change", function () {
+          const now = resolveLayout(appSettings.metricsLayout, definedMetricIds(appSettings));
+          // Add before removing, so the metric is never in neither place.
+          let next = now;
+          ["bar", "panel"].forEach(function (p) {
+            if (select.value === p || select.value === "both") next = setPlace(next, p, id, true);
+          });
+          ["bar", "panel"].forEach(function (p) {
+            if (select.value !== p && select.value !== "both") next = setPlace(next, p, id, false);
+          });
+          saveLayout(next);
+          renderPlaces();
+        });
+        row.appendChild(select);
+
+        [["up", "↑", "Move " + label + " up", index - 1], ["down", "↓", "Move " + label + " down", index + 1]]
+          .forEach(function (move) {
+            const button = el("button", "btn btn-small btn-secondary", move[1]);
+            button.type = "button";
+            button.setAttribute("aria-label", move[2]);
+            button.disabled = move[3] < 0 || move[3] >= layout[place].length;
+            const key = place + ":" + id + ":" + move[0];
+            button.addEventListener("click", function () {
+              const now = resolveLayout(appSettings.metricsLayout, definedMetricIds(appSettings));
+              const list = now[place].slice();
+              const at = list.indexOf(id);
+              const to = at + (move[0] === "up" ? -1 : 1);
+              if (at === -1 || to < 0 || to >= list.length) return;
+              const next = { bar: now.bar, panel: now.panel };
+              // Moving down is moving the next one in front of this one.
+              next[place] = move[0] === "up" ? moveBefore(list, id, list[to]) : moveBefore(list, list[to], id);
+              saveLayout(next);
+              renderPlaces(key);
+            });
+            if (key === focusKey && !button.disabled) focus = button;
+            // At the end of the list, focus the other arrow.
+            else if (focusKey && focusKey.indexOf(place + ":" + id + ":") === 0 && !button.disabled && !focus) focus = button;
+            row.appendChild(button);
+          });
+        metricsPlacesList.appendChild(row);
+      });
+    });
+    if (focus && focus.focus) focus.focus();
   }
 
   // ==================== API connections ====================
@@ -738,6 +887,7 @@
       const result = await window.pluginSettingsAPI.saveSettings({ metricsApiConnections: list });
       if (result && result.success === false) return refuse("✗ " + (result.error || "That change couldn't be saved."));
       appSettings.metricsApiConnections = list;
+      renderPlaces();
       say("");
       return true;
     }).catch(function () {
@@ -1127,6 +1277,7 @@
     (appSettings.metricsApiConnections || []).forEach(function (c, i) {
       metricsApiList.appendChild(buildApiConnection(c, i));
     });
+    renderPlaces();
   }
 
   function renderPtoList() {
@@ -1395,7 +1546,7 @@
       '<span class="settings-toggle-slider"></span>' +
       '<span class="settings-toggle-label">Show Metrics Bar</span>' +
       '</label>' +
-      '<p class="settings-description">Show live stats from one or more dashboards (e.g. BrightGauge) above the tab bar.</p>' +
+      '<p class="settings-description">Show live stats from one or more dashboards (e.g. BrightGauge) above the tab bar. Turning this off hides only the bar; metrics in the side panel tab keep updating.</p>' +
       '<div id="plugin-metrics-bar-config" class="metrics-bar-config">' +
       '<div class="settings-field">' +
       '<label class="settings-field-label" for="plugin-setting-metrics-interval">Refresh interval</label>' +
@@ -1500,6 +1651,9 @@
       '<div id="plugin-metrics-api-list"></div>' +
       '<button type="button" id="plugin-btn-metrics-add-api" class="btn btn-small btn-secondary metrics-add-dashboard-btn">+ Add API Connection</button>' +
       '<span id="plugin-metrics-api-status" class="metrics-test-status"></span>' +
+      '<h4 class="settings-field-label metrics-api-title">Where metrics show</h4>' +
+      '<p class="settings-description">Put each metric in the Metrics Bar, in a Metrics side panel tab, or both, and set the order. You can also drag cards, or right-click one.</p>' +
+      '<div id="plugin-metrics-places-list"></div>' +
       '</div>' +
       '</div>';
 
@@ -1525,6 +1679,7 @@
     metricsDashboardsList         = panel.querySelector("#plugin-metrics-dashboards-list");
     const btnMetricsAddDashboard   = panel.querySelector("#plugin-btn-metrics-add-dashboard");
     metricsApiList                = panel.querySelector("#plugin-metrics-api-list");
+    metricsPlacesList             = panel.querySelector("#plugin-metrics-places-list");
     const btnMetricsAddApi        = panel.querySelector("#plugin-btn-metrics-add-api");
     const metricsApiStatus        = panel.querySelector("#plugin-metrics-api-status");
     if (btnMetricsAddApi) {

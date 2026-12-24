@@ -491,7 +491,7 @@ Adds a tab to the side panel (on the right of the window by default; the user ca
 | `label` | Text on the tab. |
 | `icon` | Optional emoji or short text shown before the label. |
 | `title` | Optional tooltip. |
-| `order` | Optional number; lower comes first. Notes uses `10`, Ticket Search `15`, Quick Actions `16`, SLA Countdown `17`, Canned Responses `30`, Time Tracker `40`, Follow-up Reminders `45`, Recent Tickets `50`, Password Vault `60`, the default is `100`. |
+| `order` | Optional number; lower comes first. Notes uses `10`, Ticket Search `15`, Quick Actions `16`, SLA Countdown `17`, Metrics `18`, Canned Responses `30`, Time Tracker `40`, Follow-up Reminders `45`, Recent Tickets `50`, Password Vault `60`, the default is `100`. |
 
 The handle:
 

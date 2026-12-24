@@ -90,6 +90,7 @@
           throw err;
         }
       } catch (err) {
+        idleSoon(); // loading may have opened the audio stream
         console.warn("[Sounds] Couldn't play " + soundId + ":", err && err.message ? err.message : err);
       }
     }

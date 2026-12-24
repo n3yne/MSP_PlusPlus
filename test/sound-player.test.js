@@ -57,6 +57,16 @@ describe("createPlayer", () => {
     warn.mockRestore();
   });
 
+  test("a failed decode still closes the audio stream", async () => {
+    const context = fakeContext();
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const player = createPlayer({ readSound: async () => new Uint8Array([9]), getVolume: () => 70, createContext: () => context });
+    await player.play("custom-0123456789abcdef");
+    jest.advanceTimersByTime(1000);
+    expect(context.suspend).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   test("check gives the length, and rejects what can't be decoded", async () => {
     const player = createPlayer({ getVolume: () => 70, createContext: fakeContext });
     await expect(player.check(new Uint8Array([1]))).resolves.toEqual({ duration: 2 });

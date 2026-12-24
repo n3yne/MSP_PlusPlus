@@ -605,6 +605,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
   // The Store only says whether there is a newer version, not its number, so
   // "Don't remind me" lasts until the installed version changes.
+  // "Hide for now" then the next check lists an update again: sound it once.
+  const soundedAppUpdates = new Set();
+  function updateSoundType(key) {
+    if (soundedAppUpdates.has(key)) return null;
+    soundedAppUpdates.add(key);
+    return "app:update";
+  }
+
   function showStoreUpdateStatus(st) {
     if (st.state === "none") removeUpdateNotification();
     if (st.state !== "available") return;
@@ -617,7 +625,7 @@ document.addEventListener("DOMContentLoaded", function () {
       title: "Update Available",
       desc: `A new version is available in the Microsoft Store. You have v${st.currentVersion}.`,
       action: { label: "Open Microsoft Store", kind: "open-store" },
-    }, "app:update");
+    }, updateSoundType(version));
   }
 
   function showUpdateStatus(st) {
@@ -635,7 +643,7 @@ document.addEventListener("DOMContentLoaded", function () {
         title: `Update Ready: v${st.version}`,
         desc: `MSP++ v${st.version} has been downloaded. Restart now to install it, or it installs the next time you close MSP++.`,
         action: { label: "Restart to Update", kind: "install-update" },
-      }, "app:update");
+      }, updateSoundType("ready:" + st.version));
       return;
     }
     if (st.state !== "available") return;
@@ -656,7 +664,7 @@ document.addEventListener("DOMContentLoaded", function () {
       notif.desc = `A newer version is available. You are running v${st.currentVersion}.` + (hint ? " " + hint : "");
       notif.action = { label: "View Release", kind: "open-url", url: st.releaseUrl };
     }
-    addUniqueNotification(notif, "app:update");
+    addUniqueNotification(notif, updateSoundType(st.version));
   }
 
   window.backupAPI.onAppUpdateStatus(showUpdateStatus);
@@ -666,7 +674,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // once a day. Updates for installed plugins show up here until installed.
 
   let dismissedPluginUpdates = "";
-  let soundedPluginUpdates = "";
+  const soundedPluginUpdates = new Set(); // "id@version"
 
   let movedSounded = false;
 
@@ -762,8 +770,10 @@ document.addEventListener("DOMContentLoaded", function () {
       pendingNotifications.splice(idx, 1);
     }
     if (key && key !== dismissedPluginUpdates) {
-      const soundType = key === soundedPluginUpdates ? null : "app:plugins";
-      soundedPluginUpdates = key;
+      // Installing one of several shortens the list: only something new sounds.
+      const found = updates.map((u) => u.id + "@" + u.version);
+      const soundType = found.some((u) => !soundedPluginUpdates.has(u)) ? "app:plugins" : null;
+      found.forEach((u) => soundedPluginUpdates.add(u));
       const names = updates.map((u) => u.name);
       addUniqueNotification({
         id: notifNextId++,

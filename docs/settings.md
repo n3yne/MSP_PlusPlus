@@ -71,7 +71,7 @@ Each site plugin brings a colour (Freshservice green, ConnectWise Manage orange)
 | **Notification Sounds** | On by default. Off: no notification sounds. Windows Do Not Disturb hides pop-ups but doesn't mute these sounds, so use this switch. |
 | **Volume** | One volume for all of them (default 70%). |
 | A menu for each kind of notification | **None**, a built-in sound (Chime, Bell, Two-tone, Alert, Knock, Ping, Soft, Rise) or one you added. **Play** tries it. Kinds from a plugin that is off aren't listed; your choice is kept. |
-| **Add Sound…** (under Your Sounds) | Adds a WAV, MP3 or M4A file, up to 30 seconds and 5 MB (50 sounds, 50 MB in total). MSP++ keeps its own copy. **Rename** and **Remove** change it; removing one puts the kinds that used it back on their defaults. |
+| **Add Sound…** (under Your Sounds) | Adds a WAV, MP3 or M4A file, up to 30 seconds and 5 MB (50 sounds, 50 MB in total). MSP++ keeps its own copy. **Rename** and **Remove** change it; removing one puts the kinds that used it back on their default settings. |
 
 The kinds, and what each plays at first:
 

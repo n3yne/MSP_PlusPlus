@@ -39,7 +39,10 @@
     let sounds = [];
     let renaming = null; // sound id
     let removing = null; // sound id
+    let renameDraft = "";
     let drawnTypes = "";
+    const selects = new Map(); // type key -> its menu
+    const rowButtons = new Map(); // "<sound id>:rename|remove" -> the button
 
     function element(tag, className, text) {
       const el = document.createElement(tag);
@@ -76,13 +79,21 @@
 
     function renderTypes() {
       const signature = JSON.stringify([
-        types.map((t) => [t.key, t.label, selectedFor(t.key)]),
+        types.map((t) => [t.key, t.label]),
         sounds.map((s) => [s.id, s.name]),
       ]);
-      // Leave the rows alone (and any open dropdown) when nothing changed.
-      if (signature === drawnTypes) return;
+      // A changed choice only moves the menu: rebuilding the rows would lose
+      // the keyboard's place.
+      if (signature === drawnTypes) {
+        selects.forEach((select, key) => {
+          const value = selectedFor(key);
+          if (select.value !== value) select.value = value;
+        });
+        return;
+      }
       drawnTypes = signature;
       typeList.textContent = "";
+      selects.clear();
       types.forEach((type) => {
         const row = element("div", "settings-field sound-type-row");
         const id = "sound-type-" + type.key.replace(/[^a-z0-9_-]/g, "-");
@@ -95,6 +106,7 @@
         Sounds.BUILT_IN.forEach((s) => select.appendChild(option(s.id, s.name)));
         sounds.forEach((s) => select.appendChild(option(s.id, s.name + " (added)")));
         select.value = selectedFor(type.key);
+        selects.set(type.key, select);
         select.addEventListener("change", () => { choose(type.key, select.value); });
         const controls = element("span", "settings-field-row");
         controls.appendChild(select);
@@ -124,61 +136,95 @@
         if (used.length) await save({ notificationSounds: choices });
       }
       await reload();
+      focus(addButton);
     }
 
-    async function renameSound(sound, name) {
+    async function renameSound(sound) {
+      const name = renameDraft.trim();
       renaming = null;
-      if (name.trim() && name.trim() !== sound.name) {
+      if (name && name !== sound.name) {
         const result = await api.renameSound(sound.id, name);
         status.textContent = result && result.error ? result.error : "";
       }
       await reload();
+      focus(rowButtons.get(sound.id + ":rename"));
     }
 
+    function focus(el) {
+      if (el && el.focus) el.focus();
+    }
+
+    // Ends a rename or remove question and puts focus back on its button.
+    function cancel(sound, action) {
+      renaming = null;
+      removing = null;
+      renderSounds();
+      focus(rowButtons.get(sound.id + ":" + action));
+    }
+
+    // Returns the element to focus.
     function renameRow(row, sound) {
       const input = element("input", "settings-number-input sound-name-input");
       input.type = "text";
       input.maxLength = 60;
-      input.value = sound.name;
+      input.value = renameDraft;
       input.setAttribute("aria-label", "New name for " + sound.name);
+      input.addEventListener("input", () => { renameDraft = input.value; });
       input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") { e.preventDefault(); renameSound(sound, input.value); }
-        if (e.key === "Escape") { renaming = null; renderSounds(); }
+        if (e.key === "Enter") { e.preventDefault(); renameDraft = input.value; renameSound(sound); }
+        if (e.key === "Escape") cancel(sound, "rename");
       });
       row.appendChild(input);
-      row.appendChild(button("Save", "Save the new name", () => { renameSound(sound, input.value); }));
-      row.appendChild(button("Cancel", "", () => { renaming = null; renderSounds(); }));
+      row.appendChild(button("Save", "Save the new name", () => { renameDraft = input.value; renameSound(sound); }));
+      row.appendChild(button("Cancel", "", () => { cancel(sound, "rename"); }));
       return input;
     }
 
+    // Draws the added sounds; returns what a rename or remove question should focus.
     function renderSounds() {
       soundList.textContent = "";
+      rowButtons.clear();
+      let question = null;
       if (!sounds.length) {
         soundList.appendChild(element("p", "settings-description", "No added sounds yet."));
-        return;
+        return question;
       }
       sounds.forEach((sound) => {
         const row = element("div", "sound-row");
         soundList.appendChild(row);
         if (renaming === sound.id) {
-          const input = renameRow(row, sound);
-          if (input.focus) input.focus();
+          question = renameRow(row, sound);
           return;
         }
         row.appendChild(element("span", "sound-name", sound.name));
         if (removing === sound.id) {
           const used = typesUsing(sound.id).map((t) => t.label);
           row.appendChild(element("span", "sound-confirm", used.length
-            ? "Used by " + used.join(", ") + ". They go back to their default sounds."
+            ? "Used by " + used.join(", ") + ". They go back to their default settings."
             : "Remove this sound?"));
-          row.appendChild(button("Remove", "Remove " + sound.name, () => { removeSound(sound); }, "btn-warning"));
-          row.appendChild(button("Cancel", "", () => { removing = null; renderSounds(); }));
+          question = button("Remove", "Remove " + sound.name, () => { removeSound(sound); }, "btn-warning");
+          row.appendChild(question);
+          row.appendChild(button("Cancel", "", () => { cancel(sound, "remove"); }));
           return;
         }
+        const rename = button("Rename", "Rename " + sound.name, () => {
+          renaming = sound.id;
+          renameDraft = sound.name;
+          removing = null;
+          focus(renderSounds());
+        });
+        const remove = button("Remove", "Remove " + sound.name, () => {
+          removing = sound.id;
+          renaming = null;
+          focus(renderSounds());
+        });
+        rowButtons.set(sound.id + ":rename", rename);
+        rowButtons.set(sound.id + ":remove", remove);
         row.appendChild(button("Play", "Play " + sound.name, () => { player.play(sound.id); }));
-        row.appendChild(button("Rename", "Rename " + sound.name, () => { renaming = sound.id; removing = null; renderSounds(); }));
-        row.appendChild(button("Remove", "Remove " + sound.name, () => { removing = sound.id; renaming = null; renderSounds(); }));
+        row.appendChild(rename);
+        row.appendChild(remove);
       });
+      return question;
     }
 
     async function addSound() {

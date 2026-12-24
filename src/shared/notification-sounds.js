@@ -131,7 +131,8 @@
   // repeating save error doesn't beep each time.
   function pluginSoundType(opts, isNew, types) {
     if (!opts || opts.quiet === true) return null;
-    if (typeof opts.sound === "string" && findType(types, opts.sound)) return opts.sound;
+    // The app's own kinds aren't for plugins to play.
+    if (typeof opts.sound === "string" && !opts.sound.startsWith("app:") && findType(types, opts.sound)) return opts.sound;
     if (opts.sound === undefined) {
       const type = String(opts.type || "");
       if (OLD_PLUGIN_TYPE_PREFIXES.some((p) => type.startsWith(p))) return null;

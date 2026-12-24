@@ -86,6 +86,7 @@ describe("pluginSoundType", () => {
     expect(type({ type: "x-save-failed" })).toBe("app:other");
     expect(type({ type: "x-save-failed" }, false)).toBeNull();
     expect(type({ sound: "nobody:declared" })).toBe("app:other");
+    expect(type({ sound: "app:tab-stopped" })).toBe("app:other");
     expect(type({ sound: "nobody:declared" }, false)).toBeNull();
   });
 

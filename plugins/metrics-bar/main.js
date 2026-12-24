@@ -237,9 +237,12 @@ module.exports = {
     function tokenRefusal(connection, auth, status, body) {
       const code = body && typeof body.error === "string" && /^[\w .-]+$/.test(body.error) &&
         !body.error.includes(auth.secret) ? body.error.slice(0, 60) : "";
+      // NinjaOne answers 404 "Client app not exist" for an ID it doesn't have
+      // in this region.
       const said = JSON.stringify(body || {});
-      if (connection.auth.preset === "ninjaone" && /not[ _-]?exist/i.test(said)) {
-        return "NinjaOne doesn't know this client app. Check the region: an app exists only in the region it was made in";
+      if (connection.auth.preset === "ninjaone" && (status === 404 || /not[ _-]?exist/i.test(said))) {
+        return "NinjaOne doesn't know this client app (" + status + "). Check that the Region matches the address " +
+          "you sign in on, and check the Client ID";
       }
       return "the sign-in was refused (" + (code || status) + "). Check the client ID and secret, " +
         "and that the app allows Client credentials";
@@ -270,7 +273,8 @@ module.exports = {
       }
       let body = null;
       try { body = await res.json(); } catch { /* reported below */ }
-      if (res.status === 400 || res.status === 401 || res.status === 403) {
+      const unknownApp = res.status === 404 && connection.auth.preset === "ninjaone";
+      if (res.status === 400 || res.status === 401 || res.status === 403 || unknownApp) {
         return { error: tokenRefusal(connection, auth, res.status, body), status: 401, stopAll: true };
       }
       if (!res.ok) return { error: "the sign-in server answered " + res.status, status: res.status, stopAll: true };

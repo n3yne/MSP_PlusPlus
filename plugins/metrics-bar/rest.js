@@ -6,7 +6,7 @@
 
 const AUTH_TYPES = ["none", "bearer", "header", "basic", "query", "oauth"];
 // NinjaOne's own addresses for a region ("app" is the US one).
-const NINJAONE_REGIONS = ["app", "us2", "eu", "ca", "oc"];
+const NINJAONE_REGIONS = ["app", "us2", "eu", "ca", "oc", "jp", "fed"];
 // Parameters that ask for one page of so many items.
 const PAGE_PARAMS = ["pageSize", "per_page", "limit"];
 const INTERVALS = [15, 30, 60, 240];

@@ -694,6 +694,8 @@
     ["eu", "eu.ninjarmm.com"],
     ["ca", "ca.ninjarmm.com"],
     ["oc", "oc.ninjarmm.com"],
+    ["jp", "jp.ninjarmm.com"],
+    ["fed", "fed.ninjarmm.com"],
   ];
 
   // Choosing NinjaOne (or its region) fills in its addresses and scope.
@@ -939,7 +941,7 @@
         await oauthSet("preset")(value);
       }));
     const regionRow = apiField("Region:", apiSelect(API_NINJAONE_REGIONS, c.auth.region || "app", applyNinjaOne));
-    regionRow.lastChild.title = "The address you sign in to NinjaOne on.";
+    regionRow.lastChild.title = "The address you sign in to NinjaOne on. app also covers app.ninjaone.com.";
     const tokenRow = apiField("Token address:", apiInput(c.auth.tokenUrl, 500, "https://api.example.com/oauth/token", oauthSet("tokenUrl")));
     const clientRow = apiField("Client ID:", apiInput(c.auth.clientId, 200, "", oauthSet("clientId")));
     const scopeRow = apiField("Scope:", apiInput(c.auth.scope, 300, "optional", oauthSet("scope")));

@@ -109,7 +109,7 @@ test("a refused token is replaced once, then the timed reads stop", async () => 
 
 test.each([
   [{ error: "invalid_client" }, /invalid_client.*Client credentials/],
-  [{ error: "client app does not exist" }, /Check the region/],
+  [{ error: "client app does not exist" }, /Check that the Region/],
   [{ error: SECRET }, /refused \(400\)/],
 ])("a bad sign-in stops the timed reads and shows only the error code: %j", async (body, message) => {
   const t = await setup();
@@ -120,6 +120,15 @@ test.each([
   expect(JSON.stringify(result)).not.toMatch(/private detail|test-secret/);
   jest.advanceTimersByTime(60 * 60 * 1000);
   expect((await t.read()).error).toMatch(message);
+  expect(t.fetch).toHaveBeenCalledTimes(1);
+});
+
+test("NinjaOne's 404 for an unknown client app points at the region and ID", async () => {
+  const t = await setup();
+  t.server.token = async () => response(404, null);
+  expect((await t.read()).results.m1.error).toMatch(/client app \(404\).*Region.*Client ID/);
+  jest.advanceTimersByTime(60 * 60 * 1000);
+  expect((await t.read()).error).toMatch(/Refresh/);
   expect(t.fetch).toHaveBeenCalledTimes(1);
 });
 

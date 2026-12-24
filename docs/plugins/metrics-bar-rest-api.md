@@ -2,7 +2,7 @@
 
 [Docs home](../README.md) › [All plugins](README.md) › [Metrics Bar](metrics-bar.md) › REST APIs
 
-Show numbers from any web API that answers in JSON, next to your dashboard and Freshservice counts. Needs MSP++ 0.9.0 or later and Metrics Bar 0.9.2.0 (0.9.2.1 for the OAuth and NinjaOne sign-in).
+Show numbers from any web API that answers in JSON, next to your dashboard and Freshservice counts. Needs MSP++ 0.9.0 or later and Metrics Bar 0.9.2.0 (0.9.2.1 for the OAuth and NinjaOne sign-in, 0.9.2.2 for the `jp` and `fed` regions).
 
 ## Using it
 
@@ -41,7 +41,7 @@ The token is kept in memory only and renewed shortly before it runs out. The sec
 
 ### NinjaOne
 
-This has not yet been tried against a real NinjaOne account.
+Pick the region that matches the address you sign in on, or NinjaOne answers 404.
 
 You need a **System Administrator** login, or an admin who can do these steps and pass you the ID and secret securely.
 
@@ -51,7 +51,9 @@ You need a **System Administrator** login, or an admin who can do these steps an
 4. Under **Scopes**, tick **Monitoring** only, which is read-only.
 5. Under **Allowed grant types**, tick **Client credentials** only, then save.
 6. Copy the **Client Secret** straight away; it is shown once.
-7. In MSP++, choose the region you sign in on (`app`, `us2`, `eu`, `ca` or `oc`). The client app exists only there.
+7. In MSP++, choose the region you sign in on (`app`, `us2`, `eu`, `ca`, `oc`, `jp` or `fed`; `app` also covers `app.ninjaone.com`). The client app exists only there.
+
+If it says NinjaOne doesn't know this client app (404), the region or the Client ID is wrong.
 
 The app isn't tied to one person: anyone holding the secret can read monitoring data for the whole NinjaOne account. Don't put one secret on every technician's PC without your admin's agreement.
 

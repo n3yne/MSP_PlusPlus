@@ -89,6 +89,48 @@ describe("freshservice ticked tickets", () => {
     expect(select([table(row(c, el("span", { text: "x" })))])).toMatchObject({ tickets: [], unreadable: 1 });
   });
 
+  describe("outside plain table rows", () => {
+    const div = (...children) => el("div", { children });
+    const card = (checked, ...links) => div(box(checked), ...links);
+    const ids = (found) => [found.tickets.map((t) => t.id), found.unreadable];
+
+    test("div cards: each needs exactly one ticket of its own", () => {
+      expect(ids(select([div(card(true, link("/a/tickets/6", "B")))]))).toEqual([["6"], 0]);
+      const two = card(true, link("/a/tickets/1", "Own"), link("/a/tickets/2", "Parent"));
+      expect(ids(select([div(two), div(card(true, link("/a/tickets/6", "B")))]))).toEqual([["6"], 1]);
+      expect(ids(select([div(card(true)), div(card(true, link("/a/tickets/6", "B")))]))).toEqual([["6"], 1]);
+    });
+
+    test("a ticked filter box never picks the only ticket", () => {
+      const found = select([div(div(box(true)), div(card(false, link("/a/tickets/5", "A"))))]);
+      expect(ids(found)).toEqual([[], 1]);
+      const panel = div(box(true), link("/a/tickets/99", "Recent"));
+      expect(ids(select([table(ticketRow(5, "A", true)), panel]))).toEqual([["5"], 0]);
+    });
+
+    test("ignores a labelled select all", () => {
+      const all = box(true, { attrs: { type: "checkbox", "aria-label": "Select all" } });
+      const list = div(all, div(card(true, link("/a/tickets/5", "A"))), div(card(true, link("/a/tickets/6", "B"))));
+      expect(ids(select([list]))).toEqual([["5", "6"], 0]);
+    });
+
+    test("a frozen pane with row headers is unreadable, not skipped", () => {
+      const frozen = el("tr", { children: [el("th", { attrs: { scope: "row" }, children: [box(true)] })] });
+      expect(ids(select([table(frozen)]))).toEqual([[], 1]);
+    });
+
+    test("a box in a list item inside a row belongs to the row", () => {
+      const inner = el("ul", { children: [el("li", { children: [box(true)] })] });
+      expect(ids(select([table(row(inner, link("/a/tickets/5", "A")))]))).toEqual([["5"], 0]);
+    });
+
+    test("reads a row that has no box of its own (display: contents)", () => {
+      const tr = ticketRow(5, "A", true);
+      tr.getClientRects = () => [];
+      expect(ids(select([table(tr)]))).toEqual([["5"], 0]);
+    });
+  });
+
   test("skips hidden rows", () => {
     const hidden = ticketRow(8, "Gone", true);
     hidden.style.display = "none";
@@ -146,6 +188,7 @@ function setup(respond) {
     log: (...args) => logs.push(args.join(" ")),
     fetch: async (url, init) => {
       const request = { path: url.replace("https://" + HOST + "/api/v2", ""), method: init.method, body: init.body && JSON.parse(init.body) };
+      if (init.redirect) Object.defineProperty(request, "redirect", { value: init.redirect });
       requests.push(request);
       const res = await respond(request);
       return {
@@ -218,6 +261,14 @@ describe("freshservice add-conversation", () => {
     expect(await send(lost.handlers)).toMatchObject({ outcome: "unknown", stop: true });
     expect(lost.requests).toHaveLength(1);
     expect(await send(setup(() => ({ status: 201 })).handlers)).toEqual({ ok: true });
+    // A 200 that isn't JSON (a sign-in or proxy page) doesn't prove anything.
+    expect(await send(setup(() => ({ status: 200 })).handlers)).toMatchObject({ outcome: "unknown", stop: true });
+  });
+
+  test("never follows a redirect on a write", async () => {
+    const { handlers, requests } = setup(created);
+    await send(handlers);
+    expect(requests[0].redirect).toBe("error");
   });
 
   test("names replies and notes in the refusal, and logs no message text", async () => {

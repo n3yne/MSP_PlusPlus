@@ -77,7 +77,7 @@ Replies are stored in `settings.json`, so [Export Settings](../settings.md#move-
 - Up to 200 replies, each up to 10,000 characters.
 - Replies are plain text with placeholders; there's no rich formatting.
 - Inserting needs the site's reply box to be open on the page.
-- Sending from the list reads the ticks on the page you're viewing only; Freshservice's "select all" across pages isn't covered. If MSP++ can't tell which ticket a ticked row is, it sends nothing and says so.
+- Sending from the list reads the ticks on the page you're viewing only; Freshservice's "select all" across pages isn't covered. Check the count in the box: a long list may drop ticked rows you've scrolled away from. If MSP++ can't tell which ticket a ticked row is, it sends nothing and says so.
 - A reply sent this way goes to the requester only (the box says when a ticket has people copied), from your account's default support address.
 - It's Freshservice only; ConnectWise Manage isn't supported.
 - The expander types into the field you're in, and only plain text goes in. In a rich editor, blank lines come out as the editor's own line breaks. It hasn't been tried on a live Freshservice or ConnectWise page yet.

@@ -486,7 +486,8 @@
     var out = { onList: onList, editorOpen: !!fsFindField(), tickets: [], unreadable: 0 };
     if (!onList) return out;
 
-    var ROW = 'tr, [role="row"], li';
+    var ROWS = 'tr, [role="row"]';
+    var CHECKS = 'input[type="checkbox"], [role="checkbox"]';
     function links(node) {
       var found = [];
       var all = node.querySelectorAll('a[href]');
@@ -504,44 +505,66 @@
       list.forEach(function (l) { if (seen.indexOf(l.id) < 0) seen.push(l.id); });
       return seen;
     }
-    // A row of the list rather than, say, a filter's list item.
-    function listRow(row) {
-      if (row.tagName !== 'LI') return !row.closest('thead') && !row.querySelector('th, [role="columnheader"]') || links(row).length > 0;
-      var list = row.parentElement;
-      return !!list && links(list).length > 0;
+    function headerRow(row) {
+      if (row.closest('thead')) return true;
+      return !!row.querySelector('th, [role="columnheader"]') && !row.querySelector('th[scope="row"]') &&
+        !row.querySelector('td, [role="cell"], [role="gridcell"]');
+    }
+    // The row a tick is in: a table or grid row, else an item of a list of tickets.
+    function rowOf(c) {
+      var row = c.closest(ROWS);
+      if (row) return row;
+      var item = c.closest('li');
+      return item && item.parentElement && links(item.parentElement).length ? item : null;
+    }
+    // The box that ticks every row: not a ticket's own.
+    function selectsAll(c) {
+      var hint = [c.getAttribute('aria-label'), c.getAttribute('title'), c.getAttribute('name'), c.getAttribute('id')].join(' ');
+      return /(?:select|check)[-_ ]?all/i.test(hint);
     }
 
-    var controls = document.querySelectorAll('input[type="checkbox"], [role="checkbox"]');
+    var controls = document.querySelectorAll(CHECKS);
+    // Whether the list is made of rows: then a box outside them isn't a ticket's.
+    var hasListRows = Array.prototype.some.call(document.querySelectorAll(ROWS), function (row) {
+      return !headerRow(row) && !!row.querySelector(CHECKS) && links(row).length > 0;
+    });
     var byId = {};
-    var badRows = [];
+    var bad = [];
     for (var i = 0; i < controls.length; i++) {
       var c = controls[i];
       var ticked = c.tagName === 'INPUT' ? c.checked === true : c.getAttribute('aria-checked') === 'true';
       if (!ticked) continue;
-      var row = c.closest(ROW);
-      // The box itself is often hidden behind a styled label: test the row.
-      if (!fsIsVisible(row || c.parentElement)) continue;
-      var node = c;
-      var found = [];
-      while (node && node !== document.body) {
-        found = links(node);
-        if (found.length) break;
-        node = node.parentElement;
+      var row = rowOf(c);
+      // The box is often hidden behind a styled label, and a row can have no
+      // box of its own (display: contents): either being on screen will do.
+      if (!(row && fsIsVisible(row)) && !fsIsVisible(c.parentElement)) continue;
+      var node = row;
+      if (row) {
+        if (headerRow(row)) continue;
+      } else {
+        if (hasListRows || selectsAll(c)) continue;
+        node = c.parentElement;
+        while (node && node !== document.body && !links(node).length) node = node.parentElement;
       }
-      var numbers = ids(found);
-      var own = numbers.length === 1 && (row ? row.contains(node)
-        // Not in a row: a wrapper that holds the whole list isn't this tick's ticket.
-        : !node.querySelector('table, tbody, [role="grid"], [role="row"]'));
+      var found = node && node !== document.body ? links(node) : [];
+      var own = ids(found).length === 1;
+      // Without a row, a wrapper with other check boxes in it isn't this tick's own.
+      if (own && !row) {
+        own = Array.prototype.every.call(node.querySelectorAll(CHECKS), function (other) {
+          return other === c || c.contains(other) || other.contains(c);
+        });
+      }
       if (!own) {
-        if (row && listRow(row) && badRows.indexOf(row) < 0) badRows.push(row);
+        var at = row || c;
+        if (bad.indexOf(at) < 0) bad.push(at);
         continue;
       }
-      var id = numbers[0];
+      var id = found[0].id;
       var subject = found.reduce(function (best, l) { return l.text.length > best.length ? l.text : best; }, '').substring(0, 200);
       if (!byId[id]) { byId[id] = { id: id, subject: subject }; out.tickets.push(byId[id]); }
       else if (subject.length > byId[id].subject.length) byId[id].subject = subject;
     }
-    out.unreadable = badRows.length;
+    out.unreadable = bad.length;
     return out;
   })()`;
 

@@ -222,6 +222,8 @@ module.exports = {
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         };
         if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+        // A followed redirect turns a write into a GET, whose 200 would read as done.
+        if (init.method !== "GET") init.redirect = "error";
         resp = await httpFetch("https://" + conn.domain + "/api/v2" + pathAndQuery, init);
       } catch (err) {
         // noAnswer: the request may or may not have arrived.
@@ -249,10 +251,14 @@ module.exports = {
         }
         throw httpErr;
       }
-      if (opts.method !== "POST") return resp.json();
-      // A POST answered 2xx has been done: an unreadable body mustn't read as a
-      // failure, or it would be sent again.
-      try { return await resp.json(); } catch { return {}; }
+      try {
+        return await resp.json();
+      } catch (err) {
+        // "201 Created" means it was done: for a caller that must never send
+        // twice, an unreadable body isn't a failure then.
+        if (opts.createdIsEnough && resp.status === 201) return {};
+        throw err;
+      }
     }
 
     // Caches of what depends on whose API key it is (the agent, the choices
@@ -457,7 +463,7 @@ module.exports = {
       const built = buildConversation(kind, text, signature);
       const what = kind === "reply" ? "Reply" : "Note";
       try {
-        await apiRequest(Object.assign({}, conn, { what }), `/tickets/${ticketId}${built.path}`, { method: "POST", body: built.body });
+        await apiRequest(Object.assign({}, conn, { what }), `/tickets/${ticketId}${built.path}`, { method: "POST", body: built.body, createdIsEnough: true });
         return { ok: true };
       } catch (err) {
         api.log("add-conversation failed:", err.message);
@@ -1429,7 +1435,6 @@ function mergeTicketResults(groups, max) {
   }).slice(0, max || MAX_TICKET_SEARCH_RESULTS);
 }
 
-// The bits of a ticket that reply placeholders use.
 // Plain text as the HTML Freshservice takes: escaped first, then blank lines
 // into paragraphs and single line breaks into <br>.
 function textToHtml(text) {
@@ -1455,6 +1460,7 @@ function buildConversation(kind, text, signatureHtml) {
   return { path: "/notes", body: { body: html, private: kind !== "public" } };
 }
 
+// The bits of a ticket that reply placeholders use.
 function ticketFields(ticket) {
   const r = ticket && ticket.requester && typeof ticket.requester === "object" ? ticket.requester : {};
   const clean = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().substring(0, 200) : "");

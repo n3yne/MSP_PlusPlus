@@ -782,12 +782,17 @@
     current.stopButton.focus();
     await runSend(current.items, {
       send: async function (item) {
-        const res = await current.site.ticketList.send({
-          url: current.url, id: item.id, kind: current.sendKind, text: item.text, signature: current.sendSignature,
-        });
-        // "Unknown" counts too: it may have gone.
-        if (res && (res.ok || res.outcome !== "not-sent")) recentSends.set(recentKey(item), Date.now());
-        return res;
+        const key = recentKey(item);
+        let res;
+        try {
+          res = await current.site.ticketList.send({
+            url: current.url, id: item.id, kind: current.sendKind, text: item.text, signature: current.sendSignature,
+          });
+          return res;
+        } finally {
+          // Remembered unless it certainly didn't go (a lost call may have).
+          if (!res || res.outcome !== "not-sent") recentSends.set(key, Date.now());
+        }
       },
       wait: countdown(current),
       onUpdate: paint,

@@ -13,8 +13,8 @@ describe("PAGES", () => {
     expect(new Set(sections).size).toBe(sections.length);
   });
 
-  test("has the six pages in order", () => {
-    expect(pageIds()).toEqual(["general", "tabs", "side-panel", "sign-in", "updates", "backup"]);
+  test("has the seven pages in order", () => {
+    expect(pageIds()).toEqual(["general", "tabs", "side-panel", "notifications", "sign-in", "updates", "backup"]);
   });
 
   test("every page has a panel and nav button in settings.html", () => {

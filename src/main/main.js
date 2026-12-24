@@ -24,6 +24,7 @@ const settingsTransfer = require("./settings-transfer");
 const { createPendingImport, applyPendingImport, mergeOpenTabs } = require("./pending-import");
 const SetupRestore = require("./setup-restore");
 const safeFile = require("./safe-file");
+const SoundLibrary = require("./sound-library");
 const Logger = require("./logger");
 const Diagnostics = require("./diagnostics");
 const { createNetFetch } = require("./net-fetch");
@@ -2670,9 +2671,77 @@ function registerIpcHandlers() {
   electron.ipcMain.handle("copy-diagnostics", (event) =>
     (senderOk(event, "copy-diagnostics") ? copyDiagnostics() : { ok: false, error: "Not available" }));
   electron.ipcMain.handle("open-log-folder", () => openLogFolder());
+  setupSoundHandlers();
   electron.ipcMain.handle("get-log-info", () => ({ file: log.file || "" }));
   electron.ipcMain.handle("download-app-update", (event) => (updater && senderOk(event, "download-app-update") ? updater.download() : null));
   electron.ipcMain.handle("install-app-update", (event) => (updater && senderOk(event, "install-app-update") ? updater.install() : null));
+}
+
+// ===================== Notification sounds =====================
+
+// Sound files the person added (sound-library.js). A picked file is held here
+// until the Settings window has checked that it decodes, then saved by token.
+function setupSoundHandlers() {
+  const library = SoundLibrary.createSoundLibrary(path.join(electron.app.getPath("userData"), "sounds"));
+  let picked = null; // { token, bytes, name, ext }
+
+  function changed() {
+    for (const win of [mainWindow, settingsWindow]) {
+      if (win && !win.isDestroyed()) win.webContents.send("sounds-changed");
+    }
+  }
+  const refused = { error: "Not available" };
+  function handle(channel, fallback, task) {
+    electron.ipcMain.handle(channel, async (event, arg) => {
+      if (!senderOk(event, channel)) return fallback;
+      try {
+        return await task(arg);
+      } catch (e) {
+        console.warn("[Sounds] " + channel + " failed:", e.message);
+        return channel === "sounds-list" ? [] : channel === "sounds-read" ? null : { error: "Couldn’t do that: " + e.message };
+      }
+    });
+  }
+
+  handle("sounds-list", [], () => library.list());
+  handle("sounds-read", null, (id) => library.read(id));
+  handle("sounds-pick", refused, async () => {
+    picked = null;
+    const result = await electron.dialog.showOpenDialog(settingsWindow, {
+      title: "Add Sound",
+      properties: ["openFile"],
+      filters: [{ name: "Sounds", extensions: SoundLibrary.EXTENSIONS }],
+      buttonLabel: "Add",
+    });
+    if (result.canceled || !result.filePaths.length) return { cancelled: true };
+    const file = result.filePaths[0];
+    const ext = SoundLibrary.extensionOf(file);
+    if ((await fs.promises.stat(file)).size > SoundLibrary.MAX_FILE_BYTES) return { error: SoundLibrary.MESSAGES.size };
+    const bytes = await fs.promises.readFile(file);
+    const problem = SoundLibrary.inspect(bytes, ext);
+    if (problem) return { error: problem };
+    const name = SoundLibrary.cleanName(path.basename(file, path.extname(file)));
+    picked = { token: crypto.randomUUID(), bytes, name, ext };
+    return { token: picked.token, name, bytes };
+  });
+  handle("sounds-add", refused, async (token) => {
+    if (!picked || token !== picked.token) return { error: "Pick the file again." };
+    const { bytes, name, ext } = picked;
+    picked = null;
+    const result = await library.add(bytes, name, ext);
+    if (!result.error) changed();
+    return result;
+  });
+  handle("sounds-rename", refused, async (arg) => {
+    const result = await library.rename(arg && arg.id, arg && arg.name);
+    if (!result.error) changed();
+    return result;
+  });
+  handle("sounds-remove", refused, async (id) => {
+    const result = await library.remove(id);
+    if (!result.error) changed();
+    return result;
+  });
 }
 
 // ===================== Site user agent =====================

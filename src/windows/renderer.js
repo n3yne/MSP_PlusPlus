@@ -88,6 +88,9 @@ document.addEventListener("DOMContentLoaded", function () {
     unreadTabBadges: true,
     siteTabColors: true,
     profiles: [],
+    notificationSoundsOn: true,
+    notificationSoundVolume: 70,
+    notificationSounds: {},
   };
 
   // The bar strip's slots (see "Bar Strip" below); declared here because
@@ -427,12 +430,33 @@ document.addEventListener("DOMContentLoaded", function () {
   const pendingNotifications = [];
   let notifNextId = 1;
 
-  function addUniqueNotification(notif) {
-    if (pendingNotifications.some((n) => n.type === notif.type)) return;
+  // Returns true when the entry was added (false: one of its type is listed).
+  // The app's own notices pass their sound type, "app:..."; plugin notices are
+  // sounded by ui.notify.
+  function addUniqueNotification(notif, soundType) {
+    if (pendingNotifications.some((n) => n.type === notif.type)) return false;
     pendingNotifications.push(notif);
     updateNotificationsBadge();
     if (notif.type === "update") openNotificationsPanel();
+    if (soundType) notifier.notify(soundType);
+    return true;
   }
+
+  // Sounds wait for the saved settings, so one that is turned off never plays
+  // during startup.
+  let markSettingsLoaded;
+  const settingsLoaded = new Promise(function (resolve) { markSettingsLoaded = resolve; });
+  const soundPlayer = window.SoundPlayer.createPlayer({
+    readSound: function (id) { return window.backupAPI.readSound(id); },
+    getVolume: function () { return appSettings.notificationSoundVolume; },
+  });
+  const notifier = window.SoundPlayer.createNotifier({
+    player: soundPlayer,
+    getSettings: function () { return settingsLoaded.then(function () { return appSettings; }); },
+    getPluginInfo: function () { return window.backupAPI.getPluginInfo(); },
+    listSounds: function () { return window.backupAPI.listSounds(); },
+  });
+  window.backupAPI.onSoundsChanged(function () { soundPlayer.clearCache(); });
 
   function updateNotificationsBadge() {
     const count = pendingNotifications.length;
@@ -593,7 +617,7 @@ document.addEventListener("DOMContentLoaded", function () {
       title: "Update Available",
       desc: `A new version is available in the Microsoft Store. You have v${st.currentVersion}.`,
       action: { label: "Open Microsoft Store", kind: "open-store" },
-    });
+    }, "app:update");
   }
 
   function showUpdateStatus(st) {
@@ -611,7 +635,7 @@ document.addEventListener("DOMContentLoaded", function () {
         title: `Update Ready: v${st.version}`,
         desc: `MSP++ v${st.version} has been downloaded. Restart now to install it, or it installs the next time you close MSP++.`,
         action: { label: "Restart to Update", kind: "install-update" },
-      });
+      }, "app:update");
       return;
     }
     if (st.state !== "available") return;
@@ -632,7 +656,7 @@ document.addEventListener("DOMContentLoaded", function () {
       notif.desc = `A newer version is available. You are running v${st.currentVersion}.` + (hint ? " " + hint : "");
       notif.action = { label: "View Release", kind: "open-url", url: st.releaseUrl };
     }
-    addUniqueNotification(notif);
+    addUniqueNotification(notif, "app:update");
   }
 
   window.backupAPI.onAppUpdateStatus(showUpdateStatus);
@@ -642,6 +666,9 @@ document.addEventListener("DOMContentLoaded", function () {
   // once a day. Updates for installed plugins show up here until installed.
 
   let dismissedPluginUpdates = "";
+  let soundedPluginUpdates = "";
+
+  let movedSounded = false;
 
   function showMovedPlugins(state) {
     const moved = state && Array.isArray(state.moved) ? state.moved : [];
@@ -651,6 +678,9 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     if (idx !== -1) return;
+    // Dismissed and listed again by a later check: don't sound it twice.
+    const soundType = movedSounded ? null : "app:plugins";
+    movedSounded = true;
     const used = moved.filter((m) => m.used).map((m) => m.name);
     addUniqueNotification({
       id: notifNextId++,
@@ -664,7 +694,7 @@ document.addEventListener("DOMContentLoaded", function () {
         kind: "callback",
         onClick: () => window.backupAPI.openSettingsWindow({ panel: "browse" }),
       },
-    });
+    }, soundType);
     openNotificationsPanel();
   }
 
@@ -708,7 +738,7 @@ document.addEventListener("DOMContentLoaded", function () {
             kind: "callback",
             onClick: () => window.backupAPI.openSettingsWindow({ panel: "plugins" }),
           },
-        });
+        }, "app:plugins");
       }
       renderNotifications();
       updateNotificationsBadge();
@@ -732,6 +762,8 @@ document.addEventListener("DOMContentLoaded", function () {
       pendingNotifications.splice(idx, 1);
     }
     if (key && key !== dismissedPluginUpdates) {
+      const soundType = key === soundedPluginUpdates ? null : "app:plugins";
+      soundedPluginUpdates = key;
       const names = updates.map((u) => u.name);
       addUniqueNotification({
         id: notifNextId++,
@@ -749,7 +781,7 @@ document.addEventListener("DOMContentLoaded", function () {
             window.backupAPI.openSettingsWindow({ panel: "browse" });
           },
         },
-      });
+      }, soundType);
     }
     renderNotifications();
     updateNotificationsBadge();
@@ -1723,6 +1755,7 @@ document.addEventListener("DOMContentLoaded", function () {
     .loadSettings()
     .then(function (settings) {
       applySettings(settings);
+      markSettingsLoaded();
       // Catch up on a check that finished before this listener was ready.
       window.backupAPI.getUpdateStatus().then(showUpdateStatus).catch(() => {});
 
@@ -1841,14 +1874,17 @@ document.addEventListener("DOMContentLoaded", function () {
             const action = opts.action && typeof opts.action.onClick === "function"
               ? { label: String(opts.action.label || "Open"), kind: "callback", onClick: opts.action.onClick }
               : undefined;
-            addUniqueNotification({
+            const added = addUniqueNotification({
               id: notifNextId++,
               type: "plugin:" + String(opts.type || opts.title),
               title: opts.title,
               desc: String(opts.desc || ""),
               action,
             });
+            notifier.notifyPlugin(opts, added);
           },
+          // ui.notify plays notification sounds and takes { sound, quiet }.
+          notificationSounds: true,
           confirm: function (message, options) {
             return showConfirm(String(message || ""), !!(options && options.defaultYes));
           },
@@ -2062,7 +2098,7 @@ document.addEventListener("DOMContentLoaded", function () {
           kind: "callback",
           onClick: function () { try { webview.reload(); } catch { /* tab closed */ } },
         },
-      });
+      }, "app:tab-stopped");
       openNotificationsPanel();
     });
 

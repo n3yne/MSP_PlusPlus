@@ -19,6 +19,18 @@ describe("ipc sender table", () => {
     }
   });
 
+  test("changing added sounds is for the Settings window; playing them also for the main window", () => {
+    for (const ch of ["sounds-pick", "sounds-add", "sounds-rename", "sounds-remove"]) {
+      expect(senderAllowed(ch, "settings")).toBe(true);
+      expect(senderAllowed(ch, "main")).toBe(false);
+      expect(senderAllowed(ch, null)).toBe(false);
+    }
+    for (const ch of ["sounds-list", "sounds-read"]) {
+      expect(senderAllowed(ch, "main")).toBe(true);
+      expect(senderAllowed(ch, null)).toBe(false);
+    }
+  });
+
   test("open-in-new-window is for the main window", () => {
     expect(senderAllowed("open-in-new-window", "main")).toBe(true);
     expect(senderAllowed("open-in-new-window", "settings")).toBe(false);

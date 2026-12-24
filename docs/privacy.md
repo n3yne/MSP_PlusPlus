@@ -2,7 +2,7 @@
 
 [Docs home](README.md) › Privacy policy
 
-*Last updated: December 1, 2026. Applies to MSP++ 0.8.9 and later, including the Microsoft Store version.*
+*Last updated: December 24, 2026. Applies to MSP++ 0.8.9 and later, including the Microsoft Store version.*
 
 MSP++ is a free, open-source desktop app published by Esscey (GitHub: [n3yne](https://github.com/n3yne)). This page explains what information MSP++ handles and where it goes.
 
@@ -15,7 +15,7 @@ MSP++ keeps its data in your user profile on your PC (see [Files and folders](da
 - **Your settings and plugin settings**, such as the sites you use, bookmarks, canned responses and tab colours.
 - **Browsing data** for the sites you open in MSP++, such as cookies and sign-ins, the same as a web browser keeps.
 - **Plugin data** that you create, such as note backups, time entries, reminders and recent tickets. These can contain ticket details from your ticketing system.
-- **API keys and sign-ins** that you enter for Freshservice or AI services. These are encrypted with Windows' own protection (DPAPI) or the macOS keychain.
+- **API keys and sign-ins** that you enter for Freshservice or AI services. These are encrypted with Windows' own protection (DPAPI) or the macOS keychain. The same applies to keys for other web APIs you add to the Metrics Bar.
 - **Export files** you make with Export Settings. They hold your settings and whatever you tick, such as notes or chats that contain ticket details, and stay where you save them.
 - **A log file** of warnings and errors from MSP++, its plugins and the sites you open (0.8.13 and later), kept to about 4 MB. API keys, passwords and tokens are removed before it's written. It never leaves your PC unless you copy it yourself with **Copy Diagnostics**, which only puts it on your clipboard.
 - **Password Vault** entries, if you use that plugin. The vault is encrypted with your master password and, on Windows, can be unlocked with Windows Hello or a FIDO2 security key such as a YubiKey. Your Windows Hello biometrics and your security key's PIN never reach MSP++.
@@ -32,6 +32,7 @@ MSP++ only connects to:
 
 - **Websites you open** in its tabs, such as your Freshservice or ConnectWise Manage site. They receive what any browser would send them. Their own privacy policies apply. When [Note Backup](plugins/note-backup.md#formatting-and-pictures) copies a picture from a note into its backup, it asks for that picture from the same address the page shows it from, without your sign-in cookies when the page itself couldn't copy it.
 - **Your ticketing system's API** (Freshservice, ConnectWise Manage), using the API key you provide, to show tickets and counts and to make changes you ask for.
+- **Web APIs you add** to the [Metrics Bar](plugins/metrics-bar-rest-api.md), with the key you enter, to show numbers. Their own privacy policies apply.
 - **AI services you set up**, if you use an AI plugin: Hatz AI, OpenAI, Anthropic, Azure OpenAI, Microsoft 365 Copilot or the Copilot website. When you ask for a summary, a suggested note or a chat answer, the text you send and the ticket details needed for it go to that service under your own account. In the AI Assistant that includes any files or pictures you attach to a question. With the AI Assistant's optional **web search** turned on (off by default), the AI may also send short search words to the web: with Azure OpenAI MSP++ sends only the words (cleaned of emails, IP addresses and long numbers) to Azure's web search, and with Microsoft 365 Copilot and the Copilot website Copilot sends its own search words to Bing, outside Microsoft 365's enterprise data protection terms. Nothing goes to an AI service until you set one up and use it. Their own privacy policies apply.
 - **Microsoft sign-in pages**, on Windows with **Use Windows Device Sign-On** on. MSP++ asks Windows for a short-lived proof that the PC is registered with your organisation and sends it only to Microsoft's sign-in pages, the same way Microsoft Edge does. You can turn this off in Settings → Sign-In & Permissions.
 - **GitHub**, to download plugins from the MSP++ plugin directory and, outside the Microsoft Store version, to check for app updates. GitHub sees a normal download request (such as your IP address). MSP++ sends no personal information with it.

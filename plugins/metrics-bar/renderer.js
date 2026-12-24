@@ -78,8 +78,9 @@
   let metricsScraperBusy = false;
   let metricsRescheduleNeeded = false;
   let metricsRefreshQueued = false;
+  let metricsRefreshQueuedManual = false;
   const metricsStaleReason = {};
-  // "api" or "dashboard": where each field's current value came from.
+  // "api", "dashboard" or "rest": where each field's current value came from.
   const metricsSource = {};
   const metricsValues = {};
   const metricsCache = {};
@@ -95,7 +96,60 @@
         if (f.id === id) return f.resetsWeekly !== false;
       }
     }
+    for (const c of appSettings.metricsApiConnections || []) {
+      for (const m of c.metrics || []) {
+        if (m.id === id) return m.resetsWeekly === true;
+      }
+    }
     return true;
+  }
+
+  // ===================== API connections =====================
+  // When each connection was last asked, kept across restarts so starting the
+  // app doesn't call an API early: { id: { at, sig, errors: { metricId: why } } }.
+  const API_STATE_KEY = "fspp-metrics-api";
+  // A timer that fires a little early still counts as due.
+  const API_DUE_SLACK_MS = 30 * 1000;
+  let apiState = {};
+  try {
+    const stored = JSON.parse(localStorage.getItem(API_STATE_KEY) || "{}");
+    if (stored && typeof stored === "object") apiState = stored;
+  } catch { /* start fresh */ }
+
+  function saveApiState() {
+    try { localStorage.setItem(API_STATE_KEY, JSON.stringify(apiState)); } catch { /* storage unavailable */ }
+  }
+
+  function apiConnections(settings) {
+    return (settings.metricsApiConnections || []).filter(function (c) {
+      return c.baseUrl && (c.metrics || []).length > 0;
+    });
+  }
+
+  // Everything that decides what is asked for and how the answer is read. Label,
+  // colour and target edits aren't in it, so they cause no call.
+  function connectionSignature(settings, c) {
+    const key = (settings.metricsApiKeyHosts || {})[c.id];
+    return JSON.stringify([c.baseUrl, c.auth, key ? key.savedAt : 0, (c.metrics || []).map(function (m) {
+      return [m.id, m.path, m.pick, m.mode, m.sumField, m.decimals, m.prefix, m.suffix];
+    })]);
+  }
+
+  function isDue(c, manual) {
+    if (manual) return true;
+    const last = apiState[c.id];
+    if (!last || last.sig !== connectionSignature(appSettings, c)) return true;
+    return Date.now() - last.at >= (c.intervalMinutes || 30) * 60 * 1000 - API_DUE_SLACK_MS;
+  }
+
+  function dashboardsWithFields(settings) {
+    return (settings.metricsBarDashboards || []).filter(function (db) {
+      return db.url && (db.fields || []).length > 0;
+    });
+  }
+
+  function hasSources(settings) {
+    return dashboardsWithFields(settings).length > 0 || apiConnections(settings).length > 0;
   }
 
   try {
@@ -107,6 +161,14 @@
       }
     });
   } catch { /* start fresh */ }
+  // An error from before a restart still shows until the next read.
+  Object.keys(apiState).forEach(function (connectionId) {
+    Object.entries((apiState[connectionId] || {}).errors || {}).forEach(function (entry) {
+      metricsStale.add(entry[0]);
+      metricsStaleReason[entry[0]] = entry[1];
+      metricsSource[entry[0]] = "rest";
+    });
+  });
 
   // The day the work week starts on (0 = Sunday … 6 = Saturday): the first work
   // day after the configured week-end day, or -1 when no work days are set.
@@ -146,6 +208,10 @@
         metricsCache[id] = { value: "0", ts: Date.now(), prevValue: metricsCache[id].value };
         metricsStale.delete(id);
         delete metricsStaleReason[id];
+        // Read an API metric again now that its week has started.
+        (appSettings.metricsApiConnections || []).forEach(function (c) {
+          if ((c.metrics || []).some(function (m) { return m.id === id; })) delete apiState[c.id];
+        });
         changed = true;
       }
     });
@@ -332,75 +398,85 @@
     };
   }
 
-  function renderMetricsBar() {
-    metricsBarItems.innerHTML = "";
-    const dashboards = appSettings.metricsBarDashboards || [];
-    dashboards.forEach(function (db) {
-      (db.fields || []).forEach(function (f) {
-        const card = document.createElement("div");
-        card.className = "metrics-card";
-        const valEl = document.createElement("span");
-        valEl.className = "metrics-card-value";
-        const val = metricsValues[f.id];
-        valEl.textContent = (val !== null && val !== undefined) ? String(val) : "—";
-        const lblEl = document.createElement("span");
-        lblEl.className = "metrics-card-label";
-        lblEl.textContent = f.label;
-        card.appendChild(valEl);
-        card.appendChild(lblEl);
-        if (metricsStale.has(f.id) && metricsCache[f.id]) {
-          const staleEl = document.createElement("span");
-          staleEl.className = "metrics-card-stale";
-          const ts = new Date(metricsCache[f.id].ts);
-          staleEl.title = "Could not refresh" +
-            (metricsStaleReason[f.id] ? " (" + metricsStaleReason[f.id] + ")" : "") +
-            " — last updated " + ts.toLocaleString();
-          card.appendChild(staleEl);
-        }
-        const tooltipLines = [];
+  // One card. item: { id, label, weeklyTarget, resetsWeekly }.
+  function renderCard(item, sourceText, clickUrl, clickText) {
+    const card = document.createElement("div");
+    card.className = "metrics-card";
+    const valEl = document.createElement("span");
+    valEl.className = "metrics-card-value";
+    const val = metricsValues[item.id];
+    valEl.textContent = (val !== null && val !== undefined) ? String(val) : "—";
+    const lblEl = document.createElement("span");
+    lblEl.className = "metrics-card-label";
+    lblEl.textContent = item.label;
+    card.appendChild(valEl);
+    card.appendChild(lblEl);
+    // An API metric that has never been read still says why.
+    if (metricsStale.has(item.id) && (metricsCache[item.id] || metricsSource[item.id] === "rest")) {
+      const staleEl = document.createElement("span");
+      staleEl.className = "metrics-card-stale";
+      staleEl.title = "Could not refresh" +
+        (metricsStaleReason[item.id] ? " (" + metricsStaleReason[item.id] + ")" : "") +
+        (metricsCache[item.id] ? " — last updated " + new Date(metricsCache[item.id].ts).toLocaleString() : "");
+      card.appendChild(staleEl);
+    }
+    const tooltipLines = [];
 
-        // A weekly target only means something for a value that counts up from 0
-        // each week, so fields with "Resets every week" unticked skip it.
-        if (appSettings.metricsProgressEnabled && f.weeklyTarget && f.resetsWeekly !== false) {
-          const target = parseFloat(String(f.weeklyTarget).replace(/[^0-9.]/g, ""));
-          if (!isNaN(target) && target > 0) {
-            const currentNum = parseFloat(String(val || "0").replace(/[^0-9.]/g, ""));
-            if (!isNaN(currentNum)) {
-              const { progress, ptoRatio } = getWeekProgress(appSettings);
-              const _rawAdjusted = target * ptoRatio;
-              const _rounding = appSettings.metricsTargetRounding || "none";
-              const adjustedTarget = _rounding === "floor" ? Math.floor(_rawAdjusted)
-                : _rounding === "ceil" ? Math.ceil(_rawAdjusted)
-                : Math.round(_rawAdjusted * 10) / 10;
-              const expected = target * progress;
-              const expectedRounded = Math.round(expected * 10) / 10;
-              tooltipLines.push("On track: " + expectedRounded + " of " + adjustedTarget);
-              if (adjustedTarget > 0 && currentNum >= adjustedTarget) {
-                card.classList.add("metrics-progress-goal-met");
-              } else if (expected > 0) {
-                if (currentNum < expected * 0.9) {
-                  card.classList.add("metrics-progress-behind");
-                } else if (currentNum < expected) {
-                  card.classList.add("metrics-progress-warning");
-                }
-              }
+    // A weekly target only means something for a value that counts up from 0
+    // each week, so fields with "Resets every week" unticked skip it.
+    if (appSettings.metricsProgressEnabled && item.weeklyTarget && item.resetsWeekly !== false) {
+      const target = parseFloat(String(item.weeklyTarget).replace(/[^0-9.]/g, ""));
+      if (!isNaN(target) && target > 0) {
+        const currentNum = parseFloat(String(val || "0").replace(/[^0-9.]/g, ""));
+        if (!isNaN(currentNum)) {
+          const { progress, ptoRatio } = getWeekProgress(appSettings);
+          const _rawAdjusted = target * ptoRatio;
+          const _rounding = appSettings.metricsTargetRounding || "none";
+          const adjustedTarget = _rounding === "floor" ? Math.floor(_rawAdjusted)
+            : _rounding === "ceil" ? Math.ceil(_rawAdjusted)
+            : Math.round(_rawAdjusted * 10) / 10;
+          const expected = target * progress;
+          const expectedRounded = Math.round(expected * 10) / 10;
+          tooltipLines.push("On track: " + expectedRounded + " of " + adjustedTarget);
+          if (adjustedTarget > 0 && currentNum >= adjustedTarget) {
+            card.classList.add("metrics-progress-goal-met");
+          } else if (expected > 0) {
+            if (currentNum < expected * 0.9) {
+              card.classList.add("metrics-progress-behind");
+            } else if (currentNum < expected) {
+              card.classList.add("metrics-progress-warning");
             }
           }
         }
+      }
+    }
 
-        if (metricsSource[f.id] === "api") tooltipLines.push("From the Freshservice API");
-        else if (metricsSource[f.id] === "dashboard") tooltipLines.push("From the dashboard");
+    if (sourceText) tooltipLines.push(sourceText);
 
-        if (db.url) {
-          card.style.cursor = "pointer";
-          tooltipLines.push("Click to open dashboard");
-          card.addEventListener("click", function () {
-            window.pluginAPI.browser.newTab(db.url);
-          });
-        }
+    if (clickUrl) {
+      card.style.cursor = "pointer";
+      tooltipLines.push(clickText);
+      card.addEventListener("click", function () {
+        window.pluginAPI.browser.newTab(clickUrl);
+      });
+    }
 
-        if (tooltipLines.length) card.title = tooltipLines.join("\n");
-        metricsBarItems.appendChild(card);
+    if (tooltipLines.length) card.title = tooltipLines.join("\n");
+    metricsBarItems.appendChild(card);
+  }
+
+  function renderMetricsBar() {
+    metricsBarItems.innerHTML = "";
+    (appSettings.metricsBarDashboards || []).forEach(function (db) {
+      (db.fields || []).forEach(function (f) {
+        const source = metricsSource[f.id] === "api" ? "From the Freshservice API"
+          : metricsSource[f.id] === "dashboard" ? "From the dashboard" : "";
+        renderCard(f, source, db.url, "Click to open dashboard");
+      });
+    });
+    apiConnections(appSettings).forEach(function (c) {
+      c.metrics.forEach(function (m) {
+        renderCard(m, "From " + (c.name || "an API connection"), isWebAddress(m.clickUrl) ? m.clickUrl : "", "Click to open the page");
       });
     });
   }
@@ -468,19 +544,69 @@
     return { done, errors, anySuccess };
   }
 
-  async function scrapeMetrics() {
+  // Reads the API connections through the plugin's main process, which holds
+  // the keys. Returns whether any value was read.
+  async function readConnections(connections, manual) {
+    let anySuccess = false;
+    const vars = metricsDateVars(appSettings);
+    for (const c of connections) {
+      const sig = connectionSignature(appSettings, c);
+      const startedAt = Date.now();
+      let res;
+      try {
+        res = await window.pluginAPI.invoke("metrics-bar", "api-read", { connectionId: c.id, vars: vars, manual: manual });
+      } catch {
+        res = { requested: false, error: "restart MSP++ to finish updating the Metrics Bar" };
+      }
+      if (!res || res.paused) continue;
+      const results = res.results || {};
+      const errors = {};
+      c.metrics.forEach(function (m) {
+        const result = results[m.id];
+        metricsSource[m.id] = "rest";
+        if (result && typeof result.value === "string") {
+          metricsValues[m.id] = result.value;
+          metricsCache[m.id] = { value: result.value, ts: Date.now() };
+          metricsStale.delete(m.id);
+          delete metricsStaleReason[m.id];
+          anySuccess = true;
+        } else {
+          errors[m.id] = (result && result.error) || res.error || "no value returned";
+          metricsStale.add(m.id);
+          metricsStaleReason[m.id] = errors[m.id];
+        }
+      });
+      // Only a real call starts the wait for the next one; a missing key, say,
+      // is checked again on the next pass at no cost.
+      if (res.requested) apiState[c.id] = { at: startedAt, sig: sig, errors: errors };
+    }
+    saveApiState();
+    try { localStorage.setItem("fspp-metrics-cache", JSON.stringify(metricsCache)); } catch { /* storage unavailable */ }
+    return anySuccess;
+  }
+
+  async function scrapeMetrics(manual) {
     if (metricsScraperBusy) return;
-    const dashboards = (appSettings.metricsBarDashboards || []).filter(function (db) {
-      return db.url && (db.fields || []).length > 0;
-    });
-    if (!dashboards.length) return;
+    if (!hasSources(appSettings)) return;
+    const dashboards = dashboardsWithFields(appSettings);
 
     metricsScraperBusy = true;
     if (resetForNewWeek()) renderMetricsBar();
+    const connections = apiConnections(appSettings).filter(function (c) { return isDue(c, manual); });
+    if (!dashboards.length && !connections.length) {
+      metricsScraperBusy = false;
+      return;
+    }
     metricsBarStatus.textContent = "Refreshing…";
     let anySuccess = false;
 
     try {
+      // API connections are quick, so their cards are drawn before any dashboard loads.
+      if (connections.length) {
+        if (await readConnections(connections, manual === true)) anySuccess = true;
+        renderMetricsBar();
+      }
+
       // 1. Fields with a Freshservice API query: ask the API first.
       const api = await readApiFields(dashboards);
       if (api.anySuccess) anySuccess = true;
@@ -554,9 +680,9 @@
       }
 
       const now = new Date();
-      const staleCount = dashboards.reduce(function (n, db) {
-        return n + (db.fields || []).filter(function (f) { return metricsStale.has(f.id); }).length;
-      }, 0);
+      const shown = dashboards.reduce(function (all, db) { return all.concat(db.fields || []); }, [])
+        .concat(apiConnections(appSettings).reduce(function (all, c) { return all.concat(c.metrics); }, []));
+      const staleCount = shown.filter(function (f) { return metricsStale.has(f.id); }).length;
       metricsBarStatus.textContent = anySuccess
         ? "Updated " + now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) +
           (staleCount ? " (" + staleCount + " not refreshed)" : "")
@@ -568,8 +694,10 @@
     // Refresh was clicked while this pass was running: run once more so the
     // click isn't silently dropped.
     if (metricsRefreshQueued) {
+      const queuedManual = metricsRefreshQueuedManual;
       metricsRefreshQueued = false;
-      await scrapeMetrics();
+      metricsRefreshQueuedManual = false;
+      await scrapeMetrics(queuedManual);
     }
   }
 
@@ -633,8 +761,7 @@
     clearTimeout(metricsPollTimer);
     const intervalMs = (appSettings.metricsBarInterval || 15) * 60 * 1000;
     metricsPollTimer = setTimeout(function () {
-      if (appSettings.metricsBarEnabled &&
-          (appSettings.metricsBarDashboards || []).some(function (db) { return db.url && (db.fields || []).length > 0; })) {
+      if (appSettings.metricsBarEnabled && hasSources(appSettings)) {
         if (metricsAway.away) {
           // Locked or asleep: skip this read, keep the timer going, read once on return.
           metricsReadMissed = true;
@@ -686,8 +813,7 @@
   }
 
   function applyMetrics(settings) {
-    const metricsActive = settings.metricsBarEnabled &&
-      (settings.metricsBarDashboards || []).some(function (db) { return db.url && (db.fields || []).length > 0; });
+    const metricsActive = settings.metricsBarEnabled && hasSources(settings);
     if (metricsActive) {
       metricsBar.classList.add("visible");
       if (stripSlot) stripSlot.setVisible(true);
@@ -723,13 +849,13 @@
   btnMetricsRefresh.addEventListener("click", function () {
     if (metricsScraperBusy) {
       metricsRefreshQueued = true;
+      metricsRefreshQueuedManual = true;
       metricsBarStatus.textContent = "Refreshing… (again after this pass)";
       return;
     }
     stopMetricsPoll();
-    scrapeMetrics().finally(function () {
-      if (appSettings.metricsBarEnabled &&
-          (appSettings.metricsBarDashboards || []).some(function (db) { return db.url && (db.fields || []).length > 0; })) {
+    scrapeMetrics(true).finally(function () {
+      if (appSettings.metricsBarEnabled && hasSources(appSettings)) {
         scheduleNextMetricsPoll();
       }
     });

@@ -80,6 +80,7 @@
 
   // Panel element refs — set after addPanel() creates the DOM
   let metricsDashboardsList = null;
+  let metricsApiList = null;
   let settingMetricsEnabled = null;
   let settingMetricsInterval = null;
   let settingMetricsProgressEnabled = null;
@@ -117,7 +118,9 @@
   function saveSettings() {
     const patch = {};
     Object.keys(appSettings).forEach(function (key) {
-      if (key.indexOf("metrics") === 0) patch[key] = appSettings[key];
+      // API keys are saved on their own (saveApiKeys), so a stale copy of
+      // anything about them is never sent back.
+      if (key.indexOf("metrics") === 0 && key.indexOf("metricsApiKey") !== 0) patch[key] = appSettings[key];
     });
     window.pluginSettingsAPI.saveSettings(patch);
   }
@@ -669,6 +672,376 @@
     });
   }
 
+  // ==================== API connections ====================
+
+  const API_MAX_CONNECTIONS = 5;
+  const API_MAX_METRICS = 10;
+  const API_AUTH_CHOICES = [
+    ["none", "No sign-in"],
+    ["bearer", "Bearer token"],
+    ["header", "API key in a header"],
+    ["basic", "User name and password"],
+    ["query", "Key in the address"],
+  ];
+  // Changes are saved one after another, so none overwrites the one before.
+  let apiSaving = Promise.resolve();
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function apiInvoke(action, data) {
+    return window.backupAPI.pluginInvoke("plugin:metrics-bar:" + action, data);
+  }
+
+  const RESTART_HINT = "Restart MSP++ to finish updating the Metrics Bar.";
+
+  // change(list) edits a copy of the connections. It is saved only when the
+  // result is valid; otherwise say(why) shows the reason. Resolves to true when saved.
+  function commitConnections(change, say) {
+    const run = apiSaving.then(async function () {
+      const list = JSON.parse(JSON.stringify(appSettings.metricsApiConnections || []));
+      change(list);
+      let checked;
+      try { checked = await apiInvoke("api-check", { connections: list }); } catch { checked = { error: RESTART_HINT }; }
+      if (checked && checked.error) {
+        say("✗ " + checked.error);
+        return false;
+      }
+      const result = await window.pluginSettingsAPI.saveSettings({ metricsApiConnections: list });
+      if (result && result.success === false) {
+        say("✗ " + (result.error || "That change couldn't be saved."));
+        return false;
+      }
+      appSettings.metricsApiConnections = list;
+      say("");
+      return true;
+    }).catch(function () {
+      say("✗ That change couldn't be saved.");
+      return false;
+    });
+    apiSaving = run;
+    return run;
+  }
+
+  function commitConnection(id, change, say) {
+    return commitConnections(function (list) {
+      const found = list.find(function (c) { return c.id === id; });
+      if (found) change(found);
+    }, say);
+  }
+
+  function commitMetric(connectionId, metricId, change, say) {
+    return commitConnection(connectionId, function (c) {
+      const found = c.metrics.find(function (m) { return m.id === metricId; });
+      if (found) change(found);
+    }, say);
+  }
+
+  function apiField(labelText, control) {
+    const row = el("div", "metrics-field-selector-row metrics-api-row");
+    row.appendChild(el("span", "metrics-field-selector-label metrics-api-label", labelText));
+    row.appendChild(control);
+    return row;
+  }
+
+  function apiInput(value, maxLength, placeholder, onChange) {
+    const input = el("input", "settings-text-input metrics-field-selector-input");
+    input.type = "text";
+    input.value = value || "";
+    input.maxLength = maxLength;
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.placeholder = placeholder || "";
+    if (onChange) input.addEventListener("change", function () { onChange(input.value.trim(), input); });
+    return input;
+  }
+
+  function apiSelect(choices, value, onChange) {
+    const select = el("select", "settings-select-input settings-select-sm");
+    choices.forEach(function (c) {
+      const option = el("option", "", c[1]);
+      option.value = c[0];
+      select.appendChild(option);
+    });
+    select.value = value;
+    select.addEventListener("change", function () { onChange(select.value); });
+    return select;
+  }
+
+  function apiButton(text, onClick, danger) {
+    const button = el("button", "btn btn-small" + (danger ? "" : " btn-secondary"), text);
+    button.type = "button";
+    if (danger) button.style.color = "var(--warning, #e74c3c)";
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  function show(node, visible) {
+    node.style.display = visible ? "" : "none";
+  }
+
+  // Saves a key (secret) or removes it (null). The key goes straight to the
+  // app, on its own, and is never kept in this page's settings.
+  async function saveApiKey(connectionId, secret) {
+    await apiSaving;
+    const hosts = Object.assign({}, appSettings.metricsApiKeyHosts);
+    const patch = {};
+    if (secret !== null) patch.metricsApiKey = JSON.stringify({ [connectionId]: secret });
+    else if (Object.keys(hosts).some(function (id) { return id !== connectionId; })) {
+      patch.metricsApiKey = JSON.stringify({ [connectionId]: null });
+    } else patch.metricsApiKeyRemove = true;
+    let result;
+    try { result = await window.backupAPI.saveSettings(patch); } catch { result = { success: false }; }
+    if (result && result.success === false) return result.error || "The key couldn't be saved.";
+    if (secret === null) delete hosts[connectionId];
+    else {
+      const c = (appSettings.metricsApiConnections || []).find(function (x) { return x.id === connectionId; });
+      hosts[connectionId] = { origin: originOf(c && c.baseUrl), savedAt: Date.now() };
+    }
+    appSettings.metricsApiKeyHosts = hosts;
+    return null;
+  }
+
+  function originOf(url) {
+    try { return new URL(String(url)).origin; } catch { return ""; }
+  }
+
+  function keyStateText(connectionId) {
+    const c = (appSettings.metricsApiConnections || []).find(function (x) { return x.id === connectionId; });
+    const saved = (appSettings.metricsApiKeyHosts || {})[connectionId];
+    if (!saved) return "No key saved.";
+    if (c && saved.origin !== originOf(c.baseUrl)) {
+      return "The saved key was entered for " + saved.origin + ". Enter it again.";
+    }
+    return "Key saved.";
+  }
+
+  function buildApiConnection(c, index) {
+    const section = el("div", "metrics-dashboard-section");
+    const status = el("span", "metrics-test-status");
+    const say = function (text) { status.textContent = text; };
+
+    const header = el("div", "metrics-dashboard-header");
+    header.appendChild(el("span", "metrics-dashboard-title", "API connection " + (index + 1)));
+    header.appendChild(apiButton("Remove", async function () {
+      const removed = await commitConnections(function (list) {
+        list.splice(list.findIndex(function (x) { return x.id === c.id; }), 1);
+      }, say);
+      if (!removed) return;
+      if ((appSettings.metricsApiKeyHosts || {})[c.id]) await saveApiKey(c.id, null);
+      renderApiList();
+    }, true));
+    section.appendChild(header);
+
+    const keyState = el("span", "metrics-field-selector-label");
+    const refreshKeyState = function () { keyState.textContent = keyStateText(c.id); };
+
+    section.appendChild(apiField("Name:", apiInput(c.name, 50, "e.g. Phone system", function (value) {
+      commitConnection(c.id, function (x) { x.name = value; }, say);
+    })));
+    section.appendChild(apiField("Base address:", apiInput(c.baseUrl, 500, "https://api.example.com/v1", async function (value) {
+      await commitConnection(c.id, function (x) { x.baseUrl = value; }, say);
+      refreshKeyState();
+    })));
+
+    const known = API_AUTH_CHOICES.some(function (a) { return a[0] === c.auth.type; });
+    const choices = known ? API_AUTH_CHOICES : API_AUTH_CHOICES.concat([[c.auth.type, "Needs a newer Metrics Bar"]]);
+    const nameRow = apiField("Header name:", apiInput(c.auth.name, 100, "X-API-Key", function (value) {
+      commitConnection(c.id, function (x) { x.auth.name = value; }, say);
+    }));
+    const userRow = apiField("User name:", apiInput(c.auth.username, 200, "", function (value) {
+      commitConnection(c.id, function (x) { x.auth.username = value; }, say);
+    }));
+
+    const keyInput = el("input", "settings-text-input metrics-field-selector-input");
+    keyInput.type = "password";
+    keyInput.autocomplete = "off";
+    keyInput.placeholder = "Paste the key, token or password";
+    const keyRow = apiField("Key:", keyInput);
+    keyRow.appendChild(apiButton("Save key", async function () {
+      const secret = keyInput.value.trim();
+      if (!secret) { keyInput.focus(); return; }
+      await apiSaving;
+      const now = (appSettings.metricsApiConnections || []).find(function (x) { return x.id === c.id; });
+      if (!now || !originOf(now.baseUrl)) { say("✗ Enter the base address first."); return; }
+      const error = await saveApiKey(c.id, secret);
+      if (error) say("✗ " + error);
+      else { keyInput.value = ""; say(""); }
+      refreshKeyState();
+    }));
+    keyRow.appendChild(apiButton("Remove key", async function () {
+      if (!(appSettings.metricsApiKeyHosts || {})[c.id]) return;
+      const error = await saveApiKey(c.id, null);
+      say(error ? "✗ " + error : "");
+      refreshKeyState();
+    }));
+    const keyStateRow = apiField("", keyState);
+
+    const showAuthRows = function (type) {
+      show(nameRow, type === "header" || type === "query");
+      nameRow.firstChild.textContent = type === "query" ? "Parameter name:" : "Header name:";
+      nameRow.lastChild.placeholder = type === "query" ? "api_key" : "X-API-Key";
+      show(userRow, type === "basic");
+      const hasKey = type === "bearer" || type === "header" || type === "basic" || type === "query";
+      show(keyRow, hasKey);
+      show(keyStateRow, hasKey);
+    };
+
+    section.appendChild(apiField("Sign-in:", apiSelect(choices, c.auth.type, async function (value) {
+      showAuthRows(value);
+      await commitConnection(c.id, function (x) { x.auth = { type: value }; }, say);
+      nameRow.lastChild.value = "";
+      userRow.lastChild.value = "";
+    })));
+    section.appendChild(nameRow);
+    section.appendChild(userRow);
+    section.appendChild(keyRow);
+    section.appendChild(keyStateRow);
+    showAuthRows(c.auth.type);
+    refreshKeyState();
+
+    const every = apiSelect([["15", "Every 15 minutes"], ["30", "Every 30 minutes"], ["60", "Every hour"], ["240", "Every 4 hours"]],
+      String(c.intervalMinutes), function (value) {
+        commitConnection(c.id, function (x) { x.intervalMinutes = parseInt(value, 10); }, say);
+      });
+    every.title = "How often the API is called. The bar's own refresh interval is when it checks, so a longer " +
+      "bar interval makes the calls less frequent.";
+    section.appendChild(apiField("Call it:", every));
+
+    const metricsHeader = el("div", "metrics-fields-header");
+    metricsHeader.appendChild(el("span", "settings-field-label", "Metrics"));
+    metricsHeader.appendChild(apiButton("+ Add Metric", async function () {
+      const now = (appSettings.metricsApiConnections || []).find(function (x) { return x.id === c.id; });
+      if (now && now.metrics.length >= API_MAX_METRICS) { say("✗ At most " + API_MAX_METRICS + " metrics."); return; }
+      const added = await commitConnection(c.id, function (x) {
+        x.metrics.push({
+          id: "am-" + Date.now(), label: "New metric", path: "", pick: "", mode: "value", sumField: "",
+          decimals: 0, prefix: "", suffix: "", clickUrl: "", weeklyTarget: "", resetsWeekly: false,
+        });
+      }, say);
+      if (added) renderApiList();
+    }));
+    section.appendChild(metricsHeader);
+    section.appendChild(status);
+
+    const list = el("div", "metrics-fields-config-list");
+    c.metrics.forEach(function (m) { list.appendChild(buildApiMetric(c, m, say)); });
+    section.appendChild(list);
+    return section;
+  }
+
+  function buildApiMetric(c, m, say) {
+    const wrap = el("div", "metrics-field-config-wrap metrics-api-metric");
+    const set = function (key) {
+      return function (value) { commitMetric(c.id, m.id, function (x) { x[key] = value; }, say); };
+    };
+
+    const labelRow = apiField("Label:", apiInput(m.label, 50, "e.g. Calls today", set("label")));
+    labelRow.appendChild(apiButton("Remove", async function () {
+      const removed = await commitConnection(c.id, function (x) {
+        x.metrics = x.metrics.filter(function (y) { return y.id !== m.id; });
+      }, say);
+      if (removed) renderApiList();
+    }, true));
+    wrap.appendChild(labelRow);
+
+    const results = el("div", "metrics-api-results");
+    const testStatus = el("span", "metrics-test-status");
+    const pathInput = apiInput(m.path, 1000, "/stats?from={weekStart}", set("path"));
+    pathInput.title = "Added to the base address. {today}, {weekStart} and {monthStart} are filled in with your local dates.";
+    const pathRow = apiField("Address:", pathInput);
+    const testButton = apiButton("Test", async function () {
+      testButton.disabled = true;
+      results.innerHTML = "";
+      testStatus.textContent = "Testing…";
+      await apiSaving;
+      let res;
+      try {
+        res = await apiInvoke("api-test", { connectionId: c.id, path: pathInput.value.trim(), vars: metricsDateVars(appSettings) });
+      } catch {
+        res = { error: RESTART_HINT };
+      }
+      testButton.disabled = false;
+      if (!res || res.error) {
+        testStatus.textContent = "✗ " + ((res && res.error) || "No answer");
+        return;
+      }
+      testStatus.textContent = "Click the value you want." +
+        (res.truncated ? " Only the first values are listed." : "") +
+        (res.more ? " ⚠ This list has more pages, so counting or adding up covers only the first one." : "");
+      res.rows.forEach(function (row) {
+        const item = el("button", "metrics-api-result");
+        item.type = "button";
+        item.appendChild(el("code", "", row.path || "(whole answer)"));
+        item.appendChild(el("span", "", row.text));
+        item.addEventListener("click", function () {
+          pickInput.value = row.path;
+          if (row.kind === "list" && modeSelect.value === "value") modeSelect.value = "count";
+          showModeRows(modeSelect.value);
+          const mode = modeSelect.value;
+          commitMetric(c.id, m.id, function (x) { x.pick = row.path; x.mode = mode; }, say);
+        });
+        results.appendChild(item);
+      });
+    });
+    pathRow.appendChild(testButton);
+    wrap.appendChild(pathRow);
+    wrap.appendChild(testStatus);
+    wrap.appendChild(results);
+
+    const pickInput = apiInput(m.pick, 300, "e.g. data.total (Test fills this in)", set("pick"));
+    wrap.appendChild(apiField("Value:", pickInput));
+
+    const sumRow = apiField("Field to add up:", apiInput(m.sumField, 100, "e.g. amount", set("sumField")));
+    const decimalsRow = apiField("Decimals:", apiSelect([["0", "0"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]],
+      String(m.decimals), function (value) { set("decimals")(parseInt(value, 10)); }));
+    const showModeRows = function (mode) {
+      show(sumRow, mode === "sum");
+      show(decimalsRow, mode !== "count");
+    };
+    const modeSelect = apiSelect([["value", "The value"], ["count", "Number of items in a list"], ["sum", "Sum of a field in a list"]],
+      m.mode, function (value) {
+        showModeRows(value);
+        set("mode")(value);
+      });
+    wrap.appendChild(apiField("Show:", modeSelect));
+    wrap.appendChild(sumRow);
+    wrap.appendChild(decimalsRow);
+    showModeRows(m.mode);
+
+    wrap.appendChild(apiField("Before it:", apiInput(m.prefix, 10, "e.g. $", set("prefix"))));
+    wrap.appendChild(apiField("After it:", apiInput(m.suffix, 10, "e.g. %", set("suffix"))));
+    wrap.appendChild(apiField("Opens:", apiInput(m.clickUrl, 500, "web page opened by clicking the card (optional)", set("clickUrl"))));
+
+    const targetRow = apiField("Weekly target:", apiInput(m.weeklyTarget, 20, "e.g. 40", set("weeklyTarget")));
+    const resetsLabel = el("label", "metrics-field-selector-label metrics-field-resets-label");
+    const resets = el("input");
+    resets.type = "checkbox";
+    resets.checked = m.resetsWeekly === true;
+    resets.addEventListener("change", function () {
+      show(targetRow, Boolean(appSettings.metricsProgressEnabled) && resets.checked);
+      set("resetsWeekly")(resets.checked);
+    });
+    resetsLabel.appendChild(resets);
+    resetsLabel.appendChild(document.createTextNode(" Resets every week"));
+    wrap.appendChild(apiField("", resetsLabel));
+    wrap.appendChild(targetRow);
+    show(targetRow, Boolean(appSettings.metricsProgressEnabled) && m.resetsWeekly === true);
+    return wrap;
+  }
+
+  function renderApiList() {
+    if (!metricsApiList) return;
+    metricsApiList.innerHTML = "";
+    (appSettings.metricsApiConnections || []).forEach(function (c, i) {
+      metricsApiList.appendChild(buildApiConnection(c, i));
+    });
+  }
+
   function renderPtoList() {
     if (!metricsPtoList) return;
     metricsPtoList.innerHTML = "";
@@ -921,6 +1294,7 @@
     renderPtoList();
     renderBlockList();
     renderDashboardList();
+    renderApiList();
   }
 
   // ==================== Panel setup ====================
@@ -1034,6 +1408,11 @@
       '</div>' +
       '<div id="plugin-metrics-dashboards-list"></div>' +
       '<button type="button" id="plugin-btn-metrics-add-dashboard" class="btn btn-small btn-secondary metrics-add-dashboard-btn">+ Add Dashboard</button>' +
+      '<h4 class="settings-field-label metrics-api-title">API connections</h4>' +
+      '<p class="settings-description">Show numbers from any web API that answers in JSON.</p>' +
+      '<div id="plugin-metrics-api-list"></div>' +
+      '<button type="button" id="plugin-btn-metrics-add-api" class="btn btn-small btn-secondary metrics-add-dashboard-btn">+ Add API Connection</button>' +
+      '<span id="plugin-metrics-api-status" class="metrics-test-status"></span>' +
       '</div>' +
       '</div>';
 
@@ -1058,6 +1437,22 @@
     metricsBlockList              = panel.querySelector("#plugin-metrics-block-list");
     metricsDashboardsList         = panel.querySelector("#plugin-metrics-dashboards-list");
     const btnMetricsAddDashboard   = panel.querySelector("#plugin-btn-metrics-add-dashboard");
+    metricsApiList                = panel.querySelector("#plugin-metrics-api-list");
+    const btnMetricsAddApi        = panel.querySelector("#plugin-btn-metrics-add-api");
+    const metricsApiStatus        = panel.querySelector("#plugin-metrics-api-status");
+    if (btnMetricsAddApi) {
+      btnMetricsAddApi.addEventListener("click", async function () {
+        const say = function (text) { if (metricsApiStatus) metricsApiStatus.textContent = text; };
+        if ((appSettings.metricsApiConnections || []).length >= API_MAX_CONNECTIONS) {
+          say("✗ At most " + API_MAX_CONNECTIONS + " API connections.");
+          return;
+        }
+        const added = await commitConnections(function (list) {
+          list.push({ id: "ac-" + Date.now(), name: "", baseUrl: "", auth: { type: "none" }, intervalMinutes: 30, metrics: [] });
+        }, say);
+        if (added) renderApiList();
+      });
+    }
 
     settingMetricsEnabled.addEventListener("change", function () {
       appSettings.metricsBarEnabled = settingMetricsEnabled.checked;
@@ -1076,6 +1471,7 @@
       else metricsProgressConfig.classList.remove("visible");
       saveSettings();
       renderDashboardList();
+      renderApiList();
     });
 
     metricsWorkDayCheckboxes.forEach(function (cb) {

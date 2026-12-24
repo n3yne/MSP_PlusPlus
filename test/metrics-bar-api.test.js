@@ -191,6 +191,26 @@ describe("metrics bar API calls", () => {
     expect((await t.read()).results.m1).toEqual({ value: "1" });
   });
 
+  test("only an unreachable server, or a second time-out, stops the other addresses", async () => {
+    const metrics = [metric("m1", "/a"), metric("m2", "/b"), metric("m3", "/c")];
+    const pass = async (fail) => {
+      const t = setup({ metricsApiConnections: [connection({ auth: { type: "none" }, metrics })] });
+      t.fetch.mockImplementation(async (url) => {
+        const err = fail(url);
+        if (err) throw err;
+        return response(200, { total: 1 });
+      });
+      const { results } = await t.read();
+      return { calls: t.fetch.mock.calls.length, results };
+    };
+    const error = (props) => Object.assign(new Error("failed"), { name: "NetFetchError" }, props);
+
+    const redirected = await pass((url) => (url.endsWith("/a") ? error() : null));
+    expect(redirected.results.m2).toEqual({ value: "1" });
+    expect((await pass(() => error({ code: "ERR_CONNECTION_REFUSED" }))).calls).toBe(1);
+    expect((await pass(() => error({ name: "TimeoutError" }))).calls).toBe(2);
+  });
+
   test("a metric with nothing filled in makes no call", async () => {
     const blank = Object.assign(metric("m1", ""), { pick: "" });
     const t = setup({ metricsApiConnections: [connection({ auth: { type: "none" }, metrics: [blank] })] });

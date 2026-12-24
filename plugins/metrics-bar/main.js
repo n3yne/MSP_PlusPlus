@@ -204,15 +204,19 @@ module.exports = {
         !(secret && err.message.includes(secret)) ? err.message.slice(0, 150) : fallback;
     }
 
-    // One GET. Returns { data, more } or { error, status }; status 0 means the
-    // server didn't give a whole answer.
+    // One GET. Returns { data, more } or { error, status }; status 0 means there
+    // was no whole answer. unreachable marks a connection that couldn't be made
+    // (Chromium gives those a code), as opposed to a problem with one address.
     async function request(connection, auth, url) {
       const signed = rest.signRequest(url, connection.auth, auth.secret);
       let res;
       try {
         res = await api.fetch(signed.url, Object.assign({ method: "GET", headers: signed.headers }, REQUEST_LIMITS));
       } catch (err) {
-        return { error: plainError(err, auth.secret, "the request failed"), status: 0 };
+        return {
+          error: plainError(err, auth.secret, "the request failed"), status: 0,
+          unreachable: Boolean(err && err.code), timedOut: Boolean(err && err.name === "TimeoutError"),
+        };
       }
       if (res.status === 429) {
         limited.set(auth.origin, Date.now() + rest.retryAfterMs(res.headers.get("retry-after"), Date.now()));
@@ -228,7 +232,10 @@ module.exports = {
         if (err && err.name === "SyntaxError") return { error: "the answer wasn't JSON", status: res.status };
         const error = plainError(err, auth.secret, "the answer couldn't be read");
         // Too large is about this address, not about the server being down.
-        return { error, status: /too large/.test(error) ? res.status : 0 };
+        return {
+          error, status: /too large/.test(error) ? res.status : 0,
+          timedOut: Boolean(err && err.name === "TimeoutError"),
+        };
       }
     }
 
@@ -276,6 +283,7 @@ module.exports = {
       let requested = false;
       let succeeded = false;
       let stop = null;
+      let timeouts = 0;
       for (const [key, value] of answers) {
         if (Date.now() - value.at >= CACHE_MS) answers.delete(key);
       }
@@ -311,8 +319,11 @@ module.exports = {
               stop = answer.error;
             } else if (answer.status === 0 || answer.status >= 500) {
               failed.set(key, answer.error);
-              // A server that didn't answer isn't asked again for the next metric.
-              if (answer.status === 0) stop = answer.error;
+              // A server that can't be reached isn't asked again for the next
+              // metric, nor is one that has timed out twice. A redirect or one
+              // slow address doesn't keep the others from being read.
+              if (answer.timedOut) timeouts++;
+              if (answer.unreachable || timeouts >= 2) stop = answer.error;
             }
           }
           read.set(built.url, answer);

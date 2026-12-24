@@ -564,13 +564,20 @@ describe("password-vault main.js fill", () => {
   test("Ctrl+Shift+F explains what's wrong instead of filling", async () => {
     const item = menu.find((m) => m.accelerator === "CmdOrCtrl+Shift+F");
     const tab = fakeTab(5, "https://nobody.example.org/", { filled: "both" });
+    // The note arrives after file reads, which a busy machine can take longer
+    // over than any fixed pause.
+    const noted = async () => {
+      for (let i = 0; i < 400 && !notes.length; i++) await new Promise((r) => setTimeout(r, 5));
+    };
     messages["active-tab"]({ webContentsId: 5 });
+    notes.length = 0;
     item.click();
-    await new Promise((r) => setTimeout(r, 20));
+    await noted();
     expect(notes.pop()).toContain("locked");
     await unlock();
+    notes.length = 0;
     item.click();
-    await new Promise((r) => setTimeout(r, 20));
+    await noted();
     expect(notes.pop()).toContain("No saved login for nobody.example.org");
     expect(tab.calls).toHaveLength(0);
   });

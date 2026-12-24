@@ -10,7 +10,7 @@ Start with the page that matches what you want to do.
 |---|---|
 | [Getting started](getting-started.md) | Installing on Windows, the first-start plugin picker, signing in |
 | [The browser](browser.md) | Tabs, sign-in profiles, the address bar, the command palette, zoom, find, downloads, passkeys |
-| [The side panel](side-panel.md) | The panel on the right, its tabs and split view |
+| [The side panel](side-panel.md) | The panel beside the page: its tabs, split view, a second panel and Customize Layout |
 | [Settings](settings.md) | The Settings pages (General, Tabs & Windows, Side Panel, Sign-In & Permissions, Updates, Backup & Help), sign-in profiles, themes, tab colours, moving settings to another PC |
 | [Updates and notifications](updates-and-notifications.md) | The bell, automatic updates, alerts |
 | [Keyboard shortcuts](keyboard-shortcuts.md) | Every shortcut in one table |
@@ -25,7 +25,7 @@ Start with the page that matches what you want to do.
 - **Notes & Replies:** [Note Backup](plugins/note-backup.md) · [Canned Responses](plugins/canned-responses.md)
 - **Time & Reminders:** [Time Tracker](plugins/time-tracker.md) · [Follow-up Reminders](plugins/follow-ups.md)
 - **AI:** [AI Features](plugins/ai-features.md) · [AI Assistant](plugins/ai-assistant.md)
-- **Tabs & Toolbars:** [Bookmarks Bar](plugins/bookmarks-bar.md) · [Metrics Bar](plugins/metrics-bar.md) · [Tree Style Tabs](plugins/tree-tabs.md)
+- **Tabs & Toolbars:** [Bookmarks Bar](plugins/bookmarks-bar.md) · [Metrics Bar](plugins/metrics-bar.md) ([REST APIs](plugins/metrics-bar-rest-api.md)) · [Tree Style Tabs](plugins/tree-tabs.md)
 - **Security:** [Password Vault](plugins/password-vault.md)
 
 ## Reference

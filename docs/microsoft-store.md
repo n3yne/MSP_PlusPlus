@@ -27,7 +27,11 @@ MSP++ is reserved in Partner Center as `Esscey.MSP` (publisher `Esscey`, Store I
 
 ### Updates
 
-The Store installs updates. The Store copy never checks GitHub and never downloads an installer (`src/main/updater.js`, mode `"store"`, detected with Electron's `process.windowsStore`). **Settings → Updates** says "Installed from the Microsoft Store" and hides **Check for Updates**. Plugins still update from the plugin directory as usual.
+The Store installs updates. The Store copy never checks GitHub and never downloads an installer (`src/main/updater.js`, mode `"store"`, detected with Electron's `process.windowsStore`).
+
+At startup and every 6 hours it asks the Store whether there is a newer version, with `StoreContext.GetAppAndOptionalStorePackageUpdatesAsync` (`native/windows-store`, `src/main/store-updates.js`). If there is, it shows **Update Available** with an **Open Microsoft Store** button. The API answers only yes or no, not which version. Windows makes at most one real check per 30 minutes and ten per day. Beta testers should be told about newer flight versions. A failed check (offline, or the Store blocked) is only logged, and the first check after starting is retried once after 31 minutes. Right after an app update the first check waits until 31 minutes after the old version's last one, so Windows' saved answer isn't mistaken for a newer version. **Not tested in a package yet.**
+
+**Settings → Updates** says "Installed from the Microsoft Store", and its **Check in Microsoft Store** button (like **Check for Updates** in the command palette) opens MSP++'s page in the Store app, which shows **Update** when there is a newer version. Plugins still update from the plugin directory as usual.
 
 ### Install folder
 
@@ -76,7 +80,7 @@ From Microsoft Store Policies 7.20 (October 2026). These shape the listing and t
 
 ## Automatic Store updates
 
-Once the four Partner Center secrets below are set, every full release (a tag like `v0.8.11`) is also sent to the Store, to everyone. Betas go to testers only: see [Betas in the Store](#betas-in-the-store). The `store-submit` job in **Build & Release** runs after the GitHub release is made. It uploads the Store package as a new submission, copying the listing, screenshots and notes from the live one, and commits it for certification. Microsoft usually certifies it in 1 to 3 days. After that, Windows updates installed copies through the Store.
+Once the four Partner Center secrets below are set, every full release (a tag like `v0.8.11`) is also sent to the Store, to everyone, and to the Beta flight as well if the flight is on an older version. Betas go to testers only: see [Betas in the Store](#betas-in-the-store). The `store-submit` job in **Build & Release** runs after the GitHub release is made. It uploads the Store package as a new submission, copying the listing, screenshots and notes from the live one, and commits it for certification. Microsoft usually certifies it in 1 to 3 days. After that, Windows updates installed copies through the Store.
 
 Without the secrets the job does nothing and prints a notice, so releases work as before.
 
@@ -131,6 +135,10 @@ A beta is a GitHub pre-release tagged with the coming version plus `-beta`, such
 4. **Save it in GitHub** as a repository *variable*, not a secret: **Settings → Secrets and variables → Actions → Variables → New repository variable**, named `STORE_BETA_FLIGHT_ID`.
 
 Without the variable, betas are still built and released on GitHub, but not sent to the Store.
+
+### Full releases and the flight
+
+People in the flight group only ever get the flight's package, never the one sent to everyone, even when that one has a higher version. So after sending a full release to everyone, `store-submit` compares it with the highest version the flight has (published or in certification) and, if the release is higher, sends the same package to the flight too. A promoted beta is already on the flight, so it isn't sent again. Each of the two submissions is certified on its own. Both checks skip a version that's already published or in certification, so **Re-run failed jobs** only sends what's still missing. A submission that failed, was canceled or was never committed doesn't count. The same check runs in **Check Store credentials**.
 
 ### Releasing a beta
 

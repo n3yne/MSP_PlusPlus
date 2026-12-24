@@ -27,6 +27,7 @@ dist-plugins/
 native/windows-hello/build/
 native/windows-sso/build/
 native/windows-clipboard/build/
+native/windows-store/build/
 
 # scripts/smoke-test.js screenshots and log
 smoke-test-output/

@@ -28,6 +28,7 @@ The folder is still called `note-backups` from before Note Backup became a plugi
 | `settings.json` | R W | All app and plugin settings, including bookmarks and canned responses. Freshservice, ConnectWise Manage and AI API keys are stored encrypted (Windows DPAPI or the macOS keychain, through Electron's `safeStorage`). |
 | `open-tabs.json` | R W | Tabs open at close, reopened on the next launch, with each tab's Back/Forward history (page addresses and titles, without sign-in pages) and [sign-in profile](browser.md#sign-in-profiles) (Temporary tabs aren't saved). |
 | `main-window-state.json` | R W | Main window size, position and maximized state. |
+| `store-check.json` | R W | Microsoft Store version only: when MSP++ last asked the Store about updates, and which version asked. |
 | `site-permissions.json` | R W | Saved Allow / Block answers to site permission prompts. Cleared by the reset button in Settings → Sign-In & Permissions. |
 | `plugins-config.json` | R W | Which plugins are turned on. |
 | `settings.json.bak`, `plugins-config.json.bak` | R W | A copy of the file as of the last successful save. Used if the file itself is damaged. |
@@ -98,7 +99,7 @@ Electron (Chromium) keeps the browsing data for the tabs here. This is where you
 
 - `ai-attachments\` – not browser data: temporary copies of files the AI Assistant hands over to the Copilot website when Copilot doesn't take them directly (so you can drag them in). Deleted when the request ends and when MSP++ closes, and the whole folder is cleared when AI Features starts, so a crash doesn't leave them behind past the next start-up.
 - `Cookies`, `Network\` – cookies and sign-ins
-- `Local Storage\`, `Session Storage\`, `IndexedDB\` – site storage (the Metrics Bar plugin also keeps a few values in Local Storage)
+- `Local Storage\`, `Session Storage\`, `IndexedDB\` – site storage (the Metrics Bar plugin also keeps a few values in Local Storage: the last value of each field, and when each API connection was last called). API keys for its connections are stored encrypted in `settings.json`
 - `Cache\`, `Code Cache\`, `GPUCache\` – caches, safe to delete while the app is closed
 - `Preferences`, `Crashpad\`, the single-instance lock files and other Chromium housekeeping files
 - `Partitions\fspp-m365-auth\` – a separate profile used only by the Microsoft 365 sign-in window

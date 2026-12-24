@@ -80,8 +80,12 @@
         "metricsLunchMinutes": 0,
         "metricsTargetRounding": "none",
         "metricsTimeOff": [],
-        "metricsRecurringBlocks": []
-      }
+        "metricsRecurringBlocks": [],
+        "metricsApiConnections": []
+      },
+      "credentials": [
+        "metricsApiKey"
+      ]
     },
     {
       "id": "connectwise-manage",

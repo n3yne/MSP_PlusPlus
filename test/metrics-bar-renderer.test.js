@@ -34,13 +34,13 @@ function makeElement(tag) {
 
 // reads: array of results executeJavaScript returns in turn (the last repeats).
 // loadEvent: "finish" (default), or a did-fail-load event object, or "never".
-function setup({ settings, reads, finalUrl, loadEvent = "finish", cached, invoke, power, profiles }) {
+function setup({ settings, reads, finalUrl, loadEvent = "finish", cached, stored, invoke, power, profiles }) {
   const byId = {};
   const getById = (id) => (byId[id] = byId[id] || makeElement("div"));
   let scraper = null;
   const scrapers = [];
   let readCount = 0;
-  const store = cached ? { "fspp-metrics-cache": JSON.stringify(cached) } : {};
+  const store = Object.assign(cached ? { "fspp-metrics-cache": JSON.stringify(cached) } : {}, stored);
 
   global.localStorage = {
     getItem: (k) => (k in store ? store[k] : null),
@@ -436,5 +436,118 @@ describe("metrics bar scraping", () => {
       await jest.advanceTimersByTimeAsync(16 * 60 * 1000);
       expect(t.reads()).toBeGreaterThan(2);
     });
+  });
+});
+
+describe("metrics bar API connections", () => {
+  const connection = (over) => Object.assign({
+    id: "ac-1", name: "Phone system", baseUrl: "https://api.example.com/v1", auth: { type: "none" },
+    intervalMinutes: 30,
+    metrics: [{
+      id: "am-1", label: "Calls", path: "/stats", pick: "total", mode: "value", sumField: "",
+      decimals: 0, prefix: "", suffix: "", clickUrl: "", weeklyTarget: "", resetsWeekly: false,
+    }],
+  }, over);
+  const apiSettings = (over) => ({
+    metricsBarEnabled: true, metricsBarInterval: 15, metricsBarDashboards: [],
+    metricsApiConnections: [connection(over)],
+  });
+  const answer = (value) => jest.fn(async () => ({ requested: true, results: { "am-1": value } }));
+
+  test("a bar with only an API connection shows, and reads again when it is due", async () => {
+    const invoke = answer({ value: "42" });
+    const t = setup({ settings: apiSettings(), reads: [{}], invoke });
+    await jest.advanceTimersByTimeAsync(100);
+    expect(cardValues(t.items)).toEqual(["42"]);
+    expect(t.items.children[0].title).toMatch(/From Phone system/);
+    expect(invoke).toHaveBeenCalledWith("metrics-bar", "api-read",
+      expect.objectContaining({ connectionId: "ac-1", manual: false }));
+    await jest.advanceTimersByTimeAsync(15 * 60 * 1000);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(15 * 60 * 1000);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(t.status.textContent).toMatch(/^Updated /);
+  });
+
+  test("Refresh reads at once", async () => {
+    const invoke = answer({ value: "1" });
+    const t = setup({ settings: apiSettings(), reads: [{}], invoke });
+    await jest.advanceTimersByTimeAsync(100);
+    t.refresh.emit("click");
+    await jest.advanceTimersByTimeAsync(100);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls[1][2].manual).toBe(true);
+  });
+
+  test("an error shows its reason, also before any value was read", async () => {
+    const t = setup({
+      settings: apiSettings(), reads: [{}],
+      invoke: jest.fn(async () => ({ requested: false, error: "Enter the API key in Settings", results: {} })),
+    });
+    await jest.advanceTimersByTimeAsync(100);
+    expect(cardValues(t.items)).toEqual(["—"]);
+    expect(t.items.children[0].children[2].title).toMatch(/Enter the API key in Settings/);
+    expect(t.status.textContent).toBe("Refresh failed");
+  });
+
+  test("is not read again after a restart until it is due", async () => {
+    const invoke = answer({ value: "42" });
+    const settings = apiSettings();
+    setup({ settings, reads: [{}], invoke });
+    await jest.advanceTimersByTimeAsync(100);
+    const stored = {
+      "fspp-metrics-api": global.localStorage.getItem("fspp-metrics-api"),
+      "fspp-metrics-cache": global.localStorage.getItem("fspp-metrics-cache"),
+    };
+    jest.clearAllTimers();
+    const again = setup({ settings, reads: [{}], invoke, stored });
+    await jest.advanceTimersByTimeAsync(100);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(cardValues(again.items)).toEqual(["42"]);
+  });
+
+  test("only a change to what is asked causes a call", async () => {
+    const invoke = answer({ value: "42" });
+    const t = setup({ settings: apiSettings(), reads: [{}], invoke });
+    await jest.advanceTimersByTimeAsync(100);
+    const relabelled = apiSettings();
+    relabelled.metricsApiConnections[0].metrics[0].label = "Calls today";
+    t.listeners["settings:changed"](relabelled);
+    await jest.advanceTimersByTimeAsync(100);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    const rekeyed = Object.assign({}, relabelled, { metricsApiKeyHosts: { "ac-1": { savedAt: 5 } } });
+    t.listeners["settings:changed"](rekeyed);
+    await jest.advanceTimersByTimeAsync(100);
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  test("nothing is read while the screen is locked", async () => {
+    const invoke = answer({ value: "42" });
+    const t = setup({ settings: apiSettings(), reads: [{}], invoke, power: true });
+    await jest.advanceTimersByTimeAsync(100);
+    t.listeners["power:lock"]();
+    await jest.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    t.listeners["power:unlock"]();
+    await jest.advanceTimersByTimeAsync(100);
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  test("a metric that resets weekly is read again in the new week", async () => {
+    jest.setSystemTime(new Date(2026, 10, 16, 8, 0)); // Monday
+    const settings = apiSettings();
+    settings.metricsApiConnections[0].metrics[0].resetsWeekly = true;
+    const friday = new Date(2026, 10, 13, 16, 0).getTime();
+    const invoke = jest.fn(async () => ({ requested: false, error: "the server answered 503; trying again at 09:00", results: {} }));
+    const t = setup({
+      settings, reads: [{}], invoke,
+      cached: { "am-1": { value: "12", ts: friday } },
+      stored: { "fspp-metrics-api": JSON.stringify({ "ac-1": { at: Date.now(), sig: "x" } }) },
+    });
+    await jest.advanceTimersByTimeAsync(100);
+    expect(t.cache()["am-1"].value).toBe("0");
+    expect(invoke).toHaveBeenCalledTimes(1);
+    // The 0 wasn't read from the API, so the paused card says so.
+    expect(t.items.children[0].children[2].title).toMatch(/trying again/);
   });
 });

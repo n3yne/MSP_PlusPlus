@@ -27,7 +27,7 @@ MSP++ is reserved in Partner Center as `Esscey.MSP` (publisher `Esscey`, Store I
 
 ### Updates
 
-The Store installs updates. The Store copy never checks GitHub and never downloads an installer (`src/main/updater.js`, mode `"store"`, detected with Electron's `process.windowsStore`). **Settings → Updates** says "Installed from the Microsoft Store" and hides **Check for Updates**. Plugins still update from the plugin directory as usual.
+The Store installs updates. The Store copy never checks GitHub, never checks on its own and never downloads an installer (`src/main/updater.js`, mode `"store"`, detected with Electron's `process.windowsStore`). **Settings → Updates** says "Installed from the Microsoft Store", and its **Check in Microsoft Store** button (like **Check for Updates** in the command palette) opens MSP++'s page in the Store app, which shows **Update** when there is a newer version. Plugins still update from the plugin directory as usual.
 
 ### Install folder
 

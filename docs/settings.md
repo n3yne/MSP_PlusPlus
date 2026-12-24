@@ -89,7 +89,7 @@ When a site asks to use the microphone, camera, location, notifications or clipb
 
 | Setting | What it does |
 |---|---|
-| **Download Updates Automatically**, **Check for Updates** | The app's own updates. See [Updates](updates-and-notifications.md#updates). |
+| **Download Updates Automatically**, **Check for Updates** (**Check in Microsoft Store** in the Store app) | The app's own updates. See [Updates](updates-and-notifications.md#updates). |
 | **Install Plugin Updates Automatically**, **Update Plugins To** | Plugin updates (before 0.8.18 these were at the bottom of Browse). See [Plugins](#plugins). |
 
 ## Backup & Help

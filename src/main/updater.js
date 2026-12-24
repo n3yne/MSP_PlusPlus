@@ -8,8 +8,9 @@
 // clicks "Restart to update". Builds that can't replace themselves (the portable
 // .exe, the unsigned Mac app, and running from source) fall back to the GitHub
 // releases API and only tell the user a new version is out, with a link to it.
-// The Microsoft Store build (MSIX) never checks: the Store installs its updates,
-// and Store policy doesn't allow pointing users at other downloads.
+// The Microsoft Store build (MSIX) never checks by itself: the Store installs its
+// updates, and Store policy doesn't allow pointing users at other downloads.
+// "Check for Updates" opens MSP++'s page in the Store app, which offers any update.
 //
 // Both modes report the same status object to the windows ("app-update-status"):
 //   { mode: "auto"|"notify"|"store", reason, state, currentVersion, version, releaseUrl,
@@ -22,6 +23,9 @@ const path = require("path");
 const REPO = "n3yne/MSP_PlusPlus";
 const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
+
+// The product ID is MSP++'s Store ID (docs/microsoft-store.md).
+const STORE_PAGE_URL = "ms-windows-store://pdp/?ProductId=9NVJX5HK84G2";
 
 const FIRST_CHECK_DELAY_MS = 10 * 1000;
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -67,6 +71,7 @@ function createUpdater(opts) {
     currentVersion,
     getSettings,              // async () => settings (reads autoUpdate)
     broadcast,                // (status) => void, sends to the app's windows
+    openExternal,             // (url) => Promise, electron.shell.openExternal
     loadAutoUpdater = () => require("electron-updater").autoUpdater,
     fetchImpl = (...args) => fetch(...args),
     logger = console,
@@ -149,10 +154,22 @@ function createUpdater(opts) {
     });
   }
 
+  async function openStorePage() {
+    try {
+      await openExternal(STORE_PAGE_URL);
+      setStatus({ state: "idle", error: "" });
+    } catch (err) {
+      logger.error("[Updater] Couldn't open the Microsoft Store:", err);
+      setStatus({ state: "error", error: (err && err.message) || String(err) });
+    }
+    return getStatus();
+  }
+
   // Runs one check. Overlapping calls share it. Once an update is downloaded
   // there is nothing more to check until the app restarts.
+  // The Store build opens its Store page instead of checking.
   function check() {
-    if (mode === "store") return Promise.resolve(getStatus());
+    if (mode === "store") return openStorePage();
     if (status.state === "downloaded" || status.state === "downloading") return Promise.resolve(getStatus());
     if (inFlight) return inFlight;
     inFlight = (async () => {
@@ -223,6 +240,7 @@ module.exports = {
   detectUpdateMode,
   isNewerVersion,
   RELEASES_PAGE,
+  STORE_PAGE_URL,
   FIRST_CHECK_DELAY_MS,
   CHECK_INTERVAL_MS,
 };

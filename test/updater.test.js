@@ -1,7 +1,7 @@
 "use strict";
 
 const { EventEmitter } = require("events");
-const { createUpdater, detectUpdateMode, isNewerVersion } = require("../src/main/updater");
+const { createUpdater, detectUpdateMode, isNewerVersion, STORE_PAGE_URL } = require("../src/main/updater");
 
 describe("isNewerVersion", () => {
   test("compares each part numerically", () => {
@@ -194,11 +194,13 @@ describe("createUpdater (portable / Mac / source)", () => {
 });
 
 describe("createUpdater (Microsoft Store)", () => {
-  test("never checks, downloads or installs", async () => {
+  test("never checks by itself, downloads or installs", async () => {
     jest.useFakeTimers();
     try {
       const fetchImpl = jest.fn();
+      const openExternal = jest.fn(async () => {});
       const updater = createUpdater({
+        openExternal,
         currentVersion: "0.8.9",
         isPackaged: true,
         platform: "win32",
@@ -213,7 +215,9 @@ describe("createUpdater (Microsoft Store)", () => {
       });
       updater.start();
       jest.advanceTimersByTime(24 * 60 * 60 * 1000);
+      expect(openExternal).not.toHaveBeenCalled();
       expect(await updater.check()).toMatchObject({ mode: "store", reason: "store", state: "idle" });
+      expect(openExternal).toHaveBeenCalledWith(STORE_PAGE_URL);
       expect(fetchImpl).not.toHaveBeenCalled();
       expect(await updater.download()).toHaveProperty("error");
       expect(updater.install()).toHaveProperty("error");
@@ -221,5 +225,19 @@ describe("createUpdater (Microsoft Store)", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test("reports a Store page that won't open", async () => {
+    const updater = createUpdater({
+      currentVersion: "0.8.9",
+      isPackaged: true,
+      platform: "win32",
+      env: {},
+      windowsStore: true,
+      openExternal: async () => { throw new Error("no handler"); },
+      broadcast: () => {},
+      logger: { error: () => {} },
+    });
+    expect(await updater.check()).toMatchObject({ state: "error", error: "no handler" });
   });
 });

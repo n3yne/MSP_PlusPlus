@@ -3026,6 +3026,7 @@ electron.app.whenReady().then(async () => {
     exists: fs.existsSync,
     windowsStore: process.windowsStore === true,
     getSettings: loadSettings,
+    openExternal: (url) => electron.shell.openExternal(url),
     broadcast: (status) => {
       for (const win of [mainWindow, settingsWindow]) {
         if (win && !win.isDestroyed()) win.webContents.send("app-update-status", status);

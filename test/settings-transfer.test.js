@@ -337,3 +337,19 @@ describe("secrets and sensitive settings", () => {
     expect(sensitiveChanges(defaults, imported, watched.concat(watched)).map((c) => c.key)).toEqual(["aiWebUrl"]);
   });
 });
+
+describe("Metrics Bar API connections", () => {
+  test("an export keeps the connections and no part of the keys", () => {
+    const fields = [{
+      plain: "metricsApiKey", encrypted: "metricsApiKeyEncrypted", flag: "metricsApiKeySet", remove: "metricsApiKeyRemove",
+    }];
+    const raw = {
+      metricsApiConnections: [{ id: "ac-1", baseUrl: "https://api.example.com" }],
+      metricsApiKeyEncrypted: "{\"ac-1\":{\"secret\":\"abc\"}}",
+      metricsApiKeyHosts: { "ac-1": { origin: "https://api.example.com" } },
+    };
+    const json = JSON.stringify(buildSettingsExport(raw, [], fields, "0.9.2"));
+    expect(json).toContain("metricsApiConnections");
+    expect(json).not.toContain("metricsApiKey");
+  });
+});

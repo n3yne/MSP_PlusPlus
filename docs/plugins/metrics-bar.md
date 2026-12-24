@@ -2,13 +2,14 @@
 
 [Docs home](../README.md) › [All plugins](README.md) › Metrics Bar
 
-**Stage:** [Stable](../plugin-release-stages.md) · **Category:** Tabs & Toolbars · **Needs:** a dashboard (such as BrightGauge), or [the Freshservice API](freshservice.md#the-freshservice-api) for ticket counts
+**Stage:** [Stable](../plugin-release-stages.md) · **Category:** Tabs & Toolbars · **Needs:** a dashboard (such as BrightGauge), [the Freshservice API](freshservice.md#the-freshservice-api) for ticket counts, or a [REST API](metrics-bar-rest-api.md)
 
-A bar above the tab strip showing live numbers, such as tickets closed this week, read from one or more dashboards or counted through the Freshservice API.
+A bar above the tab strip showing live numbers, such as tickets closed this week, read from dashboards, counted through the Freshservice API or fetched from a REST API.
 
-This page covers the basics. Two pages go deeper:
+This page covers the basics. Three pages go deeper:
 
 - [Freshservice API queries](metrics-bar-api-queries.md): count tickets straight from Freshservice instead of reading a dashboard.
+- [REST APIs](metrics-bar-rest-api.md): numbers from any web API that answers in JSON.
 - [Weekly targets](metrics-bar-targets.md): goals, on-track colours, work hours, time off and the weekly reset.
 
 ## Setting it up
@@ -38,6 +39,7 @@ This page covers the basics. Two pages go deeper:
 | Refresh interval | Every 5, 15, 30 or 60 minutes. | 15 minutes |
 | Dashboards | Each dashboard's address and its tracked fields. **Test selectors** reloads it and shows what each field finds. | none |
 | Read the dashboard with profile | Per dashboard, shown once you have [sign-in profiles](../browser.md#sign-in-profiles) (app 0.8.13+). The hidden page, **Test selectors** and **+ Add Field** all open the dashboard in this profile, so use the one you signed in to it with. A deleted profile falls back to Default. | Default |
+| API connections | Numbers from other web APIs. See [REST APIs](metrics-bar-rest-api.md). | none |
 | Field: label | Text under the value. | – |
 | Field: CSS selector | Where the value is on the page. Captured by the picker; edit by hand if needed, or **Re-pick**. | – |
 | Field: API query | Optional Freshservice filter. See [API queries](metrics-bar-api-queries.md). | empty |
@@ -46,7 +48,7 @@ This page covers the basics. Two pages go deeper:
 
 ## Data
 
-Settings are in `settings.json`. The last value of each field is cached in the browser profile's Local Storage, so the bar has numbers straight away at start-up. See [Files and folders](../data-files.md#browser-profile-data).
+Settings are in `settings.json`. The last value of each field is cached in the browser profile's Local Storage, so the bar has numbers straight away at start-up. API keys are stored encrypted (see [REST APIs](metrics-bar-rest-api.md#data)). See [Files and folders](../data-files.md#browser-profile-data).
 
 ## Limits and known issues
 
@@ -58,5 +60,6 @@ Settings are in `settings.json`. The last value of each field is cached in the b
 ## See also
 
 - [Freshservice API queries](metrics-bar-api-queries.md)
+- [REST APIs](metrics-bar-rest-api.md)
 - [Weekly targets](metrics-bar-targets.md)
 - [Troubleshooting → Metrics Bar](../troubleshooting.md#metrics-bar)

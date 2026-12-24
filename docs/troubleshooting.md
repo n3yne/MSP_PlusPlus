@@ -29,6 +29,7 @@ Problems with one plugin are also covered on that plugin's page, under **Limits 
 
 ## Metrics Bar
 
+- **An API card shows `⚠` or `—`** – Hover it for the reason. Use **Test** on the metric in Settings to see what the API answers. See [REST APIs](plugins/metrics-bar-rest-api.md#limits-and-known-issues).
 - **Shows `—` or `(not found)`** – Click **Test selectors** next to the dashboard. If a field still isn't found, use **Re-pick** on it. See [Metrics Bar](plugins/metrics-bar.md#limits-and-known-issues).
 - **Shows `⚠` on a card** – The last refresh for that field failed; the value is the last one that worked. Hover the `⚠` to see when that was. It retries at the next refresh.
 

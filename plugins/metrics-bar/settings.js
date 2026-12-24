@@ -685,7 +685,23 @@
     ["header", "API key in a header"],
     ["basic", "User name and password"],
     ["query", "Key in the address"],
+    ["oauth", "OAuth client ID and secret"],
   ];
+  // Matches NINJAONE_REGIONS and ninjaOne() in rest.js (this page can't require it).
+  const API_NINJAONE_REGIONS = [
+    ["app", "app.ninjarmm.com"],
+    ["us2", "us2.ninjarmm.com"],
+    ["eu", "eu.ninjarmm.com"],
+    ["ca", "ca.ninjarmm.com"],
+    ["oc", "oc.ninjarmm.com"],
+  ];
+
+  // Choosing NinjaOne (or its region) fills in its addresses and scope.
+  function useNinjaOne(connection, region) {
+    const host = "https://" + region + ".ninjarmm.com";
+    connection.baseUrl = host + "/v2";
+    Object.assign(connection.auth, { preset: "ninjaone", region: region, tokenUrl: host + "/ws/oauth/token", scope: "monitoring" });
+  }
   // Changes are saved one after another, so none overwrites the one before.
   let apiSaving = Promise.resolve();
   // The message shown under each connection, kept across redraws.
@@ -805,6 +821,7 @@
     else {
       const c = (appSettings.metricsApiConnections || []).find(function (x) { return x.id === connectionId; });
       hosts[connectionId] = { origin: originOf(c && c.baseUrl), savedAt: Date.now() };
+      if (c && c.auth.type === "oauth") hosts[connectionId].tokenOrigin = originOf(c.auth.tokenUrl);
     }
     appSettings.metricsApiKeyHosts = hosts;
     return null;
@@ -817,11 +834,16 @@
   function keyStateText(connectionId) {
     const c = (appSettings.metricsApiConnections || []).find(function (x) { return x.id === connectionId; });
     const saved = (appSettings.metricsApiKeyHosts || {})[connectionId];
-    if (!saved) return "No key saved.";
+    const oauth = Boolean(c && c.auth.type === "oauth");
+    const what = oauth ? "secret" : "key";
+    if (!saved) return "No " + what + " saved.";
     if (c && saved.origin !== originOf(c.baseUrl)) {
-      return "The saved key was entered for " + saved.origin + ". Enter it again.";
+      return "The saved " + what + " was entered for " + saved.origin + ". Enter it again.";
     }
-    return "Key saved.";
+    if (c && (saved.tokenOrigin || "") !== (oauth ? originOf(c.auth.tokenUrl) : "")) {
+      return "The saved " + what + " was entered for a different sign-in. Enter it again.";
+    }
+    return oauth ? "Secret saved." : "Key saved.";
   }
 
   function buildApiConnection(c, index) {
@@ -850,10 +872,11 @@
     section.appendChild(apiField("Name:", apiInput(c.name, 50, "e.g. Phone system", function (value) {
       commitConnection(c.id, function (x) { x.name = value; }, say);
     })));
-    section.appendChild(apiField("Base address:", apiInput(c.baseUrl, 500, "https://api.example.com/v1", async function (value) {
+    const baseInput = apiInput(c.baseUrl, 500, "https://api.example.com/v1", async function (value) {
       await commitConnection(c.id, function (x) { x.baseUrl = value; }, say);
       refreshKeyState();
-    })));
+    });
+    section.appendChild(apiField("Base address:", baseInput));
 
     const known = API_AUTH_CHOICES.some(function (a) { return a[0] === c.auth.type; });
     const choices = known ? API_AUTH_CHOICES : API_AUTH_CHOICES.concat([[c.auth.type, "Needs a newer Metrics Bar"]]);
@@ -875,6 +898,7 @@
       await apiSaving;
       const now = (appSettings.metricsApiConnections || []).find(function (x) { return x.id === c.id; });
       if (!now || !originOf(now.baseUrl)) { say("✗ Enter the base address first."); return; }
+      if (now.auth.type === "oauth" && !originOf(now.auth.tokenUrl)) { say("✗ Enter the token address first."); return; }
       if (originOf(now.baseUrl).indexOf("https:") !== 0) { say("✗ A key is only sent over https. Use an https:// address."); return; }
       if (now.auth.type === "none") { say("✗ Choose a sign-in type first."); return; }
       const error = await saveApiKey(c.id, secret);
@@ -890,27 +914,81 @@
     }));
     const keyStateRow = apiField("", keyState);
 
-    const showAuthRows = function (type) {
+    // OAuth client credentials. NinjaOne only needs a region, ID and secret.
+    const oauthSet = function (key) {
+      return async function (value) {
+        await commitConnection(c.id, function (x) { x.auth[key] = value; }, say);
+        refreshKeyState();
+      };
+    };
+    // Shows what is saved after NinjaOne has filled fields in.
+    const applyNinjaOne = async function (region) {
+      await commitConnection(c.id, function (x) { useNinjaOne(x, region); }, say);
+      const now = (appSettings.metricsApiConnections || []).find(function (x) { return x.id === c.id; });
+      if (!now) return;
+      baseInput.value = now.baseUrl;
+      tokenRow.lastChild.value = now.auth.tokenUrl || "";
+      scopeRow.lastChild.value = now.auth.scope || "";
+      showAuthRows(now.auth.type, now.auth.preset);
+      refreshKeyState();
+    };
+    const serviceRow = apiField("Service:", apiSelect([["other", "Other"], ["ninjaone", "NinjaOne"]],
+      c.auth.preset === "ninjaone" ? "ninjaone" : "other", async function (value) {
+        if (value === "ninjaone") { await applyNinjaOne(c.auth.region || "app"); return; }
+        showAuthRows("oauth", value);
+        await oauthSet("preset")(value);
+      }));
+    const regionRow = apiField("Region:", apiSelect(API_NINJAONE_REGIONS, c.auth.region || "app", applyNinjaOne));
+    regionRow.lastChild.title = "The address you sign in to NinjaOne on.";
+    const tokenRow = apiField("Token address:", apiInput(c.auth.tokenUrl, 500, "https://api.example.com/oauth/token", oauthSet("tokenUrl")));
+    const clientRow = apiField("Client ID:", apiInput(c.auth.clientId, 200, "", oauthSet("clientId")));
+    const scopeRow = apiField("Scope:", apiInput(c.auth.scope, 300, "optional", oauthSet("scope")));
+
+    const showAuthRows = function (type, preset) {
+      const oauth = type === "oauth";
+      const ninja = oauth && preset === "ninjaone";
+      show(serviceRow, oauth);
+      show(regionRow, ninja);
+      show(tokenRow, oauth && !ninja);
+      show(clientRow, oauth);
+      show(scopeRow, oauth && !ninja);
+      keyRow.firstChild.textContent = oauth ? "Client secret:" : "Key:";
+      keyInput.placeholder = oauth ? "Paste the client secret" : "Paste the key, token or password";
       show(nameRow, type === "header" || type === "query");
       nameRow.firstChild.textContent = type === "query" ? "Parameter name:" : "Header name:";
       nameRow.lastChild.placeholder = type === "query" ? "api_key" : "X-API-Key";
       show(userRow, type === "basic");
-      const hasKey = type === "bearer" || type === "header" || type === "basic" || type === "query";
+      const hasKey = type === "bearer" || type === "header" || type === "basic" || type === "query" || oauth;
       show(keyRow, hasKey);
       show(keyStateRow, hasKey);
     };
 
     section.appendChild(apiField("Sign-in:", apiSelect(choices, c.auth.type, async function (value) {
-      showAuthRows(value);
-      await commitConnection(c.id, function (x) { x.auth = { type: value }; }, say);
+      showAuthRows(value, "other");
+      await commitConnection(c.id, function (x) {
+        x.auth = value === "oauth"
+          ? { type: value, preset: "other", region: "app", tokenUrl: "", clientId: "", scope: "" }
+          : { type: value };
+      }, say);
       nameRow.lastChild.value = "";
       userRow.lastChild.value = "";
+      tokenRow.lastChild.value = "";
+      clientRow.lastChild.value = "";
+      scopeRow.lastChild.value = "";
+      serviceRow.lastChild.value = "other";
+      regionRow.lastChild.value = "app";
+      refreshKeyState();
     })));
     section.appendChild(nameRow);
     section.appendChild(userRow);
+    section.appendChild(serviceRow);
+    section.appendChild(regionRow);
+    section.appendChild(tokenRow);
+    section.appendChild(clientRow);
+    section.appendChild(scopeRow);
     section.appendChild(keyRow);
     section.appendChild(keyStateRow);
-    showAuthRows(c.auth.type);
+    showAuthRows(c.auth.type, c.auth.preset);
     refreshKeyState();
 
     const every = apiSelect([["15", "Every 15 minutes"], ["30", "Every 30 minutes"], ["60", "Every hour"], ["240", "Every 4 hours"]],

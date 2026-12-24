@@ -1,7 +1,7 @@
 {
   "id": "metrics-bar",
   "name": "Metrics Bar",
-  "version": "0.9.2.0",
+  "version": "0.9.2.1",
   "distribution": "directory",
   "description": "Live stats bar displaying values from BrightGauge and other dashboards, the Freshservice API and other REST APIs.",
   "category": "Tabs & Toolbars",

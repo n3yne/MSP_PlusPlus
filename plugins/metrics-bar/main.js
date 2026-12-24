@@ -148,8 +148,6 @@ module.exports = {
     api.registerSettingsTransformer(async function (settings) {
       const current = api.getSettings();
       const keys = parseJson(settings.metricsApiKeyEncrypted) || {};
-      // Removing the last key: no token is kept without its secret.
-      if (settings.metricsApiKeyRemove) tokens.clear();
       if (settings.metricsApiKey) {
         const incoming = parseJson(settings.metricsApiKey);
         let complete = Boolean(incoming);
@@ -169,6 +167,8 @@ module.exports = {
         // refuses the save and says so, instead of dropping the key.
         if (complete) delete settings.metricsApiKey;
       }
+      // No token is kept without its secret (the last key's removal included).
+      for (const id of Array.from(tokens.keys())) if (!keys[id]) tokens.delete(id);
       const hosts = {};
       for (const [id, entry] of Object.entries(keys)) {
         hosts[id] = Object.assign({ origin: entry.origin, savedAt: entry.savedAt },
@@ -328,7 +328,9 @@ module.exports = {
       signedIn = await getToken(connection, auth);
       // The first GET was sent, whatever happens to the second token.
       if (signedIn.error) return Object.assign({}, signedIn, { notSent: false });
-      return get(connection, auth, url, signedIn.token);
+      const again = await get(connection, auth, url, signedIn.token);
+      if (again.status === 403) dropToken(connection.id, signedIn.token);
+      return again;
     }
 
     // One GET. Returns { data, more } or { error, status }; status 0 means there

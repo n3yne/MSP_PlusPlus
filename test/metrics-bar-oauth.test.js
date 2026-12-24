@@ -52,6 +52,7 @@ async function setup(over, saveSecret = true) {
   const gets = () => fetch.mock.calls.filter((c) => c[1].method === "GET");
   return {
     fetch, server, posts, gets,
+    transform: (next) => transform(next),
     settings: () => settings,
     change: (patch) => { settings.metricsApiConnections = [connection(patch)]; },
     read: (manual) => handlers["api-read"]({ connectionId: "ac-1", vars: {}, manual }),
@@ -149,6 +150,27 @@ test("after a 403, Refresh asks for a new token, which may have new scopes", asy
   await t.read();
   jest.advanceTimersByTime(5 * 60 * 1000);
   expect((await t.read(true)).results.m1).toEqual({ value: "1" });
+  expect(t.posts()).toHaveLength(2);
+});
+
+test("a replacement token that gets a 403 is dropped too", async () => {
+  const t = await setup();
+  const status = { "Bearer token-1": 401, "Bearer token-2": 403 };
+  t.server.api = async (url, init) => response(status[init.headers.Authorization] || 200, [1]);
+  await t.read();
+  jest.advanceTimersByTime(5 * 60 * 1000);
+  expect((await t.read(true)).results.m1).toEqual({ value: "1" });
+  expect(t.posts()).toHaveLength(3);
+});
+
+test("removing the last key forgets its token", async () => {
+  const t = await setup();
+  await t.read();
+  // The app takes the key and the Remove flag out before the plugin sees them.
+  await t.transform({ metricsApiConnections: t.settings().metricsApiConnections });
+  await t.read(true);
+  jest.advanceTimersByTime(2 * 60 * 1000);
+  await t.read(true);
   expect(t.posts()).toHaveLength(2);
 });
 

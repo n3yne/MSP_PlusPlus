@@ -11,7 +11,7 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 ## Repo layout
 
 - `src/main/` main process (`main.js` is the entry point), `src/plugin-system/` plugin loading, directory and packages (`moved-plugins.json`), `src/windows/` main/Settings/child windows (HTML, `styles.css`, `renderer.js`, `settings_renderer.js`), `src/shared/` script-tag modules that are also `require()`d. Everything under `src/` is packaged automatically.
-- `plugins/<id>/` one folder per plugin; `native/` Windows native modules (SSO, Hello, clipboard); `scripts/` launch, native build, plugin directory build, smoke test; `test/` Jest; `docs/` wiki; `build/` Store tiles; `.claude/skills/` agent skills (diagnosing-bugs, tdd, improve-codebase-architecture, standards-and-spec-review; see its README).
+- `plugins/<id>/` one folder per plugin; `native/` Windows native modules (SSO, Hello, clipboard, Store updates); `scripts/` launch, native build, plugin directory build, smoke test; `test/` Jest; `docs/` wiki; `build/` Store tiles; `.claude/skills/` agent skills (diagnosing-bugs, tdd, improve-codebase-architecture, standards-and-spec-review; see its README).
 - Full table: [docs/building.md](docs/building.md#repository-layout). Plugin API and manifest: [docs/plugins.md](docs/plugins.md). Site plugins: [docs/sites.md](docs/sites.md). Files the app reads and writes: [docs/data-files.md](docs/data-files.md).
 - Commands: `npm start`, `npm run lint`, `npm test` (Node 22.22+, 24 or 26; CI uses 26; Jest). Dev data folder on Linux is `~/.config/msp-pp`.
 
@@ -52,7 +52,7 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 - **Beta flow:** tag `vX.Y.Z-beta[.N]` (must match `package.json`; one beta per patch number) builds a pre-release and sends the package to the Store **Beta flight** (repo variable `STORE_BETA_FLIGHT_ID`). Sean then runs **Promote beta** (`promote.yml`, manual) which checks the beta and gives a `releases/new` link on the beta's commit; publishing that release attaches the beta's files and submits its Store package to everyone.
 - Store app ID `9NVJX5HK84G2`, package `Esscey.MSP`. Details and policy notes: [docs/microsoft-store.md](docs/microsoft-store.md), [docs/building.md](docs/building.md).
 - **Known snag:** a draft submission created in the Partner Center UI on the Beta flight blocks `store-submit` ("Ingestion API can only update... submissions created through the API"). Sean must delete the draft there and re-run the failed jobs. It happened twice (0.8.12 and 0.8.13-beta.1). Create future flights through the API, not the UI.
-- Electron auto-update follows only `releases/latest`; pre-releases never reach installed users. Store builds do no update checks.
+- Electron auto-update follows only `releases/latest`; pre-releases never reach installed users. Store builds never check GitHub; they ask the Store whether a newer version is out.
 - There is **no code-signing certificate**. Defender flags the unsigned exe as a reputation false positive; Sean relies on the Store version. SignPath Foundation is the likely later route.
 
 ## AI providers

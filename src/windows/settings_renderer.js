@@ -971,7 +971,7 @@ document.addEventListener("DOMContentLoaded", function () {
     dev: "Running from source: updates aren't installed, you'll only be told about new releases.",
     "no-config": "This build has no update information, so it can't update itself. You'll get a notification with a link to the new version.",
     platform: "Automatic updates aren't available on this system. You'll get a notification with a link to the new version.",
-    store: "Installed from the Microsoft Store. Windows installs MSP++ updates through the Store.",
+    store: "Installed from the Microsoft Store. Windows installs MSP++ updates through the Store. MSP++ asks the Store about a new version at startup and every 6 hours.",
   };
 
   function showUpdateStatus(st) {
@@ -980,17 +980,26 @@ document.addEventListener("DOMContentLoaded", function () {
     updateModeNote.textContent = note;
     updateModeNote.hidden = !note;
     settingAutoUpdate.disabled = st.mode !== "auto";
-    btnCheckUpdates.hidden = st.mode === "store";
+    btnCheckUpdates.textContent = st.mode === "store" ? "Check in Microsoft Store" : "Check for Updates";
 
     let text;
     let cls = "";
     switch (st.state) {
       case "checking": text = "Checking…"; break;
-      case "none": text = "You're on the latest version (v" + st.currentVersion + ")."; cls = "success"; break;
-      case "available": text = "v" + st.version + " is available. You have v" + st.currentVersion + "."; break;
+      case "none":
+        text = st.mode === "store"
+          ? "No newer version in the Microsoft Store at the last check (v" + st.currentVersion + ")."
+          : "You're on the latest version (v" + st.currentVersion + ").";
+        cls = "success";
+        break;
+      case "available":
+        text = st.mode === "store"
+          ? "A new version is available in the Microsoft Store. You have v" + st.currentVersion + "."
+          : "v" + st.version + " is available. You have v" + st.currentVersion + ".";
+        break;
       case "downloading": text = "Downloading v" + st.version + (st.percent ? " (" + st.percent + "%)" : "") + "…"; break;
       case "downloaded": text = "v" + st.version + " is ready and installs when you close MSP++."; cls = "success"; break;
-      case "error": text = "Couldn't check for updates: " + (st.error || "unknown error"); cls = "error"; break;
+      case "error": text = (st.mode === "store" ? "Couldn't open the Microsoft Store: " : "Couldn't check for updates: ") + (st.error || "unknown error"); cls = "error"; break;
       default: text = "Version v" + st.currentVersion + ".";
     }
     updateStatusEl.textContent = text;

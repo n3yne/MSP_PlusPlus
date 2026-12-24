@@ -1,6 +1,6 @@
 # AGENTS.md: handoff notes for AI coding agents
 
-Read this first if you are picking up MSP++ from another assistant. It holds the standing rules and a snapshot of where the project is. It links to the docs rather than repeating them, so follow the links for detail. Facts here were written on 2026-12-03; check `git log` and [TODO.md](TODO.md) for anything newer.
+Read this first if you are picking up MSP++ from another assistant. It holds the standing rules and a snapshot of where the project is. It links to the docs rather than repeating them, so follow the links for detail. The current state at the end was written on 2026-12-24; check `git log` and [TODO.md](TODO.md) for anything newer.
 
 The owner is Sean (GitHub `n3yne`). Show Sean a proposal before changing settings or anything that is hard to undo.
 
@@ -35,7 +35,7 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 
 ## Versioning
 
-- App: stay on **0.8.x** and bump the patch number until the 0.9.0 beta, which Sean plans after the pre-0.9.0 code audit and its fixes (1.0 is not near). `package.json`, `package-lock.json` (top two entries) and bundled plugin manifests carry the app version.
+- App: stay on **0.9.x** and bump the patch number (1.0 is not near). `package.json`, `package-lock.json` (top two entries) and bundled plugin manifests carry the app version.
 - **Plugin version = the LIVE (published) app version + one more number, starting at .0**, for example live app 0.8.12 gives plugins 0.8.12.0, 0.8.12.1, and so on. Main may already be at an unreleased 0.8.13; that does not count. Check the latest published release and open PRs for plugin bumps, and take the next free number. `plugins.yml` refuses a version that is already published. Four-part versions need `minAppVersion` of 0.8.7 or higher. Details: [docs/plugins.md](docs/plugins.md#plugin-version-numbers).
 - Plugins have a `stage` (pre-alpha, alpha, beta, RC, stable; missing means stable, `deprecated` is also a stage). Default update filter is "Beta or better". See [docs/plugin-release-stages.md](docs/plugin-release-stages.md).
 
@@ -88,12 +88,13 @@ Hand these to Sean with a clear ask and a link; do not try to work around them.
 
 This project was built with Claude project threads: a coordinator chat, one thread per task, shared project memory and `.claude/skills/`. Another tool will have none of that. This file, [docs/project-history.md](docs/project-history.md) and [TODO.md](TODO.md) are the memory now. When you learn something a later agent would otherwise have to ask Sean again, record it in this file or the history log in the same PR.
 
-## Current state (2026-12-18)
+## Current state (2026-12-24)
 
-- `main` is at **0.9.0** (api.fetch, 2026-12-18; no beta tagged yet). Every build since 0.8.15 ships as a **beta** (`v0.8.N-beta` tag, Store beta flight, **Promote beta** only when Sean says), leading up to **0.9.0**. Check the GitHub releases for what is actually live before numbering a plugin version: plugin versions are the live app version plus `.N`.
-- **Plan to 0.9.0:** one pre-0.9.0 code audit (done 2026-12-18, fixes in PRs A to E), then a 0.9.0 beta. Electron is on 45 (Chromium 156, Node 26 in CI; see [docs/building.md](docs/building.md)); keep it within the Store's 2 Chromium majors rule.
-- **Most recent features have not been tested live** (see the "Testing on Windows" list in [TODO.md](TODO.md)): sign-in profiles, tray and startup, Password Vault auto-fill and Hello, ConnectWise API (Client ID left empty on purpose), Freshservice timer sync, Alias Host, installer updates, passkeys.
-- Open ideas: Ticket Watchlist, Customer Context, text expander, screenshot to note, notes search, timesheet export, Microsoft 365 tenant management via GDAP, more site plugins, ConnectWise SLA/Notifications/Metrics Bar (needs rate-limit care).
+- **Live app: v0.9.2** (released straight to everyone on 2026-12-23). Check the GitHub releases for what is actually live before numbering a plugin version: plugin versions are the live app version plus `.N`.
+- The pre-0.9.0 code audit (2026-12-18) and its fixes are done, as is a follow-up audit of AI Assistant web search (2026-12-21). The next full audit is due for the next release that warrants one, not per feature.
+- Electron is on 45 (Chromium 156, Node 26 in CI; see [docs/building.md](docs/building.md)); keep it within the Store's 2 Chromium majors rule.
+- **Most recent features have not been tested live**: see the "Testing on Windows" list in [TODO.md](TODO.md).
+- Open ideas are in [TODO.md](TODO.md) under Feature ideas.
 
 ## Digest of topic notes
 
@@ -109,5 +110,5 @@ This project was built with Claude project threads: a coordinator chat, one thre
 - **Bookmarks Bar**: folders up to 8 deep, 2,000 items, Chrome/Edge import, Open in New Window.
 - **Command palette (Ctrl+K)**: plugins add providers (ids use letters, digits, `-` and `_` only); Recent Tickets and Ticket Search feed it.
 - **Metrics Bar**: reads the Freshservice dashboard and the API (ticket filter counts; the filter has no NOT, so use ranges), weekly reset.
-- **Audits**: full audits at 0.5.1, 0.7.1, 0.8.2, 0.8.8, all fixed; plugin directory security review at 0.8.2. The next one is due per release, not per feature.
+- **Audits**: full audits at 0.5.1, 0.7.1, 0.8.2, 0.8.8 and 0.8.19 (before 0.9.0), all fixed; plugin directory security review at 0.8.2. The next one is due per release, not per feature.
 - **Repo trivia**: renamed from `Freshservice_PlusPlus` to `MSP_PlusPlus` on 2026-11-10 (old name may still appear in routines); old data folder name kept; the "Weekly PR check" routine should query `n3yne/MSP_PlusPlus`. Threads cannot delete remote branches, so Sean cleans those up.

@@ -277,14 +277,6 @@ module.exports = {
       return fillInto(tabContents(tabId), d.id);
     });
 
-    function tell(body) {
-      try {
-        if (Notification && Notification.isSupported()) new Notification({ title: "Password Vault", body, silent: true }).show();
-      } catch {
-        api.log("Password Vault:", body);
-      }
-    }
-
     const SHORTCUT_MESSAGES = {
       "locked": "The vault is locked. Unlock it in the 🔑 Vault tab, then press Ctrl+Shift+F again.",
       "no-vault": "There's no vault yet. Set one up in the 🔑 Vault tab.",
@@ -378,6 +370,59 @@ module.exports = {
       await session.backupTo(res.filePath);
       return { saved: true, path: res.filePath };
     });
+    // ---------- Export / Import Settings ----------
+
+    // The vault as an optional part of the settings export (app 0.8.13+). The
+    // file goes in as it is on disk, encrypted; nothing is decrypted into it.
+    function tell(body) {
+      try {
+        if (Notification && Notification.isSupported()) new Notification({ title: "Password Vault", body, silent: true }).show();
+      } catch {
+        api.log("Password Vault:", body);
+      }
+    }
+
+    if (typeof api.registerTransferData === "function") {
+      api.registerTransferData({
+        label: "Password vault",
+        exportData: async () => {
+          await ready;
+          try {
+            return { version: 1, vault: await session.exportText() };
+          } catch (err) {
+            // The settings window can only say it was left out, so say why here.
+            if (err.code === "locked") {
+              const why = session.state === "none"
+                ? "There's no vault on this PC, so none was put in the export."
+                : "The vault wasn't included in the export because it's locked. Unlock it in the 🔑 Vault tab and export again.";
+              tell(why);
+              throw new Error(why, { cause: err });
+            }
+            throw err;
+          }
+        },
+        importData: async (data) => {
+          await ready;
+          if (!data || data.version !== 1 || typeof data.vault !== "string") {
+            throw new Error("the vault in the file isn't readable. It may be from a newer Password Vault.");
+          }
+          let result;
+          try {
+            result = await session.restoreText(data.vault);
+          } catch (err) {
+            if (err && (err.code === "bad-file" || err.code === "bad-version")) {
+              throw new Error("the vault in the file is damaged or from a newer Password Vault.", { cause: err });
+            }
+            throw err;
+          }
+          if (result === "restored") return "Password vault: restored. Unlock it in the 🔑 Vault tab with the master password it had when exported.";
+          if (result === "same") return "Password vault: this PC already has it.";
+          if (result === "backup") return "Password vault: not restored, because this PC still has a backup of an earlier vault (vault.json.bak in the plugin's data folder). Move that file somewhere else, then import again.";
+          return "Password vault: not restored, because this PC already has a different vault. To use the one in the file, delete this PC's vault in the Vault tab's ⚙, then import again.";
+        },
+      });
+    }
+
     // ---------- Import from CSV ----------
 
     handle("import-pick", async () => {

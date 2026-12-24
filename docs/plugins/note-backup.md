@@ -131,6 +131,7 @@ Details in [Files and folders → Note Backup](../data-files.md#note-backup-data
 
 ## See also
 
+- [Canned Responses](canned-responses.md#text-expander): its triggers (like `;vpn`) expand as you type in the Notes tab.
 - [AI Features](ai-features.md) adds ✨ Suggest and 📋 Summarize to this tab
 - [Canned Responses](canned-responses.md) for reusable replies
 - [Troubleshooting → Notes and sync](../troubleshooting.md#notes-and-sync)

@@ -8,7 +8,8 @@
 // and ConnectWise Manage today. Copy puts the filled-in text on the clipboard for
 // anywhere else.
 //
-// Text expander: a response can have a trigger such as ";vpn". A small script in
+// Text expander: a response can have a trigger such as ";vpn". It works in the
+// app's editors marked data-text-expand (the Notes tab) and in web pages, where a small script in
 // the tab's page watches what is typed (nothing leaves the page and no keystrokes
 // are stored) and, when a trigger is typed at the end of a word, reports it here
 // through a console message (the script runs in an isolated world, so the page
@@ -139,6 +140,90 @@
     return map;
   }
 
+  // textBefore, findTrigger, removeTrigger and typeText run both in web pages
+  // (their source is put into the scripts below) and directly in the app's own
+  // editors, so each only uses its arguments and the standard page globals.
+
+  // The text before the caret in a text field or rich editor, or null.
+  function textBefore(el) {
+    const TEXT_TYPES = { text: 1, search: 1, email: 1, url: 1, tel: 1 };
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      if (el.tagName === 'INPUT' && !TEXT_TYPES[String(el.type || 'text').toLowerCase()]) return null;
+      let pos;
+      try { pos = el.selectionStart; } catch { pos = null; }
+      if (typeof pos !== 'number' || pos !== el.selectionEnd) return null;
+      return el.value.slice(0, pos);
+    }
+    if (!el.isContentEditable) return null;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
+    const node = sel.anchorNode;
+    if (!node || node.nodeType !== 3 || !el.contains(node)) return null;
+    return node.data.slice(0, sel.anchorOffset);
+  }
+
+  // The trigger just typed at the end of `before`, after a space or at the start.
+  function findTrigger(before, map) {
+    if (!before) return null;
+    const lower = before.toLowerCase();
+    for (const key in map) {
+      if (!Object.prototype.hasOwnProperty.call(map, key) || lower.length < key.length) continue;
+      if (lower.slice(lower.length - key.length) !== key) continue;
+      const prev = before.charAt(before.length - key.length - 1);
+      if (prev && !/\s/.test(prev)) continue;
+      return key;
+    }
+    return null;
+  }
+
+  // Finds the field being typed in, checks that `trigger` is still just before
+  // the caret and deletes it. Returns { kind } or null if it can't.
+  function removeTrigger(trigger) {
+    const el = document.activeElement;
+    if (!el) return null;
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      let pos;
+      try { pos = el.selectionStart; } catch { return null; }
+      if (typeof pos !== 'number' || pos !== el.selectionEnd || pos < trigger.length) return null;
+      if (el.value.slice(pos - trigger.length, pos).toLowerCase() !== trigger.toLowerCase()) return null;
+      el.setRangeText('', pos - trigger.length, pos, 'end');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return { kind: 'field' };
+    }
+    if (!el.isContentEditable) return null;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
+    const node = sel.anchorNode;
+    const end = sel.anchorOffset;
+    if (!node || node.nodeType !== 3 || !el.contains(node) || end < trigger.length) return null;
+    if (node.data.slice(end - trigger.length, end).toLowerCase() !== trigger.toLowerCase()) return null;
+    const range = document.createRange();
+    range.setStart(node, end - trigger.length);
+    range.setEnd(node, end);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    let ok;
+    try { ok = document.execCommand('delete'); } catch { ok = false; }
+    if (!ok) { range.deleteContents(); el.dispatchEvent(new Event('input', { bubbles: true })); }
+    return { kind: 'editable' };
+  }
+
+  // Types `text` at the caret of the focused field. Returns true if it went in.
+  function typeText(text) {
+    const el = document.activeElement;
+    if (!el) return false;
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      if (typeof start !== 'number') return false;
+      el.setRangeText(text, start, end, 'end');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    if (!el.isContentEditable) return false;
+    try { return !!document.execCommand('insertText', false, text); } catch { return false; }
+  }
+
   // The script that runs in the page. It reports `EXPAND_PREFIX + token + JSON`
   // with { trigger } through console.debug when a trigger has just been typed.
   // Running it again only swaps in the new trigger map and token.
@@ -148,22 +233,8 @@
       if (state) { state.map = ${JSON.stringify(map)}; state.token = ${JSON.stringify(token)}; return true; }
       state = window.__mspCannedExpander = { map: ${JSON.stringify(map)}, token: ${JSON.stringify(token)} };
       var log = console.debug.bind(console);
-      var TEXT_TYPES = { text: 1, search: 1, email: 1, url: 1, tel: 1 };
-      function textBefore(el) {
-        if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
-          if (el.tagName === 'INPUT' && !TEXT_TYPES[String(el.type || 'text').toLowerCase()]) return null;
-          var pos = null;
-          try { pos = el.selectionStart; } catch (e) { pos = null; }
-          if (typeof pos !== 'number' || pos !== el.selectionEnd) return null;
-          return el.value.slice(0, pos);
-        }
-        if (!el.isContentEditable) return null;
-        var sel = window.getSelection();
-        if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
-        var node = sel.anchorNode;
-        if (!node || node.nodeType !== 3 || !el.contains(node)) return null;
-        return node.data.slice(0, sel.anchorOffset);
-      }
+      var textBefore = ${textBefore.toString()};
+      var findTrigger = ${findTrigger.toString()};
       // A page can make "trusted" insertText input with document.execCommand,
       // but not a real key press: only expand soon after one.
       var lastKey = 0;
@@ -173,77 +244,21 @@
       document.addEventListener('input', function(e) {
         if (!e.isTrusted || e.inputType !== 'insertText') return;
         if (Date.now() - lastKey > 1000) return;
-        var map = state.map;
         var el = e.target;
         if (!el || el.nodeType !== 1) return;
-        var before = textBefore(el);
-        if (!before) return;
-        var lower = before.toLowerCase();
-        for (var key in map) {
-          if (!Object.prototype.hasOwnProperty.call(map, key) || lower.length < key.length) continue;
-          if (lower.slice(lower.length - key.length) !== key) continue;
-          var prev = before.charAt(before.length - key.length - 1);
-          if (prev && !/\\s/.test(prev)) continue;
-          log(${JSON.stringify(EXPAND_PREFIX)} + state.token + ':' + JSON.stringify({ trigger: key }));
-          return;
-        }
+        var key = findTrigger(textBefore(el), state.map);
+        if (key) log(${JSON.stringify(EXPAND_PREFIX)} + state.token + ':' + JSON.stringify({ trigger: key }));
       }, true);
       return true;
     })()`;
   }
 
-  // Finds the field being typed in, checks that `trigger` is still just before
-  // the caret and deletes it. Returns { kind } or null if it can't.
   function buildRemoveTriggerScript(trigger) {
-    return `(function() {
-      var trigger = ${JSON.stringify(String(trigger))};
-      var el = document.activeElement;
-      if (!el) return null;
-      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
-        var pos = null;
-        try { pos = el.selectionStart; } catch (e) { return null; }
-        if (typeof pos !== 'number' || pos !== el.selectionEnd || pos < trigger.length) return null;
-        if (el.value.slice(pos - trigger.length, pos).toLowerCase() !== trigger.toLowerCase()) return null;
-        el.setRangeText('', pos - trigger.length, pos, 'end');
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        return { kind: 'field' };
-      }
-      if (!el.isContentEditable) return null;
-      var sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
-      var node = sel.anchorNode;
-      var end = sel.anchorOffset;
-      if (!node || node.nodeType !== 3 || !el.contains(node) || end < trigger.length) return null;
-      if (node.data.slice(end - trigger.length, end).toLowerCase() !== trigger.toLowerCase()) return null;
-      var range = document.createRange();
-      range.setStart(node, end - trigger.length);
-      range.setEnd(node, end);
-      sel.removeAllRanges();
-      sel.addRange(range);
-      var ok = false;
-      try { ok = document.execCommand('delete'); } catch (e) { ok = false; }
-      if (!ok) { range.deleteContents(); el.dispatchEvent(new Event('input', { bubbles: true })); }
-      return { kind: 'editable' };
-    })()`;
+    return `(${removeTrigger.toString()})(${JSON.stringify(String(trigger))})`;
   }
 
-  // Types `text` at the caret of the focused field. Returns true if it went in.
   function buildTypeTextScript(text) {
-    return `(function() {
-      var text = ${JSON.stringify(String(text == null ? "" : text))};
-      var el = document.activeElement;
-      if (!el) return false;
-      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
-        var start = el.selectionStart;
-        var end = el.selectionEnd;
-        if (typeof start !== 'number') return false;
-        el.setRangeText(text, start, end, 'end');
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        return true;
-      }
-      if (!el.isContentEditable) return false;
-      try { return !!document.execCommand('insertText', false, text); } catch (e) { return false; }
-    })()`;
+    return `(${typeText.toString()})(${JSON.stringify(String(text == null ? "" : text))})`;
   }
 
   // The trigger named in a console message, or null if the message isn't ours.
@@ -572,6 +587,36 @@
       expanding = false;
     }
   }
+
+  // The app's own editors (side panel) aren't web pages in a tab. A plugin opts
+  // one in with a data-text-expand attribute; Note Backup's Notes tab does.
+  async function expandHere(el, trigger) {
+    const r = findResponse(triggerMap[trigger]);
+    if (!r || expanding) return;
+    expanding = true;
+    try {
+      const prepared = await prepare(r);
+      // Moved to another field, or typed more: leave what was typed alone.
+      if (document.activeElement !== el || !removeTrigger(trigger)) return;
+      if (typeText(prepared.text)) {
+        setStatus("Expanded " + trigger + " to “" + r.title + "”." + missingNote(prepared.missing), prepared.missing.length ? "warn" : "ok");
+      } else {
+        setStatus("Couldn't expand " + trigger + " here. Use Copy on “" + r.title + "” instead.", "error");
+      }
+    } catch (e) {
+      console.error("[Canned Responses] expand:", e);
+    } finally {
+      expanding = false;
+    }
+  }
+
+  document.addEventListener("input", function (e) {
+    if (!e.isTrusted || e.inputType !== "insertText" || settings.cannedResponsesExpander === false) return;
+    const el = e.target;
+    if (!el || typeof el.closest !== "function" || !el.closest("[data-text-expand]")) return;
+    const trigger = findTrigger(textBefore(el), triggerMap);
+    if (trigger) expandHere(el, trigger);
+  }, true);
 
   function watchTab(info) {
     if (!info || !info.webview || watched.has(info.tabId)) return;

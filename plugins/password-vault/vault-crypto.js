@@ -291,6 +291,8 @@ module.exports = {
   MAX_PASSKEYS,
   PASSKEY_SALT_BYTES,
   KEY_BYTES,
+  NONCE_BYTES,
+  TAG_BYTES,
   DEFAULT_KDF,
   KDF_LIMITS,
   VaultError,

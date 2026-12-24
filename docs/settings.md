@@ -103,7 +103,7 @@ Under **Settings → Backup & Help → Move Settings to Another PC**:
 - **Export Settings…** saves your app and plugin settings, bookmarks, canned responses, which plugins you have and whether they're on, and whatever is ticked above the button, to a `.json` file.
 - **Import Settings…** on the other PC loads it. It doesn't install plugins; for that use the first-start screen (below).
 
-**What you can tick** (app 0.9.2+ for all but saved notes). Each box appears when its plugin is installed and on; the plugin has to be 0.9.1.0 or later.
+**What you can tick** (app 0.9.2+ for all but saved notes and the password vault). Each box appears when its plugin is installed and on; the plugin has to be 0.9.1.0 or later (Note Backup 0.8.12.0).
 
 | Box | Ticked at first |
 |---|---|
@@ -114,6 +114,7 @@ Under **Settings → Backup & Help → Move Settings to Another PC**:
 | Tab tree ([Tree Style Tabs](plugins/tree-tabs.md)) | Yes |
 | Seen ticket notifications | Yes |
 | AI Assistant chats | No |
+| Password vault ([Password Vault](plugins/password-vault.md#moving-the-vault-to-another-pc)). It stays encrypted, the vault must be unlocked, and importing never replaces a vault already on the PC. | No |
 | Saved notes ([Note Backup](plugins/note-backup.md#moving-notes-to-another-pc)) | No |
 
 **Select all** ticks everything. Notes and chats can hold customer details, so keep the file somewhere safe.

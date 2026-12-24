@@ -21,6 +21,10 @@ const { isCtrlMiddleClick, isRecentClick, createCtrlTracker } = require("../shar
 const ipcSenders = require("./ipc-senders");
 const { createPermissionPolicy, installPermissionHandlers } = require("./permissions");
 const settingsTransfer = require("./settings-transfer");
+const backupCrypto = require("./backup-crypto");
+const credentialTransfer = require("./credential-transfer");
+const PasswordStrength = require("../shared/password-strength");
+const PrivateClipboard = require("./private-clipboard");
 const { createPendingImport, applyPendingImport, mergeOpenTabs } = require("./pending-import");
 const SetupRestore = require("./setup-restore");
 const safeFile = require("./safe-file");
@@ -77,7 +81,8 @@ let pluginDirectory = null;
 // installed. movedOffer holds the moved plugins it pre-ticks; the "moved
 // plugins" notification waits until the picker is answered.
 // restore: the backup picked on the first-run screen, and what it staged.
-const pluginSetup = { active: false, movedOffer: [], ready: Promise.resolve(), restore: null };
+// locked: an encrypted backup picked for restore, waiting for its password.
+const pluginSetup = { active: false, movedOffer: [], ready: Promise.resolve(), restore: null, locked: null };
 // False on the very first start: nothing was set up before, so there are no
 // plugins in use to reinstall.
 let settingsExistedAtStart = true;
@@ -272,10 +277,11 @@ async function ensureDataDir() {
 }
 
 // Settings from an export file merged over this PC's, upgraded, checked and
-// saved. Returns { ok, toSave, reset } or { ok: false, error }. With repair
-// (a first-run restore) a setting that isn't valid goes back to its default and
-// is named; without it the whole import is refused.
-async function applyImportedSettings(imported, { repair = false } = {}) {
+// saved. Returns { ok, toSave, reset, keys } or { ok: false, error }. With
+// repair (a first-run restore) a setting that isn't valid goes back to its
+// default and is named; without it the whole import is refused. credentials are
+// the API keys of an encrypted backup; keys is what happened to them.
+async function applyImportedSettings(imported, { repair = false, credentials = {} } = {}) {
   const credentialFields = pluginManager.getCredentialFields();
   // An export from 0.8.16 or older has the old side panel keys: turn them into
   // pane settings before they are merged over the current ones.
@@ -297,10 +303,46 @@ async function applyImportedSettings(imported, { repair = false } = {}) {
     merged = repaired.settings;
     reset = repaired.reset;
   }
-  const toSave = await pluginManager.transformSettingsForSave(merged);
+  // Keys go in after the plugins' save hooks have run: those work out a
+  // binding from this PC's settings, and an imported key's binding must come
+  // from the file.
+  const transformed = await pluginManager.transformSettingsForSave(merged);
+  const running = new Set(pluginManager.getPluginInfo().filter((p) => p.loaded).flatMap((p) => p.credentials || []));
+  const keys = await credentialTransfer.apply(transformed, credentials, credentialFields,
+    pluginManager.getCredentialTransfers(), isValid,
+    Object.assign({ isLoaded: (name) => running.has(name) }, keyCrypt));
+  const toSave = keys.settings;
   if (!(await saveSettings(toSave))) return { ok: false, error: SETTINGS_WRITE_ERROR };
-  return { ok: true, toSave, reset };
+  return { ok: true, toSave, reset, keys };
 }
+
+// This PC's protection for stored API keys, as the plugins use it. Every value
+// is kept out of the log file.
+const keyCrypt = {
+  async encrypt(plain) {
+    log.addSecret(plain);
+    try {
+      if (!(await electron.safeStorage.isAsyncEncryptionAvailable())) return null;
+      return (await electron.safeStorage.encryptStringAsync(plain)).toString("base64");
+    } catch { return null; }
+  },
+  async decrypt(encrypted) {
+    try {
+      if (!(await electron.safeStorage.isAsyncEncryptionAvailable())) return null;
+      const { result } = await electron.safeStorage.decryptStringAsync(Buffer.from(encrypted, "base64"));
+      log.addSecret(result);
+      return result;
+    } catch { return null; }
+  },
+};
+
+// The plugin that declares a credential: { plugin, loaded }.
+function credentialOwner(name) {
+  const owner = pluginManager.getPluginInfo().find((p) => (p.credentials || []).includes(name));
+  return { plugin: owner ? owner.name : "", loaded: Boolean(owner && owner.loaded) };
+}
+
+const credentialPluginName = (name) => credentialOwner(name).plugin;
 
 function pendingImportStore() {
   return createPendingImport(path.join(DATA_DIR, "pending-import.json"));
@@ -312,9 +354,23 @@ async function applyStagedImport(initialSettings) {
   let settings = initialSettings;
   const report = await applyPendingImport({
     store: pendingImportStore(),
-    applySettings: async (imported) => {
-      const result = await applyImportedSettings(imported, { repair: true });
+    applySettings: async (imported, protectedCredentials) => {
+      let credentials = {};
+      let unreadable = false;
+      if (protectedCredentials) {
+        try {
+          credentials = JSON.parse(await keyCrypt.decrypt(protectedCredentials));
+        } catch {
+          credentials = {};
+        }
+        credentials = credentialTransfer.clean(credentials);
+        unreadable = !Object.keys(credentials).length;
+      }
+      const result = await applyImportedSettings(imported, { repair: true, credentials });
       if (result.ok) {
+        result.keyLines = unreadable
+          ? ["Couldn't read the API keys waiting to be restored. Import the backup file again in Settings > Backup & Help."]
+          : credentialTransfer.summary(result.keys, credentialPluginName);
         settings = result.toSave;
         pluginManager.updateSettings(settings);
         pluginManager.fireEvent("settings:changed", toPublicSettings(settings));
@@ -2018,18 +2074,27 @@ function registerIpcHandlers() {
   // The plugin data Export Settings can include, for the checkboxes next to it.
   electron.ipcMain.handle("settings-transfer-options", () => ({ pluginData: pluginManager.getTransferProviders() }));
 
-  // Settings export: writes app and plugin settings to a JSON file the user picks,
-  // without API keys (see settings-transfer.js for why). options.pluginData lists
-  // the plugins whose data (saved notes, say) the person ticked to include.
+  // Settings export: writes app and plugin settings to a JSON file the user picks.
+  // options.pluginData lists the plugins whose data (saved notes, say) the person
+  // ticked to include. With options.password the whole file is encrypted, and
+  // only then can options.apiKeys put the API keys in it.
   electron.ipcMain.handle("export-settings", async (event, options) => {
     if (!senderOk(event, "export-settings")) return { success: false, error: "Not available" };
     const wanted = options && Array.isArray(options.pluginData)
       ? options.pluginData.filter((id) => typeof id === "string").slice(0, 50) : [];
     const wantTabs = Boolean(options && options.openTabs === true);
+    const encrypt = Boolean(options && options.encrypt === true);
+    const password = encrypt && typeof options.password === "string" ? options.password : "";
+    const wantKeys = Boolean(options && options.apiKeys === true);
+    if (wantKeys && !encrypt) return { success: false, error: "API keys can only go in an encrypted backup." };
+    if (encrypt) {
+      const strength = PasswordStrength.check(password);
+      if (!strength.ok) return { success: false, error: strength.message };
+    }
     const parent = electron.BrowserWindow.fromWebContents(event.sender) || undefined;
     const result = await electron.dialog.showSaveDialog(parent, {
       title: "Export Settings",
-      defaultPath: path.join(electron.app.getPath("documents"), settingsTransfer.defaultExportFileName()),
+      defaultPath: path.join(electron.app.getPath("documents"), settingsTransfer.defaultExportFileName(undefined, encrypt)),
       filters: [{ name: "MSP++ settings", extensions: ["json"] }],
       buttonLabel: "Export",
     });
@@ -2042,21 +2107,43 @@ function registerIpcHandlers() {
       const pluginData = {};
       for (const [id, data] of Object.entries(extra.data)) pluginData[id] = { label: labels.get(id) || id, data };
       const openTabs = wantTabs ? (await safeFile.readJsonFile(TABS_FILE)).value : undefined;
+      const saved = await loadSettings();
+      let keys = { credentials: {}, left: [] };
+      if (wantKeys) {
+        // Run the plugins' save hooks on a copy, without saving it: they record
+        // the server an older key never had written down.
+        const bound = await pluginManager.transformSettingsForSave(saved);
+        keys = await credentialTransfer.collect(bound, pluginManager.getCredentialFields(),
+          pluginManager.getCredentialTransfers(), { decrypt: keyCrypt.decrypt, owner: credentialOwner });
+      }
       const data = settingsTransfer.buildSettingsExport(
-        await loadSettings(),
+        saved,
         pluginManager.getPluginInfo(),
         pluginManager.getCredentialFields(),
         electron.app.getVersion(),
         undefined,
         pluginData,
-        { openTabs },
+        { openTabs, credentials: keys.credentials },
       );
       // Plugin data can be large, so no indenting once it's in.
-      const text = Object.keys(pluginData).length ? JSON.stringify(data) : JSON.stringify(data, null, 2);
+      let text = Object.keys(pluginData).length || encrypt ? JSON.stringify(data) : JSON.stringify(data, null, 2);
+      if (encrypt) {
+        if (Buffer.byteLength(text, "utf-8") > settingsTransfer.MAX_IMPORT_BYTES) {
+          return { success: false, error: "The backup would be too large to import again. Untick some data and try again." };
+        }
+        // Encrypted in memory: no plain copy is ever written.
+        text = await backupCrypto.encryptBackup(text, password);
+      }
       await fsp.writeFile(result.filePath, text, "utf-8");
       const included = Object.keys(pluginData).map((id) => pluginData[id].label);
       if (data.openTabs) included.push("Open tabs");
-      return { success: true, filePath: result.filePath, included, failed: extra.failed };
+      return {
+        success: true, filePath: result.filePath, included, failed: extra.failed, reasons: extra.reasons,
+        encrypted: encrypt,
+        keys: Object.keys(data.credentials || {}).map((name) => data.credentials[name].plugin || name),
+        keysAsked: wantKeys,
+        keysLeft: keys.left.map((k) => k.plugin + ": " + k.reason + "."),
+      };
     } catch (err) {
       console.error("[Settings] Export failed:", err);
       return { success: false, error: "The settings couldn't be saved to that file." };
@@ -2072,34 +2159,84 @@ function registerIpcHandlers() {
     return { watched, defaults };
   }
 
-  // Reads and checks an export file picked for import.
+  // Reads and checks an export file picked for import. An encrypted one comes
+  // back as { ok, locked } for unlockBackup.
   async function readBackupFile(file) {
+    const tooLarge = { ok: false, error: "The file is too large to be an MSP++ settings export." };
     let text;
     try {
       const stat = await fsp.stat(file);
-      if (stat.size > settingsTransfer.MAX_IMPORT_BYTES) return { ok: false, error: "The file is too large to be an MSP++ settings export." };
+      if (stat.size > settingsTransfer.MAX_ENCRYPTED_BYTES) return tooLarge;
       text = await fsp.readFile(file, "utf-8");
     } catch (err) {
       console.error("[Settings] Import read failed:", err);
       return { ok: false, error: "The file couldn't be read." };
     }
+    try {
+      const parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
+      if (backupCrypto.isEncryptedBackup(parsed)) return { ok: true, locked: parsed };
+    } catch { /* parseSettingsExport says what's wrong */ }
     return settingsTransfer.parseSettingsExport(text, pluginManager.getCredentialFields());
   }
 
+  async function unlockBackup(locked, password) {
+    let text;
+    try {
+      text = await backupCrypto.decryptBackup(locked, password);
+    } catch (err) {
+      if (!err.code) console.error("[Settings] Couldn't decrypt the backup:", err.message);
+      return { ok: false, retry: err.code === "wrong-password", error: err.code ? err.message : "The file couldn't be decrypted." };
+    }
+    return settingsTransfer.parseSettingsExport(text, pluginManager.getCredentialFields(), { encrypted: true });
+  }
+
+  // An encrypted file picked on the Settings page, waiting for its password.
+  let lockedImport = null;
+
+  electron.ipcMain.handle("import-settings-cancel", (event) => {
+    if (senderOk(event, "import-settings-cancel")) lockedImport = null;
+    return true;
+  });
+
+  electron.ipcMain.handle("backup-generate-password", (event) =>
+    (senderOk(event, "backup-generate-password") ? backupCrypto.generatePassword() : ""));
+  electron.ipcMain.handle("backup-copy-password", (event, text) => {
+    if (!senderOk(event, "backup-copy-password") || typeof text !== "string" || !text || text.length > PasswordStrength.MAX_LENGTH) return false;
+    PrivateClipboard.getShared().writePrivate(text);
+    return true;
+  });
+
   // Settings import: replaces this PC's settings with the ones in an export file.
   // API keys saved on this PC are kept. Plugin on/off changes apply after a restart.
-  electron.ipcMain.handle("import-settings", async (event) => {
+  electron.ipcMain.handle("import-settings", async (event, payload) => {
     if (!senderOk(event, "import-settings")) return { success: false, error: "Not available" };
     const parent = electron.BrowserWindow.fromWebContents(event.sender) || undefined;
-    const picked = await electron.dialog.showOpenDialog(parent, {
-      title: "Import Settings",
-      filters: [{ name: "MSP++ settings", extensions: ["json"] }],
-      properties: ["openFile"],
-      buttonLabel: "Import",
-    });
-    if (picked.canceled || !picked.filePaths.length) return { cancelled: true };
-
-    const parsed = await readBackupFile(picked.filePaths[0]);
+    let parsed;
+    if (payload && typeof payload.password === "string") {
+      const waiting = lockedImport;
+      if (!waiting || waiting.sender !== event.sender) return { success: false, error: "Pick the file again." };
+      parsed = await unlockBackup(waiting.file, payload.password);
+      // Cancelled, or another file picked, while the password was checked.
+      if (lockedImport !== waiting) return { cancelled: true };
+      if (!parsed.ok && parsed.retry) return { success: false, needsPassword: true, error: parsed.error };
+      lockedImport = null;
+    } else {
+      lockedImport = null;
+      const picked = await electron.dialog.showOpenDialog(parent, {
+        title: "Import Settings",
+        filters: [{ name: "MSP++ settings", extensions: ["json"] }],
+        properties: ["openFile"],
+        buttonLabel: "Import",
+      });
+      if (picked.canceled || !picked.filePaths.length) return { cancelled: true };
+      parsed = await readBackupFile(picked.filePaths[0]);
+      if (parsed.locked) {
+        const waiting = { sender: event.sender, file: parsed.locked };
+        lockedImport = waiting;
+        event.sender.once("destroyed", () => { if (lockedImport === waiting) lockedImport = null; });
+        return { success: false, needsPassword: true };
+      }
+    }
     if (!parsed.ok) return { success: false, error: parsed.error };
     const imported = parsed.data;
     // Settings that change where pages go or what gets installed are named in the
@@ -2114,6 +2251,8 @@ function registerIpcHandlers() {
     // replacing it; a checkbox in the prompt can leave it out.
     const dataLabels = Object.values(imported.pluginData).map((p) => p.label);
     if (imported.openTabs.length) dataLabels.push("Open tabs");
+    const keyList = credentialTransfer.describe(imported.credentials, credentialPluginName, pluginManager.getCredentialFields());
+    const extras = keyList.length ? dataLabels.concat("API keys") : dataLabels;
     const from = [
       imported.appVersion ? "MSP++ " + imported.appVersion : "",
       imported.exportedAt && !isNaN(Date.parse(imported.exportedAt))
@@ -2129,25 +2268,29 @@ function registerIpcHandlers() {
       message: "Replace your settings with the ones in this file?",
       detail: (from ? "Exported from " + from + ".\n\n" : "") +
         "This replaces your bookmarks, canned responses, home page and plugin settings. " +
-        "API keys aren't in the file, so any keys saved on this PC are kept. " +
-        (dataLabels.length
-          ? "The file also has " + listLabels(dataLabels) + ". If you import them they're added to what's on this PC."
+        (keyList.length ? "API keys already saved on this PC are kept. " : "API keys aren't in the file, so any keys saved on this PC are kept. ") +
+        (extras.length
+          ? "The file also has " + listLabels(extras) + ". If you import them they're added to what's on this PC."
           : "Notes, timers and other plugin data aren't changed.") +
+        (keyList.length
+          ? "\n\nEach API key will be used with this server:\n" +
+            credentialTransfer.serverLines(keyList).map((line) => "• " + line).join("\n")
+          : "") +
         (sensitive.length
           ? "\n\nThe file also changes these. Only import them if you know where the file came from:\n" +
             sensitive.map((c) => "• " + c.label + ": " + c.display).join("\n")
           : ""),
-      checkboxLabel: dataLabels.length ? "Also import " + listLabels(dataLabels) : undefined,
-      checkboxChecked: dataLabels.length > 0,
+      checkboxLabel: extras.length ? "Also import " + listLabels(extras) : undefined,
+      checkboxChecked: extras.length > 0,
     });
-    const importData = dataLabels.length > 0 && answer.checkboxChecked;
+    const importData = extras.length > 0 && answer.checkboxChecked;
     if (answer.response === (sensitive.length ? 2 : 1)) return { cancelled: true };
     if (sensitive.length && answer.response === 1) {
       for (const c of sensitive) delete imported.settings[c.key];
     }
 
     return withSettingsLock(async () => {
-      const applied = await applyImportedSettings(imported.settings);
+      const applied = await applyImportedSettings(imported.settings, { credentials: importData ? imported.credentials : {} });
       if (!applied.ok) return { success: false, error: applied.error };
       const toSave = applied.toSave;
 
@@ -2190,6 +2333,7 @@ function registerIpcHandlers() {
       electron.BrowserWindow.getAllWindows().forEach((win) => {
         if (!win.isDestroyed()) win.webContents.send("settings-changed", publicSettings);
       });
+      dataMessages = credentialTransfer.summary(applied.keys, credentialPluginName).concat(dataMessages);
       return { success: true, restartNeeded: staged || changes.some((c) => c.installed), dataMessages };
     });
   });
@@ -2386,8 +2530,21 @@ function registerIpcHandlers() {
 
   electron.ipcMain.handle("plugin-setup-restore-pick", async (event, payload) => {
     if (!setupOpen(event)) return { success: false, error: "Not available" };
-    // retry: the directory couldn't be reached last time; keep the chosen file.
-    if (!(payload && payload.retry === true && pluginSetup.restore)) {
+    const open = (data) => {
+      cancelRestoreDownloads();
+      pluginSetup.locked = null;
+      pluginSetup.restore = { data, plan: [], staged: new Set() };
+    };
+    if (payload && typeof payload.password === "string") {
+      const locked = pluginSetup.locked;
+      if (!locked) return { success: false, error: "Pick the file again." };
+      const parsed = await unlockBackup(locked, payload.password);
+      // "Back" was pressed while the password was checked.
+      if (pluginSetup.locked !== locked) return { cancelled: true };
+      if (!parsed.ok) return { success: false, needsPassword: parsed.retry === true, error: parsed.error };
+      open(parsed.data);
+    } else if (!(payload && payload.retry === true && pluginSetup.restore)) {
+      // retry: the directory couldn't be reached last time; keep the chosen file.
       const picked = await electron.dialog.showOpenDialog(mainWindow, {
         title: "Import Settings From Backup",
         filters: [{ name: "MSP++ settings", extensions: ["json"] }],
@@ -2397,8 +2554,11 @@ function registerIpcHandlers() {
       if (picked.canceled || !picked.filePaths.length) return { cancelled: true };
       const parsed = await readBackupFile(picked.filePaths[0]);
       if (!parsed.ok) return { success: false, error: parsed.error };
-      cancelRestoreDownloads();
-      pluginSetup.restore = { data: parsed.data, plan: [], staged: new Set() };
+      if (parsed.locked) {
+        pluginSetup.locked = parsed.locked;
+        return { success: false, needsPassword: true };
+      }
+      open(parsed.data);
     }
     const restore = pluginSetup.restore;
     const state = await pluginDirectory.refresh();
@@ -2412,6 +2572,8 @@ function registerIpcHandlers() {
       plugins: restore.plan,
       data,
       openTabs: restore.data.openTabs.length,
+      apiKeys: credentialTransfer.serverLines(
+        credentialTransfer.describe(restore.data.credentials, credentialPluginName, pluginManager.getCredentialFields())),
     };
   });
 
@@ -2503,9 +2665,30 @@ function registerIpcHandlers() {
     for (const [id, part] of Object.entries(restore.data.pluginData)) {
       if (dataIds.includes(id)) pluginData[id] = part;
     }
+    // Keys wait for the restart encrypted with this PC's protection.
+    let protectedCredentials = "";
+    let keysLeftOut = false;
+    if (payload.apiKeys === true && Object.keys(restore.data.credentials).length) {
+      protectedCredentials = (await keyCrypt.encrypt(JSON.stringify(restore.data.credentials))) || "";
+      keysLeftOut = !protectedCredentials;
+    }
+    if (keysLeftOut) {
+      const answer = await electron.dialog.showMessageBox(mainWindow, {
+        type: "warning",
+        buttons: ["Restore Without API Keys", "Cancel"],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        title: "Import Settings",
+        message: "The API keys can't be restored here",
+        detail: "Secure credential storage isn't available on this computer. Everything else can still be restored.",
+      });
+      if (answer.response !== 0) return { cancelled: true };
+    }
     const store = pendingImportStore();
     await store.stage({
       settings,
+      protectedCredentials,
       pluginDetails: restore.data.pluginDetails,
       openTabs: payload.openTabs === true ? restore.data.openTabs : [],
       pluginData,
@@ -2553,6 +2736,7 @@ function registerIpcHandlers() {
     if (!setupOpen(event) || (pluginSetup.restore && pluginSetup.restore.running)) return false;
     cancelRestoreDownloads();
     pluginSetup.restore = null;
+    pluginSetup.locked = null;
     return true;
   });
 
@@ -2566,6 +2750,7 @@ function registerIpcHandlers() {
   });
   electron.ipcMain.handle("plugin-setup-skip", async (event, payload) => {
     if (!fromMainWindow(event) || !pluginDirectory || !pluginSetup.active) return { success: false };
+    pluginSetup.locked = null;
     if (payload && payload.dontAsk === true) {
       PluginDirectory.writeSetupState(electron.app.getPath("userData"), { dontAsk: true });
     }

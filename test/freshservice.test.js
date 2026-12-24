@@ -548,6 +548,19 @@ describe("freshservice handlers", () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  test("watched-tickets asks for the watching view since the given time", async () => {
+    global.fetch = jest.fn(async () => jsonResponse({ tickets: [{ id: 5, subject: "W", updated_at: "2026-11-11T11:00:00Z" }] }));
+    const res = await handlers["watched-tickets"]({ since: "2026-11-11T10:00:00.000Z" });
+    expect(res.tickets.map((t) => t.id)).toEqual([5]);
+    expect(global.fetch.mock.calls[0][0]).toBe("https://acme.freshservice.com/api/v2/tickets?filter=watching&per_page=100&page=1&workspace_id=0&updated_since=2026-11-11T10%3A00%3A00Z");
+
+    global.fetch = jest.fn(async (url) => url.includes("updated_since") ? jsonResponse({}, 400) : jsonResponse({ tickets: [] }));
+    expect(await handlers["watched-tickets"]({ since: "2026-11-11T10:00:00Z" })).toEqual({ tickets: [] });
+    expect(global.fetch.mock.calls[1][0]).toBe("https://acme.freshservice.com/api/v2/tickets?filter=watching&per_page=100&page=1");
+
+    expect((await handlers["watched-tickets"]({ since: "soon" })).error).toMatch(/Invalid/);
+  });
+
   test("get-conversations returns short entries oldest first", async () => {
     global.fetch = jest.fn(async () => jsonResponse({
       conversations: [

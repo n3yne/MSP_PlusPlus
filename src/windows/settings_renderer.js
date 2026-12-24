@@ -1056,6 +1056,18 @@ document.addEventListener("DOMContentLoaded", function () {
   const settingsTransferData = document.getElementById("settings-transfer-data");
   const settingsTransferDataList = document.getElementById("settings-transfer-data-list");
   const OPEN_TABS = ":open-tabs"; // not a plugin id
+  const API_KEYS = ":api-keys"; // nor this
+  const encryptBox = document.getElementById("transfer-encrypt");
+  const passwordFields = document.getElementById("transfer-password-fields");
+  const passwordInput = document.getElementById("transfer-password");
+  const passwordConfirm = document.getElementById("transfer-password-confirm");
+  const passwordMessage = document.getElementById("transfer-password-message");
+  const btnShowPassword = document.getElementById("btn-transfer-show");
+  const btnCopyPassword = document.getElementById("btn-transfer-copy");
+  const unlockRow = document.getElementById("transfer-unlock");
+  const unlockInput = document.getElementById("transfer-unlock-password");
+  let apiKeysBox = null;
+  let transferBusy = false;
 
   // A checkbox for the open tabs and for each plugin's data that can go in the
   // file (timers, saved notes and so on). Notes, chats and the like start
@@ -1072,10 +1084,11 @@ document.addEventListener("DOMContentLoaded", function () {
     const word = /^[A-Z][A-Z]/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
     item.appendChild(document.createTextNode(" Include " + word));
     settingsTransferDataList.appendChild(item);
+    return box;
   }
 
   document.getElementById("btn-transfer-select-all").addEventListener("click", function () {
-    settingsTransferDataList.querySelectorAll("input").forEach(function (box) { box.checked = true; });
+    settingsTransferDataList.querySelectorAll("input").forEach(function (box) { if (!box.disabled) box.checked = true; });
   });
 
   window.backupAPI.getSettingsTransferOptions()
@@ -1084,6 +1097,8 @@ document.addEventListener("DOMContentLoaded", function () {
       settingsTransferDataList.textContent = "";
       transferCheckbox(OPEN_TABS, "Open tabs", true);
       list.forEach(function (p) { transferCheckbox(p.id, p.label, p.onByDefault === true); });
+      apiKeysBox = transferCheckbox(API_KEYS, "API keys (encrypted backups only)", false);
+      updateTransferState();
       settingsTransferData.hidden = false;
     })
     .catch(function () { settingsTransferData.hidden = true; });
@@ -1091,17 +1106,89 @@ document.addEventListener("DOMContentLoaded", function () {
   function chosenTransferData() {
     const values = Array.from(settingsTransferDataList.querySelectorAll("input:checked")).map(function (box) { return box.value; });
     return {
-      pluginData: values.filter(function (v) { return v !== OPEN_TABS; }),
+      pluginData: values.filter(function (v) { return v !== OPEN_TABS && v !== API_KEYS; }),
       openTabs: values.includes(OPEN_TABS),
+      apiKeys: values.includes(API_KEYS),
+      encrypt: encryptBox.checked,
+      password: encryptBox.checked ? passwordInput.value : "",
     };
   }
 
+  // The API keys box only works with encryption on, and Export waits for a
+  // password that passes the rule (the main process checks it again).
+  function updateTransferState() {
+    const encrypt = encryptBox.checked;
+    passwordFields.hidden = !encrypt;
+    if (apiKeysBox) {
+      apiKeysBox.disabled = !encrypt;
+      if (!encrypt) apiKeysBox.checked = false;
+    }
+    let ready = true;
+    let message = "";
+    if (encrypt) {
+      const strength = window.PasswordStrength.check(passwordInput.value);
+      ready = strength.ok && passwordInput.value === passwordConfirm.value;
+      message = strength.ok && !ready ? "The two passwords don't match yet." : strength.message;
+    }
+    passwordMessage.textContent = message;
+    btnExportSettings.disabled = transferBusy || !ready;
+  }
+
+  function showPasswords(show) {
+    passwordInput.type = passwordConfirm.type = show ? "text" : "password";
+    btnShowPassword.textContent = show ? "Hide" : "Show";
+  }
+
+  function clearPasswords() {
+    passwordInput.value = "";
+    passwordConfirm.value = "";
+    btnCopyPassword.hidden = true;
+    btnCopyPassword.textContent = "Copy";
+    showPasswords(false);
+  }
+
+  encryptBox.addEventListener("change", function () {
+    if (!encryptBox.checked) clearPasswords();
+    updateTransferState();
+  });
+  [passwordInput, passwordConfirm].forEach(function (input) {
+    input.addEventListener("input", function () {
+      btnCopyPassword.hidden = true;
+      updateTransferState();
+    });
+  });
+  btnShowPassword.addEventListener("click", function () { showPasswords(passwordInput.type === "password"); });
+  document.getElementById("btn-transfer-generate").addEventListener("click", function () {
+    window.backupAPI.generateBackupPassword().then(function (password) {
+      if (!password || !encryptBox.checked) return;
+      passwordInput.value = passwordConfirm.value = password;
+      showPasswords(true);
+      btnCopyPassword.hidden = false;
+      btnCopyPassword.textContent = "Copy";
+      updateTransferState();
+    });
+  });
+  btnCopyPassword.addEventListener("click", function () {
+    window.backupAPI.copyBackupPassword(passwordInput.value).then(function (ok) {
+      if (ok) btnCopyPassword.textContent = "Copied";
+    });
+  });
+
   function runSettingsTransfer(action, done) {
+    transferBusy = true;
     btnExportSettings.disabled = true;
     btnImportSettings.disabled = true;
     settingsTransferStatus.textContent = "";
     action()
       .then(function (result) {
+        if (result && result.needsPassword) {
+          unlockRow.hidden = false;
+          unlockInput.value = "";
+          unlockInput.focus();
+          settingsTransferStatus.textContent = result.error || "This file is encrypted. Enter its password.";
+          return;
+        }
+        closeUnlock();
         if (!result || result.cancelled) return;
         if (!result.success) {
           settingsTransferStatus.textContent = result.error || "Something went wrong.";
@@ -1111,23 +1198,58 @@ document.addEventListener("DOMContentLoaded", function () {
       })
       .catch(function () { settingsTransferStatus.textContent = "Something went wrong."; })
       .finally(function () {
-        btnExportSettings.disabled = false;
+        transferBusy = false;
         btnImportSettings.disabled = false;
+        updateTransferState();
       });
   }
 
+  function closeUnlock() {
+    unlockRow.hidden = true;
+    unlockInput.value = "";
+  }
+
   btnExportSettings.addEventListener("click", function () {
+    // An encrypted file still waiting for its password is dropped.
+    if (!unlockRow.hidden) {
+      window.backupAPI.cancelImportSettings();
+      closeUnlock();
+    }
     const chosen = chosenTransferData();
     runSettingsTransfer(function () { return window.backupAPI.exportSettings(chosen); }, function (result) {
-      const parts = ["Exported. API keys weren't included."];
+      const keys = result.keys || [];
+      const parts = [result.encrypted ? "Exported and encrypted." : "Exported."];
+      if (keys.length) parts.push("API keys included: " + keys.join(", ") + ".");
+      else parts.push(result.keysAsked ? "No API keys were included." : "API keys weren't included.");
+      parts.push.apply(parts, result.keysLeft || []);
+      clearPasswords();
       if (result.included && result.included.length) parts.push("Included: " + result.included.join(", ") + ".");
       if (result.failed && result.failed.length) parts.push("Couldn't include: " + result.failed.join(", ") + ".");
+      parts.push.apply(parts, result.reasons || []);
       settingsTransferStatus.textContent = parts.join(" ");
     });
   });
 
   btnImportSettings.addEventListener("click", function () {
-    runSettingsTransfer(window.backupAPI.importSettings, function (result) {
+    closeUnlock();
+    importSettings();
+  });
+
+  function unlock() {
+    const password = unlockInput.value;
+    if (!password || transferBusy) return;
+    importSettings({ password: password });
+  }
+  document.getElementById("btn-transfer-unlock").addEventListener("click", unlock);
+  unlockInput.addEventListener("keydown", function (e) { if (e.key === "Enter") unlock(); });
+  document.getElementById("btn-transfer-unlock-cancel").addEventListener("click", function () {
+    window.backupAPI.cancelImportSettings();
+    closeUnlock();
+    settingsTransferStatus.textContent = "";
+  });
+
+  function importSettings(payload) {
+    runSettingsTransfer(function () { return window.backupAPI.importSettings(payload); }, function (result) {
       settingsTransferStatus.textContent = (result.restartNeeded
         ? "Imported. Restart the app to finish."
         : "Imported.") + ((result.dataMessages || []).length ? " " + result.dataMessages.join(" ") : "");
@@ -1140,7 +1262,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (result.restartNeeded) showRestartNotice();
       });
     });
-  });
+  }
 
   // ==================== Troubleshooting ====================
 

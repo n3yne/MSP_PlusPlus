@@ -897,14 +897,14 @@ describe("password-vault in the settings export", () => {
     return s.exportText();
   }
 
-  test("exports the file still encrypted, and only while unlocked", async () => {
+  test("exports the file still encrypted, locked or not", async () => {
     const s = await created();
     await s.saveEntry({ name: "Portal", password: "hunter2hunter2" });
     const text = await s.exportText();
     expect(text).not.toContain("Portal");
     expect(text).not.toContain("hunter2");
     s.lock();
-    await rejectsCode(s.exportText(), "locked");
+    await expect(s.exportText()).resolves.toBe(text);
   });
 
   test("restores onto a PC with no vault, which opens with the same password", async () => {

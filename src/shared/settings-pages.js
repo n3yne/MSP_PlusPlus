@@ -36,7 +36,7 @@
       { id: "section-plugin-updates", title: "Plugin Updates", keywords: ["update plugins to", "stage", "beta", "automatic"] },
     ] },
     { id: "backup", label: "Backup & Help", keywords: ["export", "import", "diagnostics"], sections: [
-      { id: "section-transfer", title: "Move Settings to Another PC", keywords: ["export", "import", "backup", "transfer"] },
+      { id: "section-transfer", title: "Move Settings to Another PC", keywords: ["export", "import", "backup", "transfer", "encrypt", "password", "api keys"] },
       { id: "section-troubleshooting", title: "Troubleshooting", keywords: ["diagnostics", "log", "help", "support"] },
     ] },
   ];

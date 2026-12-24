@@ -108,7 +108,7 @@
       '  <label class="settings-field-label" for="cw-api-private">Private key</label>' +
       '  <input type="password" id="cw-api-private" class="settings-text-input" maxlength="200" spellcheck="false" autocomplete="off" />' +
       "</div>" +
-      '<p class="settings-description settings-description-field">The private key is stored encrypted, is never included in Export Settings, ' +
+      '<p class="settings-description settings-description-field">The private key is stored encrypted, only goes into a settings export you encrypt with a password (MSP++ 0.9.3+), ' +
       "and only works with the site, company ID and public key it was saved with.</p>" +
 
       '<div class="settings-field settings-field-column">' +

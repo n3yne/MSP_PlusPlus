@@ -885,3 +885,96 @@ describe("password-vault tab helpers", () => {
     expect(R.CLIPBOARD_OPTIONS.map((o) => o[0]).sort()).toEqual(V.CLIPBOARD_CHOICES.slice().sort());
   });
 });
+
+// ==================== Export / Import Settings ====================
+
+describe("password-vault in the settings export", () => {
+  const otherFile = () => path.join(dir, "other-pc", "vault.json");
+
+  async function exported() {
+    const s = await created();
+    await s.saveEntry({ name: "Portal", password: "hunter2hunter2" });
+    return s.exportText();
+  }
+
+  test("exports the file still encrypted, and only while unlocked", async () => {
+    const s = await created();
+    await s.saveEntry({ name: "Portal", password: "hunter2hunter2" });
+    const text = await s.exportText();
+    expect(text).not.toContain("Portal");
+    expect(text).not.toContain("hunter2");
+    s.lock();
+    await rejectsCode(s.exportText(), "locked");
+  });
+
+  test("restores onto a PC with no vault, which opens with the same password", async () => {
+    const text = await exported();
+    const s = makeSession({ filePath: otherFile() });
+    await s.init();
+    expect(await s.restoreText(text)).toBe("restored");
+    expect(s.status().state).toBe("locked");
+    await s.unlock(PW);
+    expect(s.listEntries().map((e) => e.name)).toEqual(["Portal"]);
+    expect(await s.restoreText(text)).toBe("same");
+  });
+
+  test("never replaces a vault already there", async () => {
+    const text = await exported();
+    const s = makeSession({ filePath: otherFile() });
+    await s.init();
+    await s.create(PW2);
+    const before = fs.readFileSync(otherFile(), "utf8");
+    expect(await s.restoreText(text)).toBe("exists");
+    expect(fs.readFileSync(otherFile(), "utf8")).toBe(before);
+  });
+
+  test("leaves a lone .bak alone, and a vault still open in memory", async () => {
+    const text = await exported();
+    const s = makeSession({ filePath: otherFile() });
+    await s.init();
+    await s.create(PW2);
+    await s.saveEntry({ name: "Old", password: "x" });
+    fs.unlinkSync(otherFile());
+    expect(await s.restoreText(text)).toBe("exists");
+    expect(s.listEntries().map((e) => e.name)).toEqual(["Old"]);
+    s.lock();
+    const bak = fs.readFileSync(otherFile() + ".bak", "utf8");
+    expect(await s.restoreText(text)).toBe("backup");
+    expect(fs.existsSync(otherFile())).toBe(false);
+    expect(fs.readFileSync(otherFile() + ".bak", "utf8")).toBe(bak);
+  });
+
+  test("a damaged file restores nothing", async () => {
+    const text = await exported();
+    const s = makeSession({ filePath: otherFile() });
+    await s.init();
+    await rejectsCode(s.restoreText("{}"), "bad-file");
+    const noData = JSON.parse(text);
+    delete noData.data;
+    await rejectsCode(s.restoreText(JSON.stringify(noData)), "bad-file");
+    for (const [box, length] of [["data", 0], ["data", 16], ["keyWrap", 40]]) {
+      const cut = JSON.parse(text);
+      cut[box].ct = Buffer.alloc(length).toString("base64");
+      await rejectsCode(s.restoreText(JSON.stringify(cut)), "bad-file");
+    }
+    expect(fs.existsSync(otherFile())).toBe(false);
+    expect(s.status().state).toBe("none");
+  });
+
+  test("the plugin offers it as 'Password vault' and says why when there's nothing to export", async () => {
+    let provider = null;
+    jest.doMock("electron", () => ({ app: { on: () => {} }, powerMonitor: { on: () => {} }, clipboard: {} }));
+    require("../plugins/password-vault/main").init({
+      getDataPath: () => dir,
+      handle: () => {},
+      onMessage: () => {},
+      addMenuItem: () => {},
+      log: () => {},
+      registerTransferData: (p) => { provider = p; },
+    });
+    expect(provider.label).toBe("Password vault");
+    await expect(provider.exportData()).rejects.toThrow("no vault");
+    await expect(provider.importData({ version: 9 })).rejects.toThrow("newer");
+    await expect(provider.importData({ version: 1, vault: "nope" })).rejects.toThrow("damaged");
+  });
+});

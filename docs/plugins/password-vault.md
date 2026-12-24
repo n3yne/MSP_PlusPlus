@@ -122,7 +122,19 @@ Needs a MSP++ release newer than 0.8.13 beta 1 (the one that adds `api.windowsPa
 
 `plugins\password-vault\vault.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id), and `vault.json.bak`, the version before the last save. Both are fully encrypted: entry names, usernames, websites, notes, folders and the vault's settings included. Only the format version, the Argon2 settings and, if you've registered security keys, each key's name, date and credential id (not secrets) are readable.
 
-The vault is never included in **Settings → Backup & Help → Move Settings to Another PC**. To move it, copy `vault.json` (or an encrypted copy) to the same place on the other PC; it opens with the same master password. Removing the plugin keeps the file unless you tick **Also delete its saved data**.
+See [Moving the vault to another PC](#moving-the-vault-to-another-pc) for backups. Removing the plugin keeps the file unless you tick **Also delete its saved data**.
+
+### Moving the vault to another PC
+
+Tick **Include password vault** in **Settings → Backup & Help → Move Settings to Another PC** before **Export Settings…**. It's off by default. Needs Password Vault 0.9.1.0 and MSP++ 0.8.13 or later.
+
+- **Unlock the vault first.** If it's locked, the rest is still exported, and a notification says why the vault was left out.
+- The vault goes in **still encrypted**, exactly as it is on disk. It opens with the master password it had when exported, or with a registered security key. Anyone who gets the export file can try to guess that password, so keep the file somewhere safe.
+- On the other PC, install Password Vault first, restart MSP++, then **Import Settings…** and leave the import box ticked.
+- **A vault already on that PC is never replaced or merged.** To use the one in the file, delete that PC's vault (⚙ in the Vault tab), then import again. It also isn't restored while only that PC's `vault.json.bak` is left; move that file away first.
+- Windows Hello doesn't move to another PC. Unlock with the master password, then turn Windows Hello off and on again in the vault's settings.
+
+You can also copy `vault.json` (or an **encrypted copy**) to the same place on the other PC.
 
 ### Encryption
 

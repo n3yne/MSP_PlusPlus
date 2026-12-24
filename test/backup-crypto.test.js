@@ -91,6 +91,7 @@ describe("backup password rule", () => {
   test.each([
     "Password1234567!", "aaaaaaaaaaaaaaa", "qwertyuiop12345", "Summer2026Summer2026",
     "short words", "P@ssw0rdP@ssw0rdP@ssw0rd", "abababababababab",
+    "Blue42!xBlue42!x", "iloveyouiloveyou1", "1q2w3e4r5t6y7u8i",
   ])("refuses %s", (password) => {
     expect(Strength.check(password).ok).toBe(false);
   });

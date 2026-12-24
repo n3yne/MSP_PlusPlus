@@ -516,17 +516,24 @@ function buildPluginApi(pluginId, ipcMain) {
     // JSON data with the plain secrets (and optionally leftOut: how many it
     // couldn't read). importCredential(data, currentStored) checks everything,
     // encrypts, keeps what this PC already has, and returns
-    // { encrypted, bindings, added, kept }. Only for the plugin's own manifest
-    // credentials.
+    // { encrypted, bindings, added, kept, dropped }. A plugin with an ordinary
+    // key can give only isBound(bindings): whether they tie it to a server.
+    // Only for the plugin's own manifest credentials.
     registerCredentialTransfer(opts) {
       const record = _discoveredPlugins.find((p) => p.id === pluginId);
       const name = opts && opts.name;
-      if (!record || !record.credentials.includes(name) ||
-          typeof opts.exportCredential !== "function" || typeof opts.importCredential !== "function") {
-        console.warn(`[Plugin:${pluginId}] registerCredentialTransfer: needs one of its own credentials, exportCredential and importCredential`);
+      const isFn = (f) => typeof f === "function";
+      const moves = Boolean(opts) && isFn(opts.exportCredential) && isFn(opts.importCredential);
+      if (!record || !record.credentials.includes(name) || !(moves || isFn(opts.isBound))) {
+        console.warn(`[Plugin:${pluginId}] registerCredentialTransfer: needs one of its own credentials, and exportCredential with importCredential, or isBound`);
         return;
       }
-      _credentialTransfers.set(name, { pluginId, exportCredential: opts.exportCredential, importCredential: opts.importCredential });
+      _credentialTransfers.set(name, {
+        pluginId,
+        exportCredential: moves ? opts.exportCredential : undefined,
+        importCredential: moves ? opts.importCredential : undefined,
+        isBound: isFn(opts.isBound) ? opts.isBound : undefined,
+      });
     },
 
     registerSettingsTransformer(fn) {

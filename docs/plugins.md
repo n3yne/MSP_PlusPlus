@@ -357,7 +357,8 @@ if (typeof api.registerTransferData === "function") {
 *App 0.9.3 and later.* API keys can go into an encrypted settings export. For a key stored with `api.encryptCredential` in `<name>Encrypted`, with its `credentialBindings`, MSP++ does this itself. Register only when your stored value is something else (Metrics Bar keeps several encrypted secrets in one JSON string). `name` must be one of your manifest's `credentials`, and you should check the function exists first.
 
 - `exportCredential(stored)` gets the stored value and returns JSON data with the plain secrets, or `null` if none can be read. A `leftOut` number in it says how many couldn't be. The data is only ever written inside an encrypted file.
-- `importCredential(data, currentStored)` gets that data back. Check everything, keep what this PC already has, encrypt, and return `{ encrypted, bindings, added, kept }`. `bindings` holds your declared binding settings. Name each server as a full address in the data: the import prompt lists the addresses it finds there.
+- `importCredential(data, currentStored)` gets that data back. Check everything, keep what this PC already has, encrypt, and return `{ encrypted, bindings, added, kept }`. `bindings` holds your declared binding settings. Also return `dropped`, the number of keys you refused, so the person is told. Name each server as a full address in the data: the import prompt lists the addresses it finds there, skipping any property called `secret`, so put secrets only under that name.
+- `isBound(bindings)`, on its own, is for an ordinary key: return `false` when the bindings don't yet tie it to a server, and it is neither exported nor imported. AI Features uses it for an Azure key with no endpoint. MSP++ already refuses a key with no binding, or a `a|b|c` binding with a blank first part.
 
 #### `api.registerSettingsTransformer(fn)`
 

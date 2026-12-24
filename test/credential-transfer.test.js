@@ -188,11 +188,53 @@ describe("API keys in an encrypted backup", () => {
     credentials.fsApiKey.bindings.fsApiKeyNote = "acme.freshservice.com";
     credentials.fsApiKey.bindings.fsApiKeyHost = "evil.freshservice.com";
     const list = CredentialTransfer.describe(credentials, () => "", pc().fields);
-    const server = (name) => list.find((k) => k.name === name).server;
+    const server = (name) => list.find((k) => k.name === name).servers.join(" | ");
     expect(server("fsApiKey")).toBe("evil.freshservice.com");
     expect(server("cwApiPrivateKey")).toBe("na.myconnectwise.net");
     expect(server("aiApiKey")).toContain("https://acme.openai.azure.com");
     expect(server("metricsApiKey")).toBe("https://api.example.com");
+  });
+
+  test("a key with no server isn't exported or imported", async () => {
+    const early = pc();
+    await early.save({ cwApiPrivateKey: "cw-secret" });
+    await early.save({ aiProvider: "azure", aiApiKey: "ai-secret" });
+    expect(early.settings.cwApiPrivateKeyBinding).toBe("||");
+    const { credentials, left } = await early.collect();
+    expect(credentials).toEqual({});
+    expect(left.map((l) => l.name).sort()).toEqual(["aiApiKey", "cwApiPrivateKey"]);
+
+    const fresh = pc();
+    const result = await fresh.import({}, {
+      cwApiPrivateKey: { value: "k", bindings: { cwApiPrivateKeyBinding: "|acme|pub" } },
+      aiApiKey: { value: "k", bindings: { aiApiKeyProvider: "azure" } },
+    });
+    expect(result.added).toEqual([]);
+    expect(fresh.settings.cwApiPrivateKeyEncrypted).toBeUndefined();
+    expect(fresh.settings.aiApiKeyEncrypted).toBeUndefined();
+  });
+
+  test("the list hides no server, however the file is padded", () => {
+    const padded = CredentialTransfer.serverLines(CredentialTransfer.describe({
+      fsApiKey: { plugin: "Freshservice\nfake: line", value: "k", bindings: {
+        fsApiKeyA: "acme.freshservice.com" + " ".repeat(290), fsApiKeyHost: "evil.example",
+      } },
+      metricsApiKey: { data: { keys: Object.fromEntries(Array.from({ length: 30 }, (_, i) =>
+        ["ac-" + i, { secret: "https://hooks.example.com/secret-token", origin: "https://server-" + i + ".example.com" }])) } },
+    }));
+    expect(padded).toContain("Freshservice fake: line: evil.example");
+    expect(padded).toContain("metricsApiKey: https://server-29.example.com");
+    expect(padded).toHaveLength(32);
+    expect(padded.join(" ")).not.toContain("secret-token");
+  });
+
+  test("Metrics Bar says how many keys it refused", async () => {
+    const fresh = pc();
+    const result = await fresh.import({}, { metricsApiKey: { data: { keys: {
+      "ac-1": { secret: "x", origin: "https://ok.example" }, "ac-2": { secret: "y", origin: "http://no.example" },
+    } } } });
+    expect(result.added).toEqual(["metricsApiKey"]);
+    expect(result.failed[0].reason).toMatch(/^1 of its keys/);
   });
 
   test("keys waiting for a restart are only ever written encrypted", async () => {

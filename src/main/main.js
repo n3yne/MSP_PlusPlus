@@ -2263,7 +2263,7 @@ function registerIpcHandlers() {
           : "Notes, timers and other plugin data aren't changed.") +
         (keyList.length
           ? "\n\nEach API key will be used with this server:\n" +
-            keyList.map((k) => "• " + k.plugin + ": " + k.server).join("\n")
+            credentialTransfer.serverLines(keyList).map((line) => "• " + line).join("\n")
           : "") +
         (sensitive.length
           ? "\n\nThe file also changes these. Only import them if you know where the file came from:\n" +
@@ -2561,8 +2561,8 @@ function registerIpcHandlers() {
       plugins: restore.plan,
       data,
       openTabs: restore.data.openTabs.length,
-      apiKeys: credentialTransfer.describe(restore.data.credentials, credentialPluginName, pluginManager.getCredentialFields())
-        .map((k) => k.plugin + ": " + k.server),
+      apiKeys: credentialTransfer.serverLines(
+        credentialTransfer.describe(restore.data.credentials, credentialPluginName, pluginManager.getCredentialFields())),
     };
   });
 
@@ -2739,6 +2739,7 @@ function registerIpcHandlers() {
   });
   electron.ipcMain.handle("plugin-setup-skip", async (event, payload) => {
     if (!fromMainWindow(event) || !pluginDirectory || !pluginSetup.active) return { success: false };
+    pluginSetup.locked = null;
     if (payload && payload.dontAsk === true) {
       PluginDirectory.writeSetupState(electron.app.getPath("userData"), { dontAsk: true });
     }

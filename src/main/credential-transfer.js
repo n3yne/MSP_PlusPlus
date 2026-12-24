@@ -11,10 +11,11 @@
 //
 // In the export: { [name]: { plugin, value, bindings } }, or { plugin, data }
 // for a plugin whose stored credential isn't a single key and registers its own
-// hook (api.registerCredentialTransfer).
+// hook (api.registerCredentialTransfer). A hook can also give only isBound, to
+// say whether bindings really tie the key to a server.
 //
 //   fields  pluginManager.getCredentialFields()
-//   hooks   pluginManager.getCredentialTransfers()  Map name → { exportCredential, importCredential }
+//   hooks   pluginManager.getCredentialTransfers()  Map name → { exportCredential, importCredential, isBound }
 //   crypt   { encrypt(plain) → string|null, decrypt(encrypted) → string|null }
 
 const MAX_VALUE = 4096;
@@ -42,6 +43,21 @@ function pickBindings(source, names) {
   return out;
 }
 
+// Whether bindings tie a key to a server. A "site|company|key" binding needs
+// its first part (the site): a blank part is filled in from whatever the next
+// PC has. A plugin knows the rest (isBound).
+function tied(bindings, field, hook) {
+  if (!field.bindings || !field.bindings.length) return true;
+  const named = Object.values(bindings).some((v) => typeof v !== "string" || v.split("|")[0].trim() !== "");
+  if (!named) return false;
+  if (!hook || typeof hook.isBound !== "function") return true;
+  try {
+    return hook.isBound(Object.assign({}, bindings)) === true;
+  } catch {
+    return false;
+  }
+}
+
 // Every saved key, for the export. owner(name) → { plugin, loaded, enabled }.
 // Returns { credentials, left: [{ name, plugin, reason }] }.
 async function collect(settings, fields, hooks, { decrypt, owner }) {
@@ -55,7 +71,7 @@ async function collect(settings, fields, hooks, { decrypt, owner }) {
     const leave = (reason) => left.push({ name: field.plain, plugin, reason });
     const hook = hooks.get(field.plain);
     const bindings = pickBindings(settings, field.bindings);
-    if (hook) {
+    if (hook && hook.exportCredential) {
       let data;
       try {
         data = await hook.exportCredential(stored);
@@ -80,8 +96,8 @@ async function collect(settings, fields, hooks, { decrypt, owner }) {
       continue;
     }
     // A key tied to nothing would attach itself to whatever server comes next.
-    if (field.bindings && field.bindings.length && !Object.keys(bindings).length) {
-      leave("it isn't tied to a server yet; turn on " + plugin + " and enter the key again");
+    if (!tied(bindings, field, hook)) {
+      leave("it isn't tied to a server yet; turn on " + plugin + ", set the server and enter the key again");
       continue;
     }
     credentials[field.plain] = { plugin, value, bindings };
@@ -132,11 +148,12 @@ async function apply(settings, credentials, fields, hooks, isValid, { encrypt, d
     try {
       if (c.data) {
         const hook = hooks.get(name);
-        if (!hook) { fail("update its plugin, then import the same file again"); continue; }
+        if (!hook || !hook.importCredential) { fail("update its plugin, then import the same file again"); continue; }
         const done = await hook.importCredential(c.data, current || null);
+        if (done && done.dropped > 0) fail(done.dropped + " of its keys were refused or couldn't be saved");
         if (!done || !done.added) {
           if (done && done.kept) kept.push(name);
-          else fail("there was nothing usable in the backup");
+          else if (!(done && done.dropped > 0)) fail("there was nothing usable in the backup");
           continue;
         }
         if (typeof done.encrypted !== "string" || !done.encrypted) { fail("it couldn't be saved"); continue; }
@@ -144,10 +161,11 @@ async function apply(settings, credentials, fields, hooks, isValid, { encrypt, d
         replaceBindings(next, field, pickBindings(done.bindings, field.bindings));
         if (done.kept) kept.push(name);
       } else {
-        if (hooks.has(name)) { fail("it isn't in a form its plugin understands"); continue; }
+        const hook = hooks.get(name);
+        if (hook && hook.importCredential) { fail("it isn't in a form its plugin understands"); continue; }
         if (current && await decrypt(current)) { kept.push(name); continue; }
         const bindings = pickBindings(c.bindings, field.bindings);
-        if (field.bindings && field.bindings.length && !Object.keys(bindings).length) {
+        if (!tied(bindings, field, hook)) {
           fail("the backup doesn't say which server it belongs to");
           continue;
         }
@@ -174,30 +192,50 @@ function replaceBindings(settings, field, bindings) {
   Object.assign(settings, bindings);
 }
 
-// The server addresses a hook's data names.
+// The server addresses a hook's data names. Its secrets are never read, even
+// one that is itself an address.
 function addresses(value, out = new Set(), depth = 0) {
-  if (typeof value === "string" && /^https?:\/\/[^\s]{1,300}$/i.test(value)) out.add(value);
+  if (typeof value === "string" && /^https?:\/\/\S+$/i.test(value)) out.add(value);
   else if (depth < 4 && value && typeof value === "object") {
-    for (const v of Object.values(value)) addresses(v, out, depth + 1);
+    for (const [key, v] of Object.entries(value)) {
+      if (key !== "secret") addresses(v, out, depth + 1);
+    }
   }
   return out;
 }
 
-// [{ name, plugin, server }] for the import prompts: where each key will be
+// One line of plain text for a prompt. A long one keeps both ends, since the
+// end of an address says whose server it is.
+function oneLine(text) {
+  const s = String(text).replace(/[\s\p{C}]+/gu, " ").trim();
+  return s.length > 200 ? s.slice(0, 90) + "…" + s.slice(-90) : s;
+}
+
+// [{ name, plugin, servers }] for the import prompts: where each key will be
 // used. names(name) → the local plugin name, or "" to use the file's label.
+// Nothing is left off: every binding that could be applied is in servers. When
+// the plugin isn't loaded (first run) its declared bindings aren't known, so
+// every one the file has is listed.
 function describe(credentials, names = () => "", fields = []) {
   return Object.entries(clean(credentials)).map(([name, c]) => {
     const field = fields.find((f) => f.plain === name);
-    let server;
-    if (c.data) server = Array.from(addresses(c.data)).join(", ");
-    else {
-      server = Object.entries(c.bindings)
-        .filter(([b]) => !field || (field.bindings || []).includes(b))
-        // "site|company|public key": the server is the first part.
-        .map(([, v]) => v.split("|")[0]).filter(Boolean).join(", ");
-    }
-    return { name, plugin: names(name) || c.plugin || name, server: server.slice(0, 300) || "no server named" };
+    const values = c.data ? Array.from(addresses(c.data)) : Object.entries(c.bindings)
+      .filter(([b]) => !field || (field.bindings || []).includes(b))
+      // "site|company|public key": the server is the first part.
+      .map(([, v]) => v.split("|")[0]);
+    const all = Array.from(new Set(values.map(oneLine).filter(Boolean)));
+    // "azure" and the like go after the address they belong with.
+    const hosts = all.filter((v) => v.includes("."));
+    const words = all.filter((v) => !v.includes(".")).join(", ");
+    let servers = hosts.length ? hosts.map((h) => (words ? h + " (" + words + ")" : h)) : [words];
+    if (!servers[0]) servers = ["no server named"];
+    return { name, plugin: oneLine(names(name) || c.plugin || name), servers };
   });
+}
+
+// "Plugin: server", one for each server of each key.
+function serverLines(list) {
+  return list.flatMap((k) => k.servers.map((s) => k.plugin + ": " + s));
 }
 
 // The sentences after an import. names(name) as above; a plugin that isn't
@@ -211,4 +249,4 @@ function summary(result, names) {
   return lines;
 }
 
-module.exports = { collect, clean, apply, describe, summary };
+module.exports = { collect, clean, apply, describe, serverLines, summary };

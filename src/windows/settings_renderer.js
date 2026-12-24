@@ -1210,6 +1210,11 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   btnExportSettings.addEventListener("click", function () {
+    // An encrypted file still waiting for its password is dropped.
+    if (!unlockRow.hidden) {
+      window.backupAPI.cancelImportSettings();
+      closeUnlock();
+    }
     const chosen = chosenTransferData();
     runSettingsTransfer(function () { return window.backupAPI.exportSettings(chosen); }, function (result) {
       const keys = result.keys || [];

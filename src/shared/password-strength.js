@@ -18,15 +18,17 @@
     "spring", "summer", "autumn", "fall", "winter",
     "january", "february", "march", "april", "may", "june", "july", "august",
     "september", "october", "november", "december",
-    "freshservice", "connectwise", "msp++",
+    "freshservice", "connectwise", "msp++", "iloveyou", "qazwsx", "monkey", "dragon",
   ];
-  const ROWS = ["abcdefghijklmnopqrstuvwxyz", "01234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
+  const ROWS = ["abcdefghijklmnopqrstuvwxyz", "01234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm",
+    "1q2w3e4r5t6y7u8i9o0p"];
   const SEQUENCES = ROWS.concat(ROWS.map((r) => Array.from(r).reverse().join("")));
   // Read as letters when looking for a word ("P@ssw0rd").
   const LETTERS = { "@": "a", "0": "o", "1": "i", "3": "e", "$": "s" };
 
   // How many characters at `i` count as one: a word from the list, a run of one
-  // character (3+), a sequence or keyboard run (4+) or a year. 1 when none.
+  // character (3+), a sequence or keyboard run (4+), a year, or a block (4+)
+  // that was already used earlier in the password. 1 when none.
   function chunkLength(chars, plain, i) {
     let best = 1;
     for (const word of WORDS) {
@@ -47,6 +49,10 @@
         at = seq.indexOf(chars[i], at + 1);
       }
     }
+    const before = chars.slice(0, i).join("");
+    let n = 4;
+    while (i + n <= chars.length && before.includes(chars.slice(i, i + n).join(""))) n++;
+    if (n - 1 >= 4 && n - 1 > best) best = n - 1;
     if (best < 4 && /^(19|20)\d\d$/.test(chars.slice(i, i + 4).join(""))) best = 4;
     return best;
   }

@@ -194,7 +194,7 @@ async function applyPendingImport({ store, applySettings, addOpenTabs, importPlu
       if (names.length) lines.push("Enter the API key again for: " + names.join(", ") + ".");
       lines.push(data.protectedCredentials
         ? "Sign-ins are never in a backup, so sign in to your sites again."
-        : "This backup has no API keys or sign-ins, so sign in to your sites again.");
+        : "No API keys were restored, and sign-ins are never in a backup, so sign in to your sites again.");
     }
   } finally {
     store.done();

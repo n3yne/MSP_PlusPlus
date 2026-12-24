@@ -30,7 +30,7 @@ A Notes tab for drafting ticket notes, so nothing is lost if the site logs you o
 
 ### Live sync
 
-With **Live Sync** on, the Notes tab and the site's open note editor stay in step as you type, both ways:
+With **Live Sync** on, the Notes tab and the site's open note editor stay in step as you type, both ways. Since Note Backup 0.9.1.1, text that [AI Features](ai-features.md) or the [AI Assistant](ai-assistant.md) puts into the Notes tab syncs too. Live sync covers:
 
 - On [Freshservice](freshservice.md), the **Add note** / **Reply** editor or a note box such as the time-entry form.
 - On [ConnectWise Manage](connectwise-manage.md), the time-entry notes editor or the stopwatch notes.

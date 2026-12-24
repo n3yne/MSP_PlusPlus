@@ -2638,6 +2638,8 @@
       clearTimeout(autosaveTimer);
       autosaveTimer = setTimeout(performAutosave, AUTOSAVE_DELAY);
       autosavePending = true;
+      // Setting innerHTML fires no input event, so live sync is told here.
+      if (activeTabId) schedulePush(activeTabId);
     },
     getTicketId: function () { return ticketIdInput.value.trim() || null; },
     getPlainText: function () { return getEditorPlainText(); },

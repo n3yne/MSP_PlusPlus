@@ -955,10 +955,12 @@ function getTransferProviders() {
 }
 
 // { [pluginId]: data } for the chosen plugins. A plugin whose export fails is
-// left out and named in `failed`, so the rest of the file is still written.
+// left out and named in `failed`, with what it threw in `reasons`, so the rest
+// of the file is still written.
 async function exportTransferData(ids) {
   const data = {};
   const failed = [];
+  const reasons = [];
   for (const id of Array.isArray(ids) ? ids : []) {
     const p = _transferProviders.get(id);
     if (!p || Object.prototype.hasOwnProperty.call(data, id)) continue;
@@ -967,9 +969,11 @@ async function exportTransferData(ids) {
     } catch (err) {
       console.error(`[PluginManager] Plugin "${id}" exportData threw:`, err);
       failed.push(p.label);
+      const reason = String((err && err.message) || "").slice(0, 300);
+      if (reason) reasons.push(reason);
     }
   }
-  return { data, failed };
+  return { data, failed, reasons };
 }
 
 // Hands each plugin its part of an imported file. Returns [{ id, label, ok, message }],

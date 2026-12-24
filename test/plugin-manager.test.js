@@ -635,7 +635,7 @@ describe("plugin data for settings exports", () => {
       { id: "notes-x", label: "Saved notes", applyAtStart: false, onByDefault: false },
     ]);
     const out = await pluginManager.exportTransferData(["notes-x", "broken-x", "missing"]);
-    expect(out).toEqual({ data: { "notes-x": { n: 1 } }, failed: ["Broken"] });
+    expect(out).toEqual({ data: { "notes-x": { n: 1 } }, failed: ["Broken"], reasons: [expect.any(String)] });
     const results = await pluginManager.importTransferData({ "notes-x": { n: 2 }, "broken-x": {}, other: {} });
     expect(results).toEqual([
       { id: "notes-x", label: "Saved notes", ok: true, message: "got 2" },

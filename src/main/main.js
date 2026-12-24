@@ -2045,7 +2045,7 @@ function registerIpcHandlers() {
       await fsp.writeFile(result.filePath, text, "utf-8");
       const included = Object.keys(pluginData).map((id) => pluginData[id].label);
       if (data.openTabs) included.push("Open tabs");
-      return { success: true, filePath: result.filePath, included, failed: extra.failed };
+      return { success: true, filePath: result.filePath, included, failed: extra.failed, reasons: extra.reasons };
     } catch (err) {
       console.error("[Settings] Export failed:", err);
       return { success: false, error: "The settings couldn't be saved to that file." };

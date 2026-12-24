@@ -187,6 +187,25 @@ reply: {
 
 Freshservice inserts into the Froala reply/note editor (or a note textarea) and reads the requester and subject through its API, falling back to the page. ConnectWise Manage pastes into the Draft.js notes editor (or the stopwatch notes when that popup is open) and reads the Contact and Summary through its REST API when the API keys are set up, else from the page.
 
+### `ticketList` (send to ticked tickets)
+
+Optional. Lets Canned Responses send a saved reply to the tickets ticked in the site's ticket list, after the user confirms.
+
+```js
+ticketList: {
+  selectionScript: "…",   // page script → { onList, editorOpen, tickets: [{ id, subject }], unreadable }
+  prepare: async ({ url, id, kind }) => ({ ticket }),   // or { error, stop?, retryAfter? }
+  send: async ({ url, id, kind, text, signature }) => ({ ok: true }),   // or a failure
+  sender: async () => ({ name }),   // or { error, skipped? }
+}
+```
+
+- **`kind`** is `"reply"` (emailed to the requester), `"public"` (note the requester can see) or `"private"` (internal note). `text` is plain text with placeholders already filled.
+- **`selectionScript`** runs once per click. `onList` is true only on a ticket list page; `editorOpen` when a reply or note editor is open (the response is then inserted as usual). `unreadable` counts ticked rows that can't be tied to exactly one ticket; any of them blocks sending. Take ticket numbers only from ticket links, never from `data-` attributes, element ids or input values, which may be internal ids.
+- **`prepare`** returns `ticket` as `{ id, subject, requester, requesterFirstName, requesterEmail, ccCount, gone }` (`gone`: deleted or spam).
+- **A failed `send`** returns `{ error, outcome: "not-sent" | "unknown", stop?, retryAfter? }`. Use `"unknown"` whenever it may have gone through (timeout, server error): it's never sent again. `stop` means the others would fail too. `retryAfter` (seconds) means a rate limit refused it, so trying again is safe.
+- **`sender`** names whom messages go out as.
+
 ### `ticketSearch` (searching tickets)
 
 Lets the Ticket Search plugin (and anything else, such as a command palette) find tickets on the site.

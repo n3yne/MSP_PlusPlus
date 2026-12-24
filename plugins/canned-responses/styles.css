@@ -137,6 +137,164 @@
   color: var(--warning);
 }
 
+/* ===== Canned Responses: send from the ticket list ===== */
+.cr-send-dialog {
+  width: 560px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.cr-send-title {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.cr-send-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cr-send-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cr-send-kind,
+.cr-send-check {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.cr-send-check[hidden],
+.cr-send-buttons .btn[hidden] {
+  display: none;
+}
+
+.cr-send-help,
+.cr-send-who,
+.cr-send-note {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.cr-send-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.cr-send-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cr-send-row:last-child {
+  border-bottom: none;
+}
+
+.cr-send-row-selected {
+  box-shadow: inset 3px 0 0 0 var(--primary);
+}
+
+.cr-send-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.cr-send-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.cr-send-link,
+.cr-send-pick,
+.cr-send-remove {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cr-send-link {
+  color: var(--primary);
+  text-align: left;
+  flex-shrink: 0;
+}
+
+.cr-send-pick {
+  min-width: 0;
+  text-align: left;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cr-send-remove {
+  color: var(--text-muted);
+}
+
+.cr-send-problem {
+  color: var(--warning);
+  overflow-wrap: anywhere;
+}
+
+.cr-send-status {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.cr-send-status-sent {
+  color: var(--success);
+}
+
+.cr-send-status-failed,
+.cr-send-status-check {
+  color: var(--warning);
+}
+
+.cr-send-preview {
+  flex-shrink: 0;
+  max-height: 140px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 4px;
+}
+
+.cr-send-message:empty {
+  display: none;
+}
+
+.cr-send-buttons {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
 /* ===== Canned Responses: Settings window ===== */
 .cr-placeholder-help {
   display: grid;

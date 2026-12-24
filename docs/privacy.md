@@ -2,7 +2,7 @@
 
 [Docs home](README.md) › Privacy policy
 
-*Last updated: December 1, 2026. Applies to MSP++ 0.8.9 and later, including the Microsoft Store version.*
+*Last updated: December 24, 2026. Applies to MSP++ 0.8.9 and later, including the Microsoft Store version.*
 
 MSP++ is a free, open-source desktop app published by Esscey (GitHub: [n3yne](https://github.com/n3yne)). This page explains what information MSP++ handles and where it goes.
 
@@ -31,7 +31,7 @@ If you use **Import** in the [Bookmarks Bar](plugins/bookmarks-bar.md#import-fro
 MSP++ only connects to:
 
 - **Websites you open** in its tabs, such as your Freshservice or ConnectWise Manage site. They receive what any browser would send them. Their own privacy policies apply. When [Note Backup](plugins/note-backup.md#formatting-and-pictures) copies a picture from a note into its backup, it asks for that picture from the same address the page shows it from, without your sign-in cookies when the page itself couldn't copy it.
-- **Your ticketing system's API** (Freshservice, ConnectWise Manage), using the API key you provide, to show tickets and counts and to make changes you ask for.
+- **Your ticketing system's API** (Freshservice, ConnectWise Manage), using the API key you provide, to show tickets and counts and to make changes you ask for, including replies and notes you choose to send to tickets (a reply is emailed by the ticketing system to the requester).
 - **AI services you set up**, if you use an AI plugin: Hatz AI, OpenAI, Anthropic, Azure OpenAI, Microsoft 365 Copilot or the Copilot website. When you ask for a summary, a suggested note or a chat answer, the text you send and the ticket details needed for it go to that service under your own account. In the AI Assistant that includes any files or pictures you attach to a question. With the AI Assistant's optional **web search** turned on (off by default), the AI may also send short search words to the web: with Azure OpenAI MSP++ sends only the words (cleaned of emails, IP addresses and long numbers) to Azure's web search, and with Microsoft 365 Copilot and the Copilot website Copilot sends its own search words to Bing, outside Microsoft 365's enterprise data protection terms. Nothing goes to an AI service until you set one up and use it. Their own privacy policies apply.
 - **Microsoft sign-in pages**, on Windows with **Use Windows Device Sign-On** on. MSP++ asks Windows for a short-lived proof that the PC is registered with your organisation and sends it only to Microsoft's sign-in pages, the same way Microsoft Edge does. You can turn this off in Settings → Sign-In & Permissions.
 - **GitHub**, to download plugins from the MSP++ plugin directory and, outside the Microsoft Store version, to check for app updates. GitHub sees a normal download request (such as your IP address). MSP++ sends no personal information with it.

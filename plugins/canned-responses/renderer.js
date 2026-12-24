@@ -8,6 +8,10 @@
 // and ConnectWise Manage today. Copy puts the filled-in text on the clipboard for
 // anywhere else.
 //
+// With tickets ticked in a site's ticket list (the adapter's "ticketList" part)
+// and no editor open, a click instead opens a box that sends the response to
+// each of them as a reply or a note, after confirmation.
+//
 // Text expander: a response can have a trigger such as ";vpn". It works in the
 // app's editors marked data-text-expand (the Notes tab) and in web pages, where a small script in
 // the tab's page watches what is typed (nothing leaves the page and no keystrokes
@@ -271,12 +275,166 @@
     } catch { return null; }
   }
 
+  // ---------- Sending to tickets ticked in the list ----------
+
+  const MAX_SEND_TICKETS = 30;
+  // Longer waits than this end the run instead.
+  const MAX_RETRY_WAIT_SECONDS = 60;
+  const REPEAT_WINDOW_MS = 10 * 60 * 1000;
+  const LEFTOVER_PATTERN = /\{\{\s*[\w.-]+\s*\}\}/g;
+  const KINDS = {
+    reply: { label: "Reply", help: "Emailed to the requester.", noun: "reply" },
+    public: { label: "Public note", help: "The requester can see it on the portal.", noun: "public note" },
+    private: { label: "Internal note", help: "Only agents can see it.", noun: "internal note" },
+  };
+
+  function needsDetails(body, kind) { return kind === "reply" || needsContext(body); }
+
+  // One ticket's text. env: { agentName, siteName, now }. `missing` lists the
+  // names of every {{placeholder}} still in the text, unknown ones included.
+  function ticketText(body, ticket, env) {
+    const details = ticket.details || {};
+    const values = placeholderValues(Object.assign({}, env, {
+      record: { id: ticket.id },
+      context: {
+        subject: details.subject || ticket.subject,
+        requester: details.requester,
+        requesterFirstName: details.requesterFirstName,
+      },
+    }));
+    const text = fillPlaceholders(body, values).text;
+    const missing = [];
+    (text.match(LEFTOVER_PATTERN) || []).forEach(function (m) {
+      const name = m.replace(/[{}\s]/g, "").toLowerCase();
+      if (!missing.includes(name)) missing.push(name);
+    });
+    return { text: text, missing: missing };
+  }
+
+  function actionLabel(kind, count) {
+    if (kind === "reply") return count === 1 ? "Email the requester" : "Email " + count + " requesters";
+    const noun = KINDS[kind].noun;
+    return count === 1 ? "Add " + noun : "Add " + count + " " + noun + "s";
+  }
+
+  // Whether the box can send. tickets: [{ id, details, missing, recentMinutes }].
+  // options: { needsDetails, unreadable, confirmed }. Returns { block (why
+  // nothing can be sent), problems: { id: why }, needsConfirm, canSend, label }.
+  function sendState(tickets, kind, options) {
+    const o = options || {};
+    const count = tickets.length;
+    let block = "";
+    if (o.unreadable > 0) {
+      block = "MSP++ couldn't tell which ticket " + o.unreadable + " of the ticked rows " +
+        (o.unreadable === 1 ? "is" : "are") + ". Nothing can be sent from here.";
+    } else if (count > MAX_SEND_TICKETS) {
+      block = count + " tickets are ticked. Send to " + MAX_SEND_TICKETS + " at most: tick fewer, or remove some here.";
+    } else if (!count) {
+      block = "No tickets left.";
+    }
+    const problems = {};
+    let waiting = false;
+    tickets.forEach(function (t) {
+      const d = t.details;
+      if (o.needsDetails && !d) { waiting = true; return; }
+      const why = [];
+      if (kind === "reply" && d) {
+        if (d.gone) why.push("The ticket is deleted or marked as spam.");
+        if (!d.requesterEmail) why.push("The requester has no email address.");
+      }
+      if (t.missing && t.missing.length) why.push("No value for " + t.missing.map(function (n) { return "{{" + n + "}}"; }).join(", ") + ".");
+      if (why.length) problems[t.id] = why.join(" ");
+    });
+    const needsConfirm = (count >= 2 && kind !== "private") ||
+      tickets.some(function (t) { return t.recentMinutes !== null && t.recentMinutes !== undefined; });
+    return {
+      block: block,
+      problems: problems,
+      needsConfirm: needsConfirm,
+      canSend: !block && !waiting && !Object.keys(problems).length && (!needsConfirm || !!o.confirmed),
+      label: actionLabel(kind, count),
+    };
+  }
+
+  // Makes one API call, waiting out one rate limit answer (429, which
+  // Freshservice refused, so trying again is safe). `halt`: don't go on.
+  async function attempt(call, onError, wait, shouldStop) {
+    const run = async function () {
+      try { return (await call()) || onError(new Error("Freshservice gave no answer.")); } catch (e) { return onError(e); }
+    };
+    let res = await run();
+    if (res.retryAfter === undefined) return { res: res, halt: !!res.stop };
+    if (res.retryAfter > MAX_RETRY_WAIT_SECONDS || shouldStop()) return { res: res, halt: true };
+    await wait(res.retryAfter);
+    if (shouldStop()) return { res: res, halt: true };
+    res = await run();
+    return { res: res, halt: !!res.stop || res.retryAfter !== undefined };
+  }
+
+  // Sends to the items whose status is "waiting", one at a time and in order,
+  // setting each to "sent", "failed", "check" (may have been sent: never sent
+  // again) or "notstarted". o: { send(item), wait(seconds), onUpdate(),
+  // shouldStop() }.
+  async function runSend(items, o) {
+    const stopped = o.shouldStop || function () { return false; };
+    let halted = false;
+    for (const item of items.filter(function (i) { return i.status === "waiting"; })) {
+      if (halted || stopped()) { item.status = "notstarted"; continue; }
+      item.status = "sending";
+      item.error = "";
+      o.onUpdate();
+      const out = await attempt(function () { return o.send(item); }, function (e) {
+        // The call itself failed: there's no telling whether it went.
+        return { error: (e && e.message) || String(e), outcome: "unknown", stop: true };
+      }, o.wait, stopped);
+      const res = out.res;
+      if (res.ok) item.status = "sent";
+      else {
+        item.status = res.outcome === "not-sent" ? "failed" : "check";
+        item.error = res.error || "";
+      }
+      halted = out.halt || item.status === "check";
+      o.onUpdate();
+    }
+    o.onUpdate();
+  }
+
+  // Reads the details of the items that have none yet. o: { read(item), wait,
+  // onUpdate, shouldStop }. Returns false when it had to give up early.
+  async function runRead(items, o) {
+    const stopped = o.shouldStop || function () { return false; };
+    for (const item of items.slice()) {
+      if (item.details) continue;
+      if (stopped()) return false;
+      const out = await attempt(function () { return o.read(item); }, function (e) {
+        return { error: (e && e.message) || String(e) };
+      }, o.wait, stopped);
+      if (out.res.ticket) { item.details = out.res.ticket; item.readError = ""; }
+      else item.readError = out.res.error || "Couldn't read the ticket.";
+      o.onUpdate();
+      if (out.halt) return false;
+    }
+    return true;
+  }
+
+  function summary(items) {
+    const count = function (s) { return items.filter(function (i) { return i.status === s; }).length; };
+    let text = "Sent to " + count("sent") + " of " + items.length + ".";
+    const rest = [];
+    if (count("failed")) rest.push(count("failed") + " failed");
+    if (count("check")) rest.push(count("check") + " to check");
+    if (count("notstarted")) rest.push(count("notstarted") + " not started");
+    if (rest.length) text += " " + rest.join(", ") + ".";
+    return text;
+  }
+
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       placeholdersIn, needsContext, placeholderValues, fillPlaceholders, sanitize, filterAndGroup, preview,
       KNOWN_PLACEHOLDERS,
       buildTriggerMap, buildWatcherScript, buildRemoveTriggerScript, buildTypeTextScript, parseExpandMessage,
       EXPAND_PREFIX,
+      needsDetails, ticketText, sendState, runSend, runRead, summary, MAX_SEND_TICKETS,
     };
     return;
   }
@@ -451,12 +609,13 @@
   }
 
   async function insert(r) {
-    if (busy) return;
+    if (busy || box) return;
     busy = true;
     highlightId = r.id;
     applyHighlight();
     try {
       const at = api.sites && typeof api.sites.forActiveTab === "function" ? api.sites.forActiveTab() : null;
+      if (await sendFromList(r, at)) return;
       if (!at || !at.site.reply) {
         setStatus("This tab isn't a ticket on a site that supports inserting replies. Use Copy instead.", "error");
         return;
@@ -480,6 +639,462 @@
     } finally {
       busy = false;
     }
+  }
+
+  // ==================== Send from the ticket list ====================
+
+  // When each response was last sent to each ticket, to warn about repeats.
+  const recentSends = new Map(); // "host|response|ticket|kind" → time
+  let box = null;
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function button(className, text, onClick) {
+    const b = element("button", className, text);
+    b.type = "button";
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function recentKey(item) { return box.host + "|" + box.response.id + "|" + item.id + "|" + box.kind; }
+
+  function recentMinutes(item) {
+    const at = recentSends.get(recentKey(item));
+    return at && Date.now() - at < REPEAT_WINDOW_MS ? Math.floor((Date.now() - at) / 60000) : null;
+  }
+
+  // The tickets as sendState wants them, each with its filled-in text.
+  function views() {
+    const env = {
+      agentName: settings.cannedResponsesAgentName,
+      siteName: box.site.name,
+      now: box.openedAt,
+    };
+    return box.items.map(function (item) {
+      const filled = ticketText(box.response.body, item, env);
+      // Placeholders that only reading the ticket can fill don't count yet.
+      const waiting = needsDetails(box.response.body, box.kind) && !item.details;
+      return {
+        id: item.id, item: item, details: item.details, text: filled.text,
+        missing: waiting ? [] : filled.missing,
+        recentMinutes: item.status ? null : recentMinutes(item),
+      };
+    });
+  }
+
+  function currentState(list) {
+    return sendState(list, box.kind, {
+      needsDetails: needsDetails(box.response.body, box.kind),
+      unreadable: box.unreadable,
+      confirmed: box.confirmed,
+    });
+  }
+
+  function ticketLink(id) {
+    let path = "a";
+    try { if (/^\/helpdesk\//i.test(new URL(box.url).pathname)) path = "helpdesk"; } catch { /* keep /a */ }
+    try { return new URL("/" + path + "/tickets/" + id, box.url).href; } catch { return ""; }
+  }
+
+  function statusLabel(item) {
+    return { waiting: "Waiting", sending: "Sending…", sent: "Sent", failed: "Failed", check: "Check ticket", notstarted: "Not started" }[item.status] || "";
+  }
+
+  function closeBox() {
+    if (!box || box.phase === "sending") return;
+    const closing = box;
+    box = null;
+    closing.closed = true;
+    closing.wake();
+    closing.overlay.remove();
+    elSearch.focus();
+  }
+
+  // A rate limit countdown that Stop or closing the box ends early.
+  function countdown(current) {
+    return function (seconds) {
+      return new Promise(function (resolve) {
+        let left = Math.max(1, Math.ceil(seconds));
+        const show = function () {
+          current.countdown = "Freshservice's rate limit was reached. Trying again in " + left + " s.";
+          paint();
+        };
+        const done = function () {
+          clearInterval(timer);
+          current.countdown = "";
+          current.wake = function () {};
+          resolve();
+        };
+        const timer = setInterval(function () { left -= 1; if (left <= 0) done(); else show(); }, 1000);
+        current.wake = done;
+        show();
+      });
+    };
+  }
+
+  // Reads the tickets the box still needs details for.
+  async function readTickets() {
+    const current = box;
+    if (!current || current.reading || current.readStopped || current.phase !== "edit") return;
+    if (!needsDetails(current.response.body, current.kind)) return;
+    if (current.unreadable || current.items.length > MAX_SEND_TICKETS) return;
+    if (!current.items.some(function (i) { return !i.details && !i.readError; })) return;
+    current.reading = true;
+    paint();
+    const complete = await runRead(current.items.filter(function (i) { return !i.readError; }), {
+      read: function (item) {
+        return current.site.ticketList.prepare({ url: current.url, id: item.id, kind: current.kind });
+      },
+      wait: countdown(current),
+      onUpdate: paint,
+      shouldStop: function () { return current.closed; },
+    });
+    current.reading = false;
+    if (!complete) current.readStopped = true;
+    paint();
+    // Tickets added back or a type change while reading.
+    if (complete) readTickets();
+  }
+
+  async function send() {
+    const current = box;
+    if (!current || current.phase !== "edit" || current.reading) return;
+    const list = views();
+    const state = currentState(list);
+    if (!state.canSend) return;
+    // Fixed from here on: what was on screen is what goes.
+    current.phase = "sending";
+    current.sendKind = current.kind;
+    current.sendSignature = current.kind === "reply" && current.signature;
+    list.forEach(function (v) { v.item.text = v.text; v.item.status = "waiting"; });
+    await deliver(current);
+  }
+
+  async function deliver(current) {
+    current.phase = "sending";
+    current.stop = false;
+    paint();
+    current.stopButton.focus();
+    await runSend(current.items, {
+      send: async function (item) {
+        const res = await current.site.ticketList.send({
+          url: current.url, id: item.id, kind: current.sendKind, text: item.text, signature: current.sendSignature,
+        });
+        // "Unknown" counts too: it may have gone.
+        if (res && (res.ok || res.outcome !== "not-sent")) recentSends.set(recentKey(item), Date.now());
+        return res;
+      },
+      wait: countdown(current),
+      onUpdate: paint,
+      shouldStop: function () { return current.stop; },
+    });
+    current.phase = "done";
+    paint();
+    setStatus(summary(current.items), current.items.every(function (i) { return i.status === "sent"; }) ? "ok" : "warn");
+    current.closeButton.focus();
+  }
+
+  function retryRest() {
+    if (!box || box.phase !== "done") return;
+    box.items.forEach(function (i) { if (i.status === "failed" || i.status === "notstarted") i.status = "waiting"; });
+    deliver(box);
+  }
+
+  function changeSelection() {
+    box.confirmed = false;
+    paint();
+    readTickets();
+  }
+
+  function paintTickets(list, state) {
+    const active = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : "";
+    box.list.textContent = "";
+    list.forEach(function (v) {
+      const item = v.item;
+      const row = element("li", "cr-send-row" + (item.id === box.selected ? " cr-send-row-selected" : ""));
+      const main = element("div", "cr-send-row-main");
+      const head = element("div", "cr-send-row-head");
+      const link = button("cr-send-link", "#" + item.id, function () {
+        const url = ticketLink(item.id);
+        if (url) api.browser.newTab(url, { activate: false, profile: box.profile });
+      });
+      link.title = "Open the ticket in a new tab";
+      link.dataset.key = "link-" + item.id;
+      const pick = button("cr-send-pick", (item.details && item.details.subject) || item.subject || "(no subject)", function () {
+        box.selected = item.id;
+        paint();
+      });
+      pick.title = "Preview this ticket's message";
+      pick.dataset.key = "pick-" + item.id;
+      head.appendChild(link);
+      head.appendChild(pick);
+      main.appendChild(head);
+      const d = item.details;
+      if (d) {
+        const who = (d.requester || "Unknown requester") +
+          (box.kind === "reply" && d.requesterEmail ? " <" + d.requesterEmail + ">" : "");
+        main.appendChild(element("div", "cr-send-who", who));
+        if (box.kind === "reply" && d.ccCount > 0) {
+          main.appendChild(element("div", "cr-send-note", (d.ccCount === 1 ? "1 person" : d.ccCount + " people") +
+            " copied on this ticket won't get this."));
+        }
+      }
+      if (v.recentMinutes !== null) {
+        main.appendChild(element("div", "cr-send-problem", "Sent to #" + item.id + " " +
+          (v.recentMinutes < 1 ? "less than a minute" : v.recentMinutes + (v.recentMinutes === 1 ? " minute" : " minutes")) +
+          " ago (or may have been)."));
+      }
+      if (box.phase === "edit") {
+        if (state.problems[item.id]) {
+          main.appendChild(element("div", "cr-send-problem", state.problems[item.id]));
+          if (v.missing.some(function (n) { return n.startsWith("agent"); })) {
+            main.appendChild(button("cr-send-link", "Set your name in Settings → Canned Responses", openSettings));
+          }
+        }
+        if (!item.details && item.readError) main.appendChild(element("div", "cr-send-problem", item.readError));
+      }
+      if (item.status === "check") {
+        main.appendChild(element("div", "cr-send-problem", "May have been sent. Check the ticket. " + item.error));
+      } else if (item.status === "failed") {
+        main.appendChild(element("div", "cr-send-problem", item.error));
+      }
+      row.appendChild(main);
+      if (item.status) {
+        row.appendChild(element("span", "cr-send-status cr-send-status-" + item.status, statusLabel(item)));
+      } else {
+        const remove = button("cr-send-remove", "✕", function () {
+          box.items = box.items.filter(function (i) { return i !== item; });
+          if (box.selected === item.id) box.selected = box.items.length ? box.items[0].id : "";
+          changeSelection();
+        });
+        remove.title = "Leave this ticket out";
+        remove.setAttribute("aria-label", "Leave out ticket " + item.id);
+        remove.dataset.key = "remove-" + item.id;
+        row.appendChild(remove);
+      }
+      box.list.appendChild(row);
+    });
+    if (active) {
+      const again = box.list.querySelector('[data-key="' + active + '"]');
+      if (again) again.focus();
+      else if (active.startsWith("remove-")) box.closeButton.focus();
+    }
+  }
+
+  function paint() {
+    if (!box || box.closed) return;
+    const list = views();
+    const state = currentState(list);
+    const editing = box.phase === "edit";
+    const count = box.items.length;
+    box.title.textContent = "Send “" + box.response.title + "” to " +
+      (count === 1 ? "ticket #" + box.items[0].id : count + " tickets");
+
+    box.radios.forEach(function (r) { r.checked = r.value === box.kind; r.disabled = !editing; });
+    paintTickets(list, state);
+
+    const shown = list.find(function (v) { return v.id === box.selected; }) || list[0];
+    box.previewLabel.textContent = shown ? "Preview for #" + shown.id : "";
+    box.preview.textContent = shown ? (editing ? shown.text : shown.item.text) : "";
+
+    box.signatureRow.hidden = box.kind !== "reply";
+    box.signatureBox.checked = box.signature;
+    box.signatureBox.disabled = !editing;
+
+    const sender = box.sender;
+    box.senderLine.textContent = !sender ? "" : sender.name ? "Sent as " + sender.name + " (the API key's agent)." : sender.error;
+
+    const showConfirm = editing && state.needsConfirm && !state.block;
+    box.confirmRow.hidden = !showConfirm;
+    box.confirmBox.checked = box.confirmed;
+    box.confirmText.textContent = state.label;
+
+    let message;
+    if (editing) {
+      const read = box.items.filter(function (i) { return i.details; }).length;
+      message = state.block || box.countdown || (box.reading ? "Reading tickets: " + read + " of " + count + "…" : "") ||
+        (sender && sender.skipped ? sender.error : "");
+    } else if (box.phase === "sending") {
+      message = box.countdown || (box.stop ? "Stopping after this ticket…" : "Sending… Anything already sent can't be recalled.");
+    } else {
+      message = summary(box.items);
+    }
+    box.message.textContent = message;
+
+    const readFailed = editing && !box.reading && needsDetails(box.response.body, box.kind) &&
+      box.items.some(function (i) { return !i.details && (i.readError || box.readStopped); });
+    box.readAgain.hidden = !readFailed;
+    box.sendButton.hidden = !editing;
+    box.sendButton.textContent = state.label;
+    box.sendButton.disabled = !state.canSend || box.reading || !!(sender && sender.skipped);
+    box.stopButton.hidden = box.phase !== "sending";
+    box.stopButton.disabled = !!box.stop;
+    box.retryButton.hidden = box.phase !== "done" ||
+      !box.items.some(function (i) { return i.status === "failed" || i.status === "notstarted"; });
+    box.closeButton.hidden = box.phase === "sending";
+    box.closeButton.textContent = box.phase === "done" ? "Close" : "Cancel";
+  }
+
+  function trapKeys(e) {
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      e.preventDefault();
+      // Escape cancels only before anything is sent.
+      if (box && box.phase !== "sending") closeBox();
+    } else if (e.key === "Enter") {
+      // Enter never sends.
+      const t = e.target;
+      if (t === box.sendButton || t === box.retryButton || (t && t.tagName === "INPUT")) e.preventDefault();
+    } else if (e.key === "Tab") {
+      const stops = Array.prototype.filter.call(box.overlay.querySelectorAll("button, input"), function (n) {
+        return !n.disabled && n.offsetParent !== null;
+      });
+      if (!stops.length) return;
+      const at = stops.indexOf(document.activeElement);
+      const next = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at < 0 || at === stops.length - 1 ? 0 : at + 1);
+      e.preventDefault();
+      stops[next].focus();
+    }
+  }
+
+  // found: the selection the site read from its ticket list.
+  function openSendBox(response, at, url, found) {
+    let host = "";
+    try { host = new URL(url).hostname; } catch { /* no host */ }
+    const info = api.browser && typeof api.browser.getTabs === "function"
+      ? api.browser.getTabs().find(function (t) { return t.tabId === at.tabId; }) : null;
+    const current = {
+      response: response, site: at.site, url: url, host: host,
+      profile: info && info.profile ? info.profile.id : "",
+      openedAt: new Date(),
+      // Internal note first, so a hurried click never emails anyone.
+      kind: "private", signature: true, confirmed: false, phase: "edit",
+      items: found.tickets.map(function (t) {
+        return { id: String(t.id), subject: String(t.subject || ""), details: null, readError: "", status: "", error: "", text: "" };
+      }),
+      unreadable: Number(found.unreadable) || 0,
+      sender: null, reading: false, readStopped: false, countdown: "", stop: false, closed: false,
+      wake: function () {},
+    };
+    current.selected = current.items.length ? current.items[0].id : "";
+
+    const overlay = element("div", "confirm-overlay visible cr-send-overlay");
+    const dialog = element("div", "confirm-dialog cr-send-dialog");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-labelledby", "cr-send-title");
+    const title = element("h3", "cr-send-title");
+    title.id = "cr-send-title";
+    const body = element("div", "cr-send-body");
+
+    const kinds = element("div", "cr-send-kinds");
+    kinds.setAttribute("role", "radiogroup");
+    kinds.setAttribute("aria-label", "How to send it");
+    current.radios = Object.keys(KINDS).map(function (key) {
+      const label = element("label", "cr-send-kind");
+      const radio = element("input");
+      radio.type = "radio";
+      radio.name = "cr-send-kind";
+      radio.value = key;
+      radio.addEventListener("change", function () {
+        if (!radio.checked || current.phase !== "edit") return;
+        current.kind = key;
+        changeSelection();
+      });
+      label.appendChild(radio);
+      label.appendChild(element("strong", "", KINDS[key].label));
+      label.appendChild(element("span", "cr-send-help", KINDS[key].help));
+      kinds.appendChild(label);
+      return radio;
+    });
+
+    const tickets = element("ul", "cr-send-list");
+    const previewLabel = element("div", "cr-send-help");
+    const previewText = element("div", "cr-send-preview");
+
+    const checkRow = function (onChange) {
+      const row = element("label", "cr-send-check");
+      const input = element("input");
+      input.type = "checkbox";
+      input.addEventListener("change", function () { onChange(input.checked); });
+      const text = element("span");
+      row.appendChild(input);
+      row.appendChild(text);
+      return { row: row, input: input, text: text };
+    };
+    const signature = checkRow(function (on) { current.signature = on; paint(); });
+    signature.text.textContent = "Add my Freshservice signature";
+    const confirm = checkRow(function (on) { current.confirmed = on; paint(); });
+
+    const senderLine = element("div", "cr-send-help");
+    [kinds, tickets, previewLabel, previewText, signature.row, senderLine].forEach(function (n) { body.appendChild(n); });
+
+    const message = element("div", "cr-send-message");
+    message.setAttribute("aria-live", "polite");
+    const buttons = element("div", "confirm-buttons cr-send-buttons");
+    const readAgain = button("btn btn-secondary", "Read again", function () {
+      current.readStopped = false;
+      current.items.forEach(function (i) { i.readError = ""; });
+      readTickets();
+    });
+    const closeButton = button("btn btn-secondary", "Cancel", closeBox);
+    const sendButton = button("btn btn-primary", "", send);
+    const stopButton = button("btn btn-secondary", "Stop", function () {
+      current.stop = true;
+      current.wake();
+      paint();
+    });
+    const retryButton = button("btn btn-primary", "Try the rest again", retryRest);
+    [readAgain, closeButton, stopButton, retryButton, sendButton].forEach(function (n) { buttons.appendChild(n); });
+
+    [title, body, confirm.row, message, buttons].forEach(function (n) { dialog.appendChild(n); });
+    overlay.appendChild(dialog);
+    overlay.addEventListener("keydown", trapKeys);
+
+    Object.assign(current, {
+      overlay: overlay, title: title, list: tickets, previewLabel: previewLabel, preview: previewText,
+      signatureRow: signature.row, signatureBox: signature.input, senderLine: senderLine,
+      confirmRow: confirm.row, confirmBox: confirm.input, confirmText: confirm.text,
+      message: message, readAgain: readAgain, closeButton: closeButton, sendButton: sendButton,
+      stopButton: stopButton, retryButton: retryButton,
+    });
+    box = current;
+    document.body.appendChild(overlay);
+    paint();
+    closeButton.focus();
+    readTickets();
+
+    Promise.resolve()
+      .then(function () { return at.site.ticketList.sender(); })
+      .catch(function (e) { return { error: (e && e.message) || String(e) }; })
+      .then(function (sender) { current.sender = sender || null; if (box === current) paint(); });
+  }
+
+  // Opens the box when the tab shows a ticket list with ticked tickets.
+  // Returns true when the click has been dealt with.
+  async function sendFromList(r, at) {
+    if (!at || !at.site.ticketList) return false;
+    let found, url;
+    try {
+      url = at.webview.getURL();
+      found = await at.webview.executeJavaScript(at.site.ticketList.selectionScript);
+    } catch (e) {
+      console.warn("[Canned Responses] ticket selection:", e);
+      return false;
+    }
+    if (!found || !found.onList || found.editorOpen) return false;
+    if (!(found.tickets && found.tickets.length) && !found.unreadable) {
+      setStatus("Tick one or more tickets in the list, or open a ticket and its reply box.", "error");
+      return true;
+    }
+    setStatus("");
+    openSendBox(r, at, url, found);
+    return true;
   }
 
   async function copyResponse(r) {
@@ -522,6 +1137,8 @@
     responses = sanitize(settings.cannedResponses);
     render();
     refreshWatchers();
+    // A name set from the box's link fills {{agent}} in.
+    paint();
   });
 
 

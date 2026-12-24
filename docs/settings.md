@@ -4,9 +4,9 @@
 
 Open Settings with `Ctrl+,` or **Edit → Settings**. It opens in its own window, so the main window stays usable. Pressing the shortcut again brings the existing window forward.
 
-The left-hand list has two groups. **App** holds six pages: [General](#general), [Tabs & Windows](#tabs--windows), [Side Panel](#side-panel), [Sign-In & Permissions](#sign-in--permissions), [Updates](#updates) and [Backup & Help](#backup--help). **Plugins** holds [Manage Plugins](#plugins) and a tab for every installed plugin, grouped by category. Plugins that are turned off stay in the list, dimmed. Click a category heading (such as **Tickets**) to hide or show its plugin tabs; MSP++ 0.8.11+ remembers which ones you've collapsed. The tab you're on stays visible even when its category is collapsed. Each plugin's own settings are described on its page (see [All plugins](plugins/README.md)). Changes are saved straight away and applied to the main window.
+The left-hand list has two groups. **App** holds seven pages: [General](#general), [Tabs & Windows](#tabs--windows), [Side Panel](#side-panel), [Notifications](#notifications) (app 0.9.3+), [Sign-In & Permissions](#sign-in--permissions), [Updates](#updates) and [Backup & Help](#backup--help). **Plugins** holds [Manage Plugins](#plugins) and a tab for every installed plugin, grouped by category. Plugins that are turned off stay in the list, dimmed. Click a category heading (such as **Tickets**) to hide or show its plugin tabs; MSP++ 0.8.11+ remembers which ones you've collapsed. The tab you're on stays visible even when its category is collapsed. Each plugin's own settings are described on its page (see [All plugins](plugins/README.md)). Changes are saved straight away and applied to the main window.
 
-*Before MSP++ 0.8.18, the six App pages were one long General page, and Manage Plugins was called Plugins.*
+*Before MSP++ 0.8.18, the App pages were one long General page, and Manage Plugins was called Plugins.*
 
 ### Finding a setting
 
@@ -62,6 +62,28 @@ Each site plugin brings a colour (Freshservice green, ConnectWise Manage orange)
 | **Scroll Side Panel Tabs** | Keeps side panel tabs on one scrolling row instead of wrapping. |
 | **Customize Layout…** | Starts [Customize Layout](side-panel.md#customize-layout) in the main window: move side panel tabs between panels and reorder the bar above the tabs. |
 
+## Notifications
+
+*MSP++ 0.9.3 and later.* A sound plays when something new appears under the [bell](updates-and-notifications.md#notification-sounds).
+
+| Setting | What it does |
+|---|---|
+| **Notification Sounds** | On by default. Off: no notification sounds. Windows Do Not Disturb hides pop-ups but doesn't mute these sounds, so use this switch. |
+| **Volume** | One volume for all of them (default 70%). |
+| A menu for each kind of notification | **None**, a built-in sound (Chime, Bell, Two-tone, Alert, Knock, Ping, Soft, Rise) or one you added. **Play** tries it. Kinds from a plugin that is off aren't listed; your choice is kept. |
+| **Add Sound…** (under Your Sounds) | Adds a WAV, MP3 or M4A file, up to 30 seconds and 5 MB (50 sounds, 50 MB in total). MSP++ keeps its own copy. **Rename** and **Remove** change it; removing one puts the kinds that used it back on their default settings. |
+
+The kinds, and what each plays at first:
+
+| Kind | Default |
+|---|---|
+| A tab stopped working | Knock |
+| MSP++ update | Rise |
+| Plugin updates and changes | Soft |
+| Other plugin messages (including save errors) | Ping |
+
+M4A files must be AAC: Apple Lossless ones, and compressed (ADPCM) WAV files, can't be played and are refused. Added sound files aren't in Export Settings yet; your choices are, and a choice whose file isn't on the other PC plays that kind's default.
+
 ## Sign-In & Permissions
 
 | Setting | What it does |
@@ -114,8 +136,10 @@ Under **Settings → Backup & Help → Move Settings to Another PC**:
 | Tab tree ([Tree Style Tabs](plugins/tree-tabs.md)) | Yes |
 | Seen ticket notifications | Yes |
 | AI Assistant chats | No |
-| Password vault ([Password Vault](plugins/password-vault.md#moving-the-vault-to-another-pc)). It stays encrypted, the vault must be unlocked, and importing never replaces a vault already on the PC. | No |
+| Password vault ([Password Vault](plugins/password-vault.md#moving-the-vault-to-another-pc)). It stays encrypted (it can be locked from Password Vault 0.9.2.0), and importing never replaces a vault already on the PC. | No |
 | Saved notes ([Note Backup](plugins/note-backup.md#moving-notes-to-another-pc)) | No |
+
+If a ticked item couldn't be put in the file, the line under the button names it, and from app 0.9.3 says why.
 
 **Select all** ticks everything. Notes and chats can hold customer details, so keep the file somewhere safe.
 
@@ -123,7 +147,18 @@ Importing adds this data to what's on the PC and keeps the PC's own copy where b
 
 **On a new PC** (app 0.9.2+), pick **Import settings from backup…** on [Choose your plugins](getting-started.md#first-start-choose-your-plugins). It also installs the plugins that were installed when you exported. It gets the current version of each from the plugin directory; one added from a file has to be added again by hand. Backups made before 0.9.2 work too, but hold none of the new data.
 
-API keys are never in the file: they're encrypted for this PC and couldn't be read elsewhere, so enter them again on the new PC (importing keeps any keys already saved there). Sign-ins to sites and Microsoft 365 aren't in it either.
+Sign-ins to sites and Microsoft 365 are never in the file.
+
+### Encrypt the backup, and take API keys with it
+
+*App 0.9.3+.* Tick **Encrypt this backup with a password** to encrypt the whole file. Then you can also tick **Include API keys (encrypted backups only)**; it starts unticked. Without encryption, keys never go in the file: enter them again on the new PC.
+
+- **The password** needs at least 15 characters, and at least 8 different ones. Repeats, sequences, keyboard runs, years and common words count as one character each, so a few unrelated words work well. No capitals or symbols are required. **Generate** makes a strong one and **Copy** copies it (kept out of clipboard history on Windows).
+- **MSP++ can't recover the password.** Without it the file can't be imported. Save it somewhere safe, apart from the file.
+- **Keys** are the Freshservice, ConnectWise Manage and AI Features keys and, with Metrics Bar 0.9.2.2+, its REST API keys and client secrets. A plugin must have its key saved; the line under the button names any key left out and why.
+- **Importing** asks for the password, then lists the server each key will be used with. Check them: only use a backup you made yourself or trust. A key stays tied to that server, is encrypted for the new PC before it's saved, and never replaces a key the PC already has. The key's plugin must be installed and on; otherwise turn it on, restart and import the file again.
+- **On a new PC**, the restore screen asks for the password and lists **API keys** with their servers, ticked.
+- **The file** is named `… (encrypted).json`. It's encrypted with AES-256-GCM, with the key made from your password by scrypt. An older MSP++ says it was made by a newer version.
 
 ## Plugins
 

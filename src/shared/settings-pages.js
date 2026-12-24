@@ -26,6 +26,10 @@
       { id: "section-side-panel", title: "Side Panel", keywords: ["position", "left", "right", "scroll tabs"] },
       { id: "section-layout", title: "Layout", keywords: ["customize layout", "edit mode", "rearrange"] },
     ] },
+    { id: "notifications", label: "Notifications", keywords: ["sound", "mute", "volume", "alert", "chime"], sections: [
+      { id: "section-notification-sounds", title: "Notification Sounds", keywords: ["sound", "mute", "volume", "alert", "chime", "bell"] },
+      { id: "section-your-sounds", title: "Your Sounds", keywords: ["add sound", "custom", "mp3", "wav", "m4a"] },
+    ] },
     { id: "sign-in", label: "Sign-In & Permissions", keywords: ["accounts", "profiles", "microphone", "camera"], sections: [
       { id: "profiles-section", title: "Sign-In Profiles", keywords: ["profiles", "accounts", "tenants", "temporary"] },
       { id: "windows-sso-section", title: "Microsoft Sign-In", keywords: ["device sign-on", "windows hello", "passkey", "conditional access"] },
@@ -36,7 +40,7 @@
       { id: "section-plugin-updates", title: "Plugin Updates", keywords: ["update plugins to", "stage", "beta", "automatic"] },
     ] },
     { id: "backup", label: "Backup & Help", keywords: ["export", "import", "diagnostics"], sections: [
-      { id: "section-transfer", title: "Move Settings to Another PC", keywords: ["export", "import", "backup", "transfer"] },
+      { id: "section-transfer", title: "Move Settings to Another PC", keywords: ["export", "import", "backup", "transfer", "encrypt", "password", "api keys"] },
       { id: "section-troubleshooting", title: "Troubleshooting", keywords: ["diagnostics", "log", "help", "support"] },
     ] },
   ];

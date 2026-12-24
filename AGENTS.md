@@ -22,7 +22,7 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 - **Docs:** every new or changed feature gets or updates its page in [docs/plugins/](docs/plugins/README.md) (`docs/plugins/<id>.md`: Using it, Settings with defaults, Data, Limits and known issues, See also). Keep [docs/privacy.md](docs/privacy.md) current when data goes somewhere new.
 - **Tests:** do not add test dependencies. Page scripts are tested with `test/page-dom.js` (no jsdom). Tests must never require the real `electron` package (`test/electron-stub.js` is mapped in Jest). In the main process use `src/main/net-fetch.js`, not `electron.net.fetch`. Plugins' `main.js` use `api.fetch` (with a fallback to `fetch` for older apps), not Node's `fetch`.
 - **API-light:** features that call Freshservice or ConnectWise APIs must be on demand, cached, no background polling (rate limits with many users). Sean scrapped a Freshservice ticket-workspace plugin for this reason.
-- **No secrets** in the repo, PRs or notes. API keys live in plugin credentials, never in exports.
+- **No secrets** in the repo, PRs or notes. API keys live in plugin credentials, and only go into password-encrypted exports.
 - **Don't propose** password manager browser extensions (Sean uses desktop auto-type; the built-in Password Vault is the answer).
 - **No screenshots** unless Sean explicitly asks. **Full code audits** run once per release, not per feature.
 

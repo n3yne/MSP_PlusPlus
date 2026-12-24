@@ -62,6 +62,15 @@ module.exports = {
     const m365 = createM365Client(api);
     const copilotWeb = createCopilotWeb(api);
 
+    // For API keys in an encrypted backup (app 0.9.3+): an Azure key saved
+    // before its endpoint isn't tied to any server yet.
+    if (typeof api.registerCredentialTransfer === "function") {
+      api.registerCredentialTransfer({
+        name: "aiApiKey",
+        isBound: (b) => b.aiApiKeyProvider !== "azure" || Boolean(b.aiApiKeyEndpoint),
+      });
+    }
+
     // Encrypt any plaintext aiApiKey before it reaches disk; never write plaintext credentials.
     api.registerSettingsTransformer(async function (settings) {
       // A new key is tied to the provider selected when it was entered (see keyForProvider).

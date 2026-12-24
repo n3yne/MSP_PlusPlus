@@ -10,6 +10,7 @@ const BarStrip = require("../shared/bar-strip");
 const PanelLayout = require("../shared/panel-layout");
 const PluginStages = require("../shared/plugin-stages");
 const Profiles = require("../shared/profiles");
+const NotificationSounds = require("../shared/notification-sounds");
 
 const DEFAULT_SETTINGS = {
   sidePanelEnabled: true,
@@ -90,6 +91,11 @@ const DEFAULT_SETTINGS = {
   closeToTray: false,
   startWithWindows: false,
   startHiddenInTray: false,
+  // Notification sounds (shared/notification-sounds.js). notificationSounds maps
+  // a notification type to a sound id and holds only what the person changed.
+  notificationSoundsOn: true,
+  notificationSoundVolume: 70,
+  notificationSounds: {},
 };
 
 function validateSettings(s) {
@@ -131,6 +137,9 @@ function validateSettings(s) {
   for (const key of ["closeToTray", "startWithWindows", "startHiddenInTray"]) {
     if (s[key] !== undefined && typeof s[key] !== "boolean") return false;
   }
+  if (s.notificationSoundsOn !== undefined && typeof s.notificationSoundsOn !== "boolean") return false;
+  if (s.notificationSoundVolume !== undefined && !(Number.isInteger(s.notificationSoundVolume) && s.notificationSoundVolume >= 0 && s.notificationSoundVolume <= 100)) return false;
+  if (!NotificationSounds.validChoices(s.notificationSounds)) return false;
   if (!SiteColors.validOverrides(s.siteTabColorOverrides)) return false;
   if (!Profiles.validProfiles(s.profiles)) return false;
   if (s.temporaryProfileDeviceSignOn !== undefined && typeof s.temporaryProfileDeviceSignOn !== "boolean") return false;

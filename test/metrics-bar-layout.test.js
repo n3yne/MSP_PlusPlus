@@ -63,6 +63,32 @@ describe("main process", () => {
     expect(ok({ bar: Array(501).fill("a") })).toBe(false);
   });
 
+  test("a failing metric on show doesn't pause the ones that aren't", async () => {
+    const metric = (id) => ({
+      id, label: id, path: "/" + id, pick: "total", mode: "value", sumField: "", decimals: 0,
+      prefix: "", suffix: "", clickUrl: "", weeklyTarget: "", resetsWeekly: false,
+    });
+    const handlers = {};
+    const fetch = jest.fn(async (url) => ({
+      status: url.endsWith("bad") ? 500 : 200, ok: !url.endsWith("bad"),
+      headers: { get: () => null }, json: async () => ({ total: 1 }),
+    }));
+    plugin.init({
+      getSettings: () => ({ metricsApiConnections: [{
+        id: "ac-1", name: "", baseUrl: "https://api.example.com", auth: { type: "none" },
+        intervalMinutes: 30, metrics: [metric("bad"), metric("good")],
+      }] }),
+      registerSettingsTransformer: () => {},
+      handle: (name, fn) => { handlers[name] = fn; },
+      fetch,
+    });
+    const run = (metricIds) => handlers["api-read"]({ connectionId: "ac-1", vars: {}, metricIds });
+    await run(["bad"]);
+    const next = await run(["bad", "good"]);
+    expect(next.results.good).toMatchObject({ value: "1" });
+    expect(next.results.bad.error).toMatch(/trying again at/);
+  });
+
   test("api-read reads only the metrics asked for, or all without a list", async () => {
     const metric = (id) => ({
       id, label: id, path: "/" + id, pick: "total", mode: "value", sumField: "", decimals: 0,
@@ -179,11 +205,22 @@ const card = (container, id) => container.children.find((c) => c.getAttribute("d
 function fire(node, type, init) {
   node.dispatchEvent(new Event(type, Object.assign({ bubbles: true, preventDefault() {}, stopPropagation() {} }, init)));
 }
+// Lays the cards out in one row, 40px wide with 6px gaps.
+function layOut(container) {
+  container.children.forEach((c, i) => {
+    c.getBoundingClientRect = () => ({ left: i * 46, top: 0, width: 40, height: 40 });
+  });
+  container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 40 });
+}
+function dropAt(container, from, clientX, clientY = 20) {
+  layOut(container);
+  fire(card(container, from), "dragstart");
+  fire(container, "drop", { clientX, clientY });
+}
 // Drops the card `from` on the left or right half of the card `to`.
 function drag(container, from, to, side = "left") {
-  const target = card(container, to);
-  fire(card(container, from), "dragstart");
-  fire(target, "drop", { clientX: side === "left" ? 11 : 39, clientY: 30 });
+  const i = container.children.indexOf(card(container, to));
+  dropAt(container, from, i * 46 + (side === "left" ? 5 : 35));
 }
 const choose = (t, container, id, label) => {
   fire(card(container, id), "contextmenu", { clientX: 5, clientY: 5 });
@@ -262,6 +299,31 @@ describe("the main window", () => {
     await settle();
     expect(t.loads).toHaveLength(loads);
     expect(t.invoke.mock.calls).toHaveLength(calls);
+  });
+
+  test("a drop in the gap between two cards lands there, and past the last one at the end", async () => {
+    const t = setup(settingsWith());
+    await settle();
+    dropAt(t.bar, "missed", 43);
+    expect(t.ids(t.bar)).toEqual(["open", "missed", "done", "calls"]);
+    dropAt(t.bar, "open", 900);
+    expect(t.ids(t.bar)).toEqual(["missed", "done", "calls", "open"]);
+    const saves = t.saves.length;
+    dropAt(t.bar, "done", 43);
+    expect(t.saves).toHaveLength(saves);
+  });
+
+  test("a metric that comes on show during a timed read is read straight after it", async () => {
+    const t = setup(settingsWith({
+      metricsBarEnabled: false, metricsBarInterval: 60, metricsApiConnections: [],
+      metricsLayout: { bar: ["done"], panel: ["open"] },
+    }));
+    await settle();
+    await jest.advanceTimersByTimeAsync(60 * 60 * 1000 - 10000 + 3100);
+    expect(t.loads).toHaveLength(2);
+    t.change({ metricsBarEnabled: true });
+    await settle();
+    expect(t.loads).toHaveLength(3);
   });
 
   test("Move earlier and Move later", async () => {

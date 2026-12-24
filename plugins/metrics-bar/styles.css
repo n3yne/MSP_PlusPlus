@@ -157,6 +157,15 @@
   color: var(--text-muted);
 }
 
+/* Where a dragged card would land. */
+.metrics-card.metrics-drop-before {
+  box-shadow: -4px 0 0 -1px var(--primary);
+}
+
+.metrics-card.metrics-drop-after {
+  box-shadow: 4px 0 0 -1px var(--primary);
+}
+
 .metrics-menu-backdrop {
   position: fixed;
   inset: 0;

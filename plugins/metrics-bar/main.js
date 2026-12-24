@@ -428,13 +428,15 @@ module.exports = {
       let succeeded = false;
       let stop = null;
       let timeouts = 0;
+      let down = false;   // the server itself, not one address
+      let skipped = false; // a metric not on show wasn't read
       for (const [key, value] of answers) {
         if (Date.now() - value.at >= CACHE_MS) answers.delete(key);
       }
       // The bar names the metrics on show; without the list, all are read.
       const only = Array.isArray(data.metricIds) ? new Set(data.metricIds) : null;
       for (const metric of connection.metrics) {
-        if (only && !only.has(metric.id)) continue;
+        if (only && !only.has(metric.id)) { skipped = true; continue; }
         // A metric just added, with nothing filled in yet, isn't worth a call.
         if (!rest.isReady(metric)) continue;
         const built = rest.buildUrl(connection.baseUrl, metric.path, data.vars);
@@ -474,7 +476,7 @@ module.exports = {
               // metric, nor is one that has timed out twice. A redirect or one
               // slow address doesn't keep the others from being read.
               if (answer.timedOut) timeouts++;
-              if (answer.unreachable || timeouts >= 2) stop = answer.error;
+              if (answer.unreachable || timeouts >= 2) { stop = answer.error; down = true; }
             }
             if (answer.stopAll) stop = answer.error;
           }
@@ -482,9 +484,10 @@ module.exports = {
         }
         results[metric.id] = answer.error ? { error: answer.error } : rest.metricValue(answer.data, metric, answer.more, rest.pageSize(built.url));
       }
-      // Only the addresses that failed wait, unless nothing at all worked.
-      if (succeeded) {
-        waits.delete(connection.id);
+      // Only the addresses that failed wait, unless nothing at all worked. With
+      // metrics left unread, that says nothing about them.
+      if (succeeded || (skipped && !down)) {
+        if (succeeded) waits.delete(connection.id);
         for (const [key, error] of failed) {
           addressWaits.set(key, nextWait(addressWaits.get(key), intervalMs, startedAt, error));
           if (addressWaits.size > 50) addressWaits.delete(addressWaits.keys().next().value);

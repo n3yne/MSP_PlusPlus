@@ -687,6 +687,7 @@
   }
 
   function endDrag() {
+    clearMarker();
     if (!dragging) return;
     dragging = null;
     if (redrawDue) {
@@ -696,21 +697,42 @@
   }
 
   // The id a drop goes in front of (null: the end), or undefined for no move.
+  // Worked out from where the cards are, so the gaps between them count too.
   function dropTarget(container, place, e) {
-    const card = cardOf(e);
-    if (!card) return null;
-    const target = card.getAttribute("data-id");
-    if (target === dragging.id) return undefined;
-    const box = card.getBoundingClientRect();
-    // A narrow tab has one card per row, so above or below decides there.
-    const stacked = place === "panel" && container.getBoundingClientRect().width < box.width * 2;
-    const before = stacked
-      ? e.clientY < box.top + box.height / 2
-      : e.clientX < box.left + box.width / 2;
-    if (before) return target;
-    const ids = shownIds(place, cardsById());
-    const next = ids[ids.indexOf(target) + 1];
-    return next === undefined ? null : next;
+    const cards = Array.from(container.children);
+    const bounds = container.getBoundingClientRect();
+    const next = cards.find(function (card) {
+      const box = card.getBoundingClientRect();
+      // A narrow tab has one card per row, so above or below decides there.
+      if (place === "panel" && bounds.width < box.width * 2) return e.clientY < box.top + box.height / 2;
+      if (e.clientY < box.top) return true;
+      return e.clientY <= box.top + box.height && e.clientX < box.left + box.width / 2;
+    });
+    const before = next ? next.getAttribute("data-id") : null;
+    const at = cards.findIndex(function (c) { return c.getAttribute("data-id") === dragging.id; });
+    // In front of itself or of the card already after it changes nothing.
+    const following = cards[at + 1] ? cards[at + 1].getAttribute("data-id") : null;
+    return before === dragging.id || (at !== -1 && before === following) ? undefined : before;
+  }
+
+  // A line on the card a drop would go in front of, or after the last card.
+  let marked = null;
+
+  function clearMarker() {
+    if (!marked) return;
+    marked.card.classList.remove(marked.className);
+    marked = null;
+  }
+
+  function showMarker(container, before) {
+    clearMarker();
+    if (before === undefined) return;
+    const cards = Array.from(container.children);
+    const card = before === null ? cards[cards.length - 1]
+      : cards.find(function (c) { return c.getAttribute("data-id") === before; });
+    if (!card) return;
+    marked = { card: card, className: before === null ? "metrics-drop-after" : "metrics-drop-before" };
+    card.classList.add(marked.className);
   }
 
   function wireCards(container, place) {
@@ -725,13 +747,19 @@
       }
     });
     container.addEventListener("dragover", function (e) {
-      if (dragging && dragging.place === place) e.preventDefault();
+      if (!dragging || dragging.place !== place) return;
+      e.preventDefault();
+      showMarker(container, dropTarget(container, place, e));
+    });
+    container.addEventListener("dragleave", function (e) {
+      if (!e.relatedTarget || !container.contains(e.relatedTarget)) clearMarker();
     });
     container.addEventListener("drop", function (e) {
       if (!dragging || dragging.place !== place) return;
       e.preventDefault();
       const id = dragging.id;
       const before = dropTarget(container, place, e);
+      clearMarker();
       // The redraw below replaces the card, so its dragend may never arrive.
       dragging = null;
       redrawDue = false;
@@ -982,8 +1010,9 @@
           const currentFields = function () {
             const live = (appSettings.metricsBarDashboards || []).find(function (d) { return d.id === db.id; });
             const onShow = wantedIds(appSettings);
+            // A metric hidden mid-pass is still read, or the read would wait for it.
             return (live ? (live.fields || []) : db.fields)
-              .filter(function (f) { return onShow.has(f.id) && !api.done.has(f.id); });
+              .filter(function (f) { return (onShow.has(f.id) || wanted.has(f.id)) && !api.done.has(f.id); });
           };
           const results = await readUntilSettled(
             function () { return metricsScraperWebview.executeJavaScript(buildMetricsScrapeScript(currentFields())); },
@@ -1121,7 +1150,7 @@
           scheduleNextMetricsPoll();
           return;
         }
-        scrapeMetrics().finally(scheduleNextMetricsPoll);
+        scrapeMetrics().finally(afterPass);
       }
     }, intervalMs);
   }
@@ -1133,14 +1162,18 @@
       return;
     }
     metricsRescheduleNeeded = false;
-    scrapeMetrics().finally(function () {
-      if (metricsRescheduleNeeded) {
-        metricsRescheduleNeeded = false;
-        startMetricsPoll();
-      } else {
-        scheduleNextMetricsPoll();
-      }
-    });
+    scrapeMetrics().finally(afterPass);
+  }
+
+  // Every pass ends here: read again if something came on show while it ran,
+  // otherwise wait for the next one.
+  function afterPass() {
+    if (metricsScraperBusy) return;
+    if (metricsRescheduleNeeded) startMetricsPoll();
+    else {
+      stopMetricsPoll();
+      if (hasSources(appSettings, wantedIds(appSettings))) scheduleNextMetricsPoll();
+    }
   }
 
   function stopMetricsPoll() {
@@ -1207,6 +1240,8 @@
 
   window.pluginAPI.events.on("settings:changed", function (settings) {
     // Every settings save arrives here (theme, side panel, another plugin).
+    // What a failed save goes back to: the layout the app has now.
+    if (pendingLayout && settings.metricsLayout) savedLayout = settings.metricsLayout;
     applySettings(pendingLayout ? Object.assign({}, settings, { metricsLayout: pendingLayout }) : settings);
   });
 
@@ -1218,11 +1253,7 @@
       return;
     }
     stopMetricsPoll();
-    scrapeMetrics(true).finally(function () {
-      if (hasSources(appSettings, wantedIds(appSettings))) {
-        scheduleNextMetricsPoll();
-      }
-    });
+    scrapeMetrics(true).finally(afterPass);
   }
   btnMetricsRefresh.addEventListener("click", refreshNow);
 

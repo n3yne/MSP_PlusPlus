@@ -20,6 +20,7 @@
     ] },
     { id: "tabs", label: "Tabs & Windows", keywords: ["links", "pop-out", "tab bar"], sections: [
       { id: "section-links", title: "Links and Pop-Outs", keywords: ["middle-click", "background", "new window", "on top"] },
+      { id: "section-app-links", title: "Links from Other Apps", keywords: ["default browser", "teams", "outlook", "ticket links", "safe links"] },
       { id: "section-tab-bar", title: "Tab Bar", keywords: ["unread badge", "colour", "color", "site colours"] },
     ] },
     { id: "side-panel", label: "Side Panel", keywords: ["panel position", "layout"], sections: [

@@ -1967,6 +1967,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // ==================== Tab Management ======================================
   const tabs = []; // Array of { id, webview, tabEl, titleSpan, title }
   let activeTabId = null;
+  let useCounter = 0; // order tabs were last looked at, for links from other apps
   let tabIdCounter = 0;
   let tabHistory = []; // Stack of previously active tab IDs (most recent last, capped at TAB_HISTORY_MAX)
   const closedTabHistory = []; // Stack of recently closed {url, pinned} — for "Reopen Closed Tab"
@@ -2546,6 +2547,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     tabs.forEach(function (t) {
       if (t.id === id) {
+        t.lastUsed = ++useCounter;
         t.webview.classList.add("active-webview");
         t.tabEl.classList.add("active");
       } else {
@@ -2864,6 +2866,14 @@ document.addEventListener("DOMContentLoaded", function () {
       linkItem.title = rl.link ? rl.link : "No ticket is open in this tab";
     }
 
+    // While MSP++ handles links, "default browser" would be MSP++ itself.
+    const browserItem = tabContextMenu.querySelector('[data-action="open-browser"]');
+    if (browserItem) {
+      window.backupAPI.getLinkBrowserName().then(function (name) {
+        browserItem.textContent = "\u{1F310} Open in " + (name || "Default Browser");
+      }).catch(function () { /* keep the label */ });
+    }
+
     tabContextMenu.style.left = e.clientX + "px";
     tabContextMenu.style.top = e.clientY + "px";
     tabContextMenu.classList.add("visible");
@@ -3086,6 +3096,17 @@ document.addEventListener("DOMContentLoaded", function () {
     createTab(url, { activate: !stayHere, openerTabId: opener ? opener.id : null, profile: profile });
   });
 
+  // A link clicked in another app: always a new tab in front, in the profile of
+  // the most recently used tab on that site (never Temporary).
+  window.backupAPI.onOpenExternalLink(function (link) {
+    if (!link || !isWebUrl(link.url)) return;
+    createTab(link.url, { activate: true, profile: window.LinkClick.profileForHost(tabs.map(function (t) {
+      let url;
+      try { url = t.webview.getURL(); } catch { url = t.webview.getAttribute("src") || ""; }
+      return { url: url, profile: t.profileId, lastUsed: t.lastUsed || 0 };
+    }), link.host, Profiles.TEMP_ID) });
+  });
+
   window.backupAPI.onWebviewClose(function (webContentsId) {
     console.log(
       "[Tab] Webview close request for webContentsId:",
@@ -3131,7 +3152,8 @@ document.addEventListener("DOMContentLoaded", function () {
     createTab(appSettings.defaultUrl);
   }
 
-  initTabs();
+  // Links from other apps are held until the saved tabs are back.
+  initTabs().then(function () { window.backupAPI.externalLinksReady(); });
 
   // ==================== Back / Forward Navigation ====================
   btnBack.addEventListener("click", function () {

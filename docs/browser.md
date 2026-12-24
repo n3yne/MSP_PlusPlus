@@ -78,6 +78,10 @@ Right-click a tab and choose **Open in New Window** for a plain browser window: 
 
 To keep these windows in front of everything else (handy for a ticket you're copying from), turn on **Settings → Tabs & Windows → Keep Pop-Out Windows on Top**. It's off by default, and changing it also applies to windows already open.
 
+## Links from other apps
+
+MSP++ can be the Windows default browser and open only your ticketing sites itself, passing other links to your normal browser. See [Settings → Links from Other Apps](settings.md#links-from-other-apps).
+
 ## Page zoom
 
 `Ctrl`+mouse wheel, `Ctrl+=` / `Ctrl+-`, or **View → Zoom In / Zoom Out** zooms the page in the active tab. The app's own toolbar and side panel stay the same size. Zoom is kept per site, so other tabs on the same site follow along. When a tab isn't at 100%, its zoom level shows at the end of the address bar; click it or press `Ctrl+0` to reset.

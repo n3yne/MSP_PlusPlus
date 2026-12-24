@@ -35,6 +35,13 @@ contextBridge.exposeInMainWorld("backupAPI", {
   onOpenInNewTab: (callback) =>
     onIpc("open-in-new-tab", (event, url, openerWebContentsId, background, partition, invert) =>
       callback(url, openerWebContentsId, background === true, typeof partition === "string" ? partition : "", invert === true)),
+  // A link clicked in another app; externalLinksReady once tabs are restored.
+  onOpenExternalLink: (callback) => onIpc("open-external-link", (event, link) => callback(link)),
+  externalLinksReady: () => ipcRenderer.send("external-links-ready"),
+  getLinkBrowserName: () => ipcRenderer.invoke("app-links-browser-name"),
+  getAppLinksStatus: () => ipcRenderer.invoke("app-links-status"),
+  setLinksFromApps: (on) => ipcRenderer.invoke("app-links-set", on === true),
+  chooseDefaultBrowser: () => ipcRenderer.invoke("app-links-choose"),
   onWebviewClose: (callback) =>
     onIpc("webview-close", (event, webContentsId) => callback(webContentsId)),
   openInBrowser: (url) => ipcRenderer.invoke("open-in-browser", url),

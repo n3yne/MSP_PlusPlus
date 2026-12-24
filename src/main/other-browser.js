@@ -12,22 +12,38 @@ const CLIENTS_KEYS = [
   "HKCU\\SOFTWARE\\Clients\\StartMenuInternet",
 ];
 const USER_CHOICE_KEY = "HKCU\\SOFTWARE\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice";
-const VALUE_LINE = /^ {4}(.*?) {4}(REG_[A-Z_]+) {4}(.*)$/;
 
-// `reg query <key> /s` output as [{ key, values: { name: data } }]. The default
-// value's label is translated by Windows ("(Default)", "(Standard)"), so any
-// name in brackets is the default, stored under "".
-function parseRegOutput(output) {
+const unescape = (text) => text.replace(/\\(.)/g, "$1");
+
+// A string value of a .reg file: "text" (REG_SZ) or hex(2):.. (REG_EXPAND_SZ,
+// UTF-16 bytes). null for other types.
+function regData(data) {
+  const quoted = /^"((?:[^"\\]|\\.)*)"$/.exec(data);
+  if (quoted) return unescape(quoted[1]);
+  const expand = /^hex\(2\):([0-9a-f,\s]*)$/i.exec(data);
+  if (!expand) return null;
+  const bytes = expand[1].split(",").map((b) => parseInt(b, 16)).filter((b) => !Number.isNaN(b));
+  return Buffer.from(bytes).toString("utf16le").replace(/\0+$/, "");
+}
+
+// A `reg export` file (the key and everything under it) as
+// [{ key, values: { name: data } }], the default value stored under "".
+function parseRegExport(text) {
   const out = [];
   let current = null;
-  for (const line of String(output || "").split(/\r?\n/)) {
-    if (/^HKEY_/.test(line)) {
-      current = { key: line.trim(), values: {} };
+  // Long hex values continue over lines ending in "\".
+  const lines = String(text || "").replace(/^\uFEFF/, "").replace(/\\\r?\n\s*/g, "").split(/\r?\n/);
+  for (const line of lines) {
+    const section = /^\[(HKEY_.*)\]$/.exec(line);
+    if (section) {
+      current = { key: section[1], values: {} };
       out.push(current);
       continue;
     }
-    const m = current && VALUE_LINE.exec(line);
-    if (m) current.values[/^\(.*\)$/.test(m[1]) ? "" : m[1].toLowerCase()] = m[3];
+    const m = current && /^(@|"(?:[^"\\]|\\.)*")=(.*)$/.exec(line);
+    if (!m) continue;
+    const data = regData(m[2]);
+    if (data !== null) current.values[m[1] === "@" ? "" : unescape(m[1].slice(1, -1)).toLowerCase()] = data;
   }
   return out;
 }
@@ -73,11 +89,12 @@ function browsersFromRegistry(entries, { env, execPath }) {
   return Array.from(found.values()).filter((b) => isUsableExe(b.exe, execPath));
 }
 
-// run(args): runs reg.exe and resolves with its output. spawn: child_process.spawn.
-function createOtherBrowser({ run, spawn, exists, env, execPath, logger = console }) {
-  async function query(key, recurse) {
+// read(key): the parsed export of a key and its subkeys; rejects when there is
+// none. spawn: child_process.spawn.
+function createOtherBrowser({ read, spawn, exists, env, execPath, logger = console }) {
+  async function query(key) {
     try {
-      return parseRegOutput(await run(["query", key].concat(recurse ? ["/s"] : [])));
+      return await read(key);
     } catch {
       return []; // the key isn't there
     }
@@ -85,7 +102,7 @@ function createOtherBrowser({ run, spawn, exists, env, execPath, logger = consol
 
   async function list() {
     const entries = [];
-    for (const key of CLIENTS_KEYS) entries.push(...await query(key, true));
+    for (const key of CLIENTS_KEYS) entries.push(...await query(key));
     return browsersFromRegistry(entries, { env, execPath });
   }
 
@@ -100,7 +117,7 @@ function createOtherBrowser({ run, spawn, exists, env, execPath, logger = consol
   // The name of the current Windows default browser, or Edge's.
   async function currentDefault() {
     const browsers = await list();
-    const choice = (await query(USER_CHOICE_KEY, false))[0];
+    const choice = (await query(USER_CHOICE_KEY))[0];
     const progId = choice && choice.values.progid;
     const match = (progId && browsers.find((b) => b.progId === progId)) || edge(browsers);
     return match ? match.name : "";
@@ -132,7 +149,7 @@ function createOtherBrowser({ run, spawn, exists, env, execPath, logger = consol
 module.exports = {
   CLIENTS_KEYS,
   USER_CHOICE_KEY,
-  parseRegOutput,
+  parseRegExport,
   exeFromCommand,
   isUsableExe,
   browsersFromRegistry,

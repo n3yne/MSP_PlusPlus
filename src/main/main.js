@@ -40,7 +40,7 @@ const { createTabHistory } = require("./tab-history");
 const TrayStartup = require("./tray-startup");
 const StorePaths = require("./store-paths");
 const AppLinks = require("./app-links");
-const { createOtherBrowser } = require("./other-browser");
+const { createOtherBrowser, parseRegExport } = require("./other-browser");
 const { createRegistration } = require("./browser-registration");
 
 // Whether Ctrl is held, followed from key events (see link-click.js).
@@ -3179,6 +3179,18 @@ function openWebExternally(url) {
   Promise.resolve(open).catch((err) => console.error("[Links] Couldn't open a link:", err.message));
 }
 
+// reg.exe's console output is in the PC's OEM code page, which mangles names
+// like C:\Users\Jos\u00e9; an exported file is always UTF-16.
+async function readRegistry(key) {
+  const file = path.join(require("os").tmpdir(), "msp-reg-" + require("crypto").randomBytes(8).toString("hex") + ".reg");
+  try {
+    await regExe(["export", key, file, "/y"]);
+    return parseRegExport(await fsp.readFile(file, "utf16le"));
+  } finally {
+    fsp.rm(file, { force: true }).catch(() => {});
+  }
+}
+
 function regExe(args) {
   return new Promise((resolve, reject) => {
     const reg = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe");
@@ -3189,7 +3201,7 @@ function regExe(args) {
 
 function otherBrowser() {
   return createOtherBrowser({
-    run: regExe,
+    read: readRegistry,
     spawn: require("child_process").spawn,
     exists: fs.existsSync,
     env: process.env,
@@ -3242,10 +3254,11 @@ function createLinkHandling() {
     },
     findSiteForUrl: (url) => pluginManager.findSiteForUrl(url),
     browsers: otherBrowser(),
-    registration: createRegistration({ run: regExe, notify: runPowerShell, execPath: process.execPath }),
+    registration: createRegistration({ run: regExe, read: readRegistry, notify: runPowerShell, execPath: process.execPath }),
     isDefaultHandler: isDefaultLinkHandler,
     openExternal: (url) => electron.shell.openExternal(url),
     showWindow: () => {
+      startHidden = false;
       if (mainWindow && !mainWindow.isDestroyed()) showMainWindow();
     },
     send: (link) => {
@@ -3319,6 +3332,7 @@ async function passStartLinkOn() {
   try {
     if (startLink.target !== "browser") return;
     console.log("[Links] " + startLink.host + " -> browser");
+    AppLinks.noteSentOut(electron.app.getPath("userData"), startLink.url);
     if (!(await otherBrowser().open(startLink.url, startLink.name))) {
       await electron.app.whenReady();
       await electron.shell.openExternal("microsoft-edge:" + startLink.url);

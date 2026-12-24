@@ -57,21 +57,24 @@ function unregisterCommands() {
   ];
 }
 
-// run(args) runs reg.exe; notify() runs NOTIFY_SCRIPT.
-function createRegistration({ run, notify, execPath, logger = console }) {
-  const has = async (args, text) => {
+// run(args) runs reg.exe; read(key) is other-browser.js's; notify() runs a script.
+function createRegistration({ run, read, notify, execPath, logger = console }) {
+  // The key's own values, or null when the key isn't there.
+  const valuesOf = async (key) => {
     try {
-      const out = String(await run(args));
-      return text === undefined || out.includes(text);
+      const entry = (await read(key)).find((e) => e.key.toLowerCase().endsWith(key.slice(key.indexOf("\\")).toLowerCase()));
+      return entry ? entry.values : null;
     } catch {
-      return false;
+      return null;
     }
   };
 
   // Whether the keys are there and point at this program.
   async function isCurrent() {
-    return (await has(["query", CLASS_KEY + "\\shell\\open\\command", "/ve"], openCommand(execPath))) &&
-      has(["query", REGISTERED_KEY, "/v", APP_NAME]);
+    const command = await valuesOf(CLASS_KEY + "\\shell\\open\\command");
+    if (!command || command[""] !== openCommand(execPath)) return false;
+    const registered = await valuesOf(REGISTERED_KEY);
+    return Boolean(registered && registered[APP_NAME.toLowerCase()]);
   }
 
   async function announce() {
@@ -88,7 +91,7 @@ function createRegistration({ run, notify, execPath, logger = console }) {
   }
 
   async function unregister() {
-    if (!(await has(["query", APP_KEY])) && !(await has(["query", CLASS_KEY]))) return;
+    if (!(await valuesOf(APP_KEY)) && !(await valuesOf(CLASS_KEY))) return;
     for (const args of unregisterCommands()) {
       try { await run(args); } catch { /* already gone */ }
     }

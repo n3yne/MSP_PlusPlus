@@ -92,33 +92,35 @@ describe("profile for a link from another app", () => {
   });
 });
 
+const hex = (text) => Array.from(Buffer.from(text + "\0", "utf16le"), (b) => b.toString(16).padStart(2, "0")).join(",");
+const CLIENTS = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Clients\\StartMenuInternet\\";
+const quoted = (text) => '"' + text.replace(/[\\"]/g, "\\$&") + '"';
+const edgeHex = hex("%ProgramFiles%\\Microsoft\\Edge\\msedge.exe");
 const REG = [
+  "\uFEFFWindows Registry Editor Version 5.00",
   "",
-  "HKEY_LOCAL_MACHINE\\SOFTWARE\\Clients\\StartMenuInternet\\Google Chrome",
-  "    (Default)    REG_SZ    Google Chrome",
-  "",
-  "HKEY_LOCAL_MACHINE\\SOFTWARE\\Clients\\StartMenuInternet\\Google Chrome\\Capabilities\\URLAssociations",
-  "    https    REG_SZ    ChromeHTML",
-  "",
-  "HKEY_LOCAL_MACHINE\\SOFTWARE\\Clients\\StartMenuInternet\\Google Chrome\\shell\\open\\command",
-  "    (Standard)    REG_SZ    \"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\"",
-  "",
-  "HKEY_LOCAL_MACHINE\\SOFTWARE\\Clients\\StartMenuInternet\\Microsoft Edge\\shell\\open\\command",
-  "    (Default)    REG_EXPAND_SZ    %ProgramFiles%\\Microsoft\\Edge\\msedge.exe",
-  "",
-  "HKEY_LOCAL_MACHINE\\SOFTWARE\\Clients\\StartMenuInternet\\IEXPLORE.EXE\\shell\\open\\command",
-  "    (Default)    REG_SZ    C:\\Program Files\\Internet Explorer\\iexplore.exe",
-  "",
-  "HKEY_LOCAL_MACHINE\\SOFTWARE\\Clients\\StartMenuInternet\\MSP++\\shell\\open\\command",
-  "    (Default)    REG_SZ    \"C:\\Apps\\MSP++.exe\"",
+  "[" + CLIENTS + "Google Chrome]",
+  '@="Google Chrome"',
+  "[" + CLIENTS + "Google Chrome\\Capabilities\\URLAssociations]",
+  '"https"="ChromeHTML"',
+  "[" + CLIENTS + "Google Chrome\\shell\\open\\command]",
+  "@=" + quoted('"C:\\Users\\Jos\u00e9\\Chrome\\chrome.exe"'),
+  "[" + CLIENTS + "Microsoft Edge\\shell\\open\\command]",
+  // REG_EXPAND_SZ, wrapped the way reg export wraps long values
+  "@=hex(2):" + edgeHex.slice(0, 30) + "\\",
+  "  " + edgeHex.slice(30),
+  "[" + CLIENTS + "IEXPLORE.EXE\\shell\\open\\command]",
+  "@=" + quoted("C:\\Program Files\\Internet Explorer\\iexplore.exe"),
+  "[" + CLIENTS + "MSP++\\shell\\open\\command]",
+  "@=" + quoted('"C:\\Apps\\MSP++.exe"'),
   "",
 ].join("\r\n");
 
 function fakeBrowser({ progId = "ChromeHTML", exists = () => true, spawned = [] } = {}) {
   return OtherBrowser.createOtherBrowser({
-    run: async (args) => {
-      if (args[1] === OtherBrowser.USER_CHOICE_KEY) return "HKEY_CURRENT_USER\\x\r\n    ProgId    REG_SZ    " + progId + "\r\n";
-      if (args[1].startsWith("HKLM")) return REG;
+    read: async (key) => {
+      if (key === OtherBrowser.USER_CHOICE_KEY) return [{ key, values: { progid: progId } }];
+      if (key.startsWith("HKLM")) return OtherBrowser.parseRegExport(REG);
       throw new Error("no key");
     },
     spawn: (exe, args) => {
@@ -138,7 +140,9 @@ describe("other browser", () => {
   test("lists browsers from the registry without MSP++ or Internet Explorer", async () => {
     const list = await fakeBrowser().list();
     expect(list.map((b) => [b.name, b.label])).toEqual([["Google Chrome", "Google Chrome"], ["Microsoft Edge", "Microsoft Edge"]]);
-    expect(list[1].exe).toBe("C:\\Program Files\\Microsoft\\Edge\\msedge.exe");
+    expect(list.map((b) => b.exe)).toEqual([
+      "C:\\Users\\Jos\u00e9\\Chrome\\chrome.exe", "C:\\Program Files\\Microsoft\\Edge\\msedge.exe",
+    ]);
   });
 
   test("picks the current default, or Edge", async () => {
@@ -167,6 +171,22 @@ describe("registration", () => {
     expect(Registration.unregisterCommands().every((c) => c[1].startsWith("HKCU\\"))).toBe(true);
   });
 
+  test("knows whether the keys already point at this program", async () => {
+    const stored = {
+      "\\shell\\open\\command": { "": Registration.openCommand("C:\\Users\\Jos\u00e9\\MSP++.exe") },
+      "\\RegisteredApplications": { "msp++": "Software\\MSPPlusPlus\\Capabilities" },
+    };
+    const current = (execPath) => Registration.createRegistration({
+      execPath,
+      read: async (key) => {
+        const suffix = Object.keys(stored).find((s) => key.endsWith(s));
+        return [{ key: key.replace("HKCU", "HKEY_CURRENT_USER"), values: stored[suffix] }];
+      },
+    }).isCurrent();
+    expect(await current("C:\\Users\\Jos\u00e9\\MSP++.exe")).toBe(true);
+    expect(await current(exe)).toBe(false);
+  });
+
   test("the uninstaller removes the same keys", () => {
     const nsh = fs.readFileSync(path.join(__dirname, "..", "build", "installer.nsh"), "utf-8");
     for (const args of Registration.unregisterCommands()) expect(nsh).toContain(args[1].replace("HKCU\\", ""));
@@ -178,7 +198,7 @@ describe("links while MSP++ is running or starting", () => {
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "msp-links-")); });
   afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-  function make({ initial = {}, mode = "installer", isDefault = false } = {}) {
+  function make({ initial = {}, mode = "installer", isDefault = false, showWindow = () => {}, register } = {}) {
     const state = Object.assign({ openLinksFromApps: true, linkHosts: HOSTS, linkOtherLinks: "browser", linkOtherBrowser: "Google Chrome" }, initial);
     const calls = { sent: [], out: [], external: [], registered: 0, unregistered: 0, default: isDefault, window: true };
     const links = AppLinks.createAppLinks({
@@ -196,12 +216,12 @@ describe("links while MSP++ is running or starting", () => {
       },
       registration: {
         isCurrent: async () => calls.registered > 0,
-        register: async () => { calls.registered++; },
+        register: register || (async () => { calls.registered++; }),
         unregister: async () => { calls.unregistered++; },
       },
       isDefaultHandler: async () => calls.default,
       openExternal: async (url) => { calls.external.push(url); },
-      showWindow: () => {},
+      showWindow,
       send: (link) => { if (!calls.window) return false; calls.sent.push(link); return true; },
       logger: { log: () => {}, error: () => {} },
     });
@@ -263,12 +283,40 @@ describe("links while MSP++ is running or starting", () => {
     await links.openWebExternally("https://example.com/");
     expect(calls.out).toEqual([["https://example.com/", "Google Chrome"]]);
     expect(calls.external).toEqual([]);
-    expect(AppLinks.cameBack(dir, "https://example.com/")).toBe(true);
-    expect(AppLinks.cameBack(dir, "https://example.com/", Date.now() + 6000)).toBe(false);
+    expect(AppLinks.timesSentOut(dir, "https://example.com/")).toBe(1);
+    expect(AppLinks.timesSentOut(dir, "https://example.com/", Date.now() + 6000)).toBe(0);
 
     const off = make({ initial: { openLinksFromApps: false } });
     await off.links.openWebExternally("https://example.com/");
     expect(off.calls.external).toEqual(["https://example.com/"]);
+  });
+
+  test("a link from another app is noted when it's sent out", async () => {
+    const { links } = make();
+    await links.handle("https://example.com/a");
+    expect(AppLinks.timesSentOut(dir, "https://example.com/a")).toBe(1);
+  });
+
+  test("a link that arrives while starting hidden brings the window up", async () => {
+    let shown = 0;
+    const { links, calls } = make({ showWindow: () => { shown++; } });
+    await links.handle("https://acme.freshservice.com/t/1");
+    expect(shown).toBe(0);
+    links.rendererReady();
+    expect([calls.sent.length, shown]).toEqual([1, 1]);
+  });
+
+  test("a returned link with a password is never opened here", async () => {
+    const { links, calls } = make();
+    links.rendererReady();
+    await links.handle("https://user:pw@example.com/", { keep: true });
+    expect(calls.sent).toEqual([]);
+  });
+
+  test("a failed registration leaves the setting off", async () => {
+    const { links, state } = make({ initial: { openLinksFromApps: false }, register: async () => { throw new Error("no"); } });
+    await expect(links.setEnabled(true)).rejects.toThrow("no");
+    expect(state.openLinksFromApps).toBe(false);
   });
 
   describe("a launch with a link", () => {
@@ -291,9 +339,15 @@ describe("links while MSP++ is running or starting", () => {
       expect(route(undefined)).toMatchObject({ target: "app", keep: false });
     });
 
-    test("a link that just went out and came back opens here", () => {
-      AppLinks.noteSentOut(dir, "https://example.com/");
+    test("a link that keeps coming back opens here, and one with a password is dropped", () => {
+      const secret = "https://user:pw@example.com/";
+      for (let i = 0; i < AppLinks.LOOP_HOPS; i++) {
+        expect(route(settings()).target).toBe("browser");
+        AppLinks.noteSentOut(dir, "https://example.com/");
+      }
       expect(route(settings())).toMatchObject({ target: "app", keep: true });
+      for (let i = 0; i < AppLinks.LOOP_HOPS; i++) AppLinks.noteSentOut(dir, secret);
+      expect(route(settings(), secret)).toEqual({ target: "none" });
     });
   });
 });
@@ -305,5 +359,28 @@ describe("Store package", () => {
     for (const name of ["http", "https"]) {
       expect(xml).toContain('<uap3:Protocol Name="' + name + '" Parameters="--msp-link &quot;%1&quot;">');
     }
+  });
+});
+
+// The real reg.exe (CI runs the tests on Windows), on a throwaway key of its own.
+(process.platform === "win32" ? describe : describe.skip)("reg.exe round trip", () => {
+  const { execFileSync } = require("child_process");
+  const key = "HKCU\\Software\\MSPPlusPlusTest" + process.pid;
+  const file = path.join(os.tmpdir(), "msp-reg-test-" + process.pid + ".reg");
+  const reg = (args) => execFileSync("reg.exe", args, { stdio: "ignore" });
+
+  afterAll(() => {
+    try { reg(["delete", key, "/f"]); } catch { /* not created */ }
+    fs.rmSync(file, { force: true });
+  });
+
+  test("quotes and non-ASCII names survive writing and exporting", () => {
+    const command = Registration.openCommand("C:\\Users\\Jos\u00e9 M\\MSP++.exe");
+    reg(["add", key + "\\sub", "/ve", "/t", "REG_SZ", "/d", command, "/f"]);
+    reg(["add", key + "\\sub", "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"]);
+    reg(["add", key + "\\sub", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", "%ProgramFiles%\\Caf\u00e9\\b.exe", "/f"]);
+    reg(["export", key, file, "/y"]);
+    const entry = OtherBrowser.parseRegExport(fs.readFileSync(file, "utf16le")).find((e) => e.key.endsWith("\\sub"));
+    expect(entry.values).toEqual({ "": command, "url protocol": "", path: "%ProgramFiles%\\Caf\u00e9\\b.exe" });
   });
 });

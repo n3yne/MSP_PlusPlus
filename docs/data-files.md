@@ -30,7 +30,7 @@ The folder is still called `note-backups` from before Note Backup became a plugi
 | `main-window-state.json` | R W | Main window size, position and maximized state. |
 | `store-check.json` | R W | Microsoft Store version only: when MSP++ last asked the Store about updates, and which version asked. |
 | `site-permissions.json` | R W | Saved Allow / Block answers to site permission prompts. Cleared by the reset button in Settings → Sign-In & Permissions. |
-| `..\link-handoff.json` (in `DATA\`) | R W | With [Links from Other Apps](settings.md#links-from-other-apps): a fingerprint (hash) and time of the last link MSP++ sent to your other browser, so it can't bounce back and forth. |
+| `..\link-handoff.json` (in `DATA\`) | R W | With [Links from Other Apps](settings.md#links-from-other-apps): a fingerprint (hash), time and count of the last link MSP++ sent to your other browser, so it can't bounce back and forth. |
 | `plugins-config.json` | R W | Which plugins are turned on. |
 | `settings.json.bak`, `plugins-config.json.bak` | R W | A copy of the file as of the last successful save. Used if the file itself is damaged. |
 | `settings.corrupt-<time>.json`, `plugins-config.corrupt-<time>.json` | W | A copy of a damaged settings or plugin file, kept when it couldn't be read (MSP++ then uses the `.bak` copy and says so). |

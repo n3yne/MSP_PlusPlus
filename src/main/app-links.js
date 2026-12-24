@@ -21,6 +21,9 @@ const LinkRouter = require("./link-router");
 const STORE_AUMID = "Esscey.MSP_xj933ga3cdbrj!MSPPlusPlus";
 const MAX_QUEUE = 20;
 const LOOP_GUARD_MS = 5000;
+// Times a link is sent out before a quick return opens it here instead. More than
+// one, so clicking the same link twice still opens the browser both times.
+const LOOP_HOPS = 3;
 const LOOP_FILE = "link-handoff.json";
 
 // "store", "installer" or "unsupported" (portable, macOS, Linux, from source).
@@ -55,26 +58,36 @@ function readStartSettings(file, fsImpl = fs) {
 
 const hashOf = (url) => crypto.createHash("sha256").update(url).digest("hex");
 
-// Remembers a link MSP++ itself just sent out, so one that comes straight back
-// opens here instead of going round again. Only a hash is written.
-function noteSentOut(dir, url, now = Date.now(), fsImpl = fs) {
-  try {
-    fsImpl.writeFileSync(path.join(dir, LOOP_FILE), JSON.stringify({ hash: hashOf(url), time: now }));
-  } catch { /* only a guard */ }
-}
-
-function cameBack(dir, url, now = Date.now(), fsImpl = fs) {
+// How many times in a row MSP++ has just sent this link out (0 when it didn't
+// in the last few seconds).
+function timesSentOut(dir, url, now = Date.now(), fsImpl = fs) {
   try {
     const last = JSON.parse(fsImpl.readFileSync(path.join(dir, LOOP_FILE), "utf-8"));
-    return last.hash === hashOf(url) && now - last.time >= 0 && now - last.time < LOOP_GUARD_MS;
+    const recent = last.hash === hashOf(url) && now - last.time >= 0 && now - last.time < LOOP_GUARD_MS;
+    return recent && Number.isInteger(last.count) ? last.count : 0;
   } catch {
-    return false;
+    return 0;
   }
 }
 
+// Call before every link sent out: a browser picker or redirector that hands
+// links back to the default browser would otherwise go round for ever. Only a
+// hash is written.
+function noteSentOut(dir, url, now = Date.now(), fsImpl = fs) {
+  const count = timesSentOut(dir, url, now, fsImpl) + 1;
+  try {
+    fsImpl.writeFileSync(path.join(dir, LOOP_FILE), JSON.stringify({ hash: hashOf(url), time: now, count }));
+  } catch { /* only a guard */ }
+}
+
+const hasSignIn = (url) => {
+  const u = new URL(url);
+  return Boolean(u.username || u.password);
+};
+
 // What a launch with --msp-link does before the single-instance lock:
 //   null                                no link: start as usual
-//   { target: "none" }                  not a web link: quit
+//   { target: "none" }                  nothing to open: quit
 //   { target: "browser", url, host, name }  pass it on and quit
 //   { target: "app", url, host, keep }  hand it to MSP++ (keep: don't pass it on)
 function routeStart({ argv, settingsFile, dir, fsImpl = fs, now = Date.now() }) {
@@ -84,7 +97,10 @@ function routeStart({ argv, settingsFile, dir, fsImpl = fs, now = Date.now() }) 
   if (!url) return { target: "none" };
   const settings = readStartSettings(settingsFile, fsImpl);
   const host = LinkRouter.hostKey(new URL(url));
-  if (cameBack(dir, url, now, fsImpl)) return { target: "app", url, host, keep: true };
+  if (timesSentOut(dir, url, now, fsImpl) >= LOOP_HOPS) {
+    // It keeps coming back. A link with a password never opens here: drop it.
+    return hasSignIn(url) ? { target: "none" } : { target: "app", url, host, keep: true };
+  }
   if (!settings) return { target: "browser", url, host, name: "" };
   const name = typeof settings.linkOtherBrowser === "string" ? settings.linkOtherBrowser : "";
   if (settings.openLinksFromApps !== true) {
@@ -118,6 +134,7 @@ function createAppLinks({
   let browserLabel = "";
   let enabled = false;
   let serial = Promise.resolve();
+  let applied = ""; // the link settings last applied
 
   // Links and on/off changes are handled one at a time.
   function inTurn(fn) {
@@ -144,6 +161,7 @@ function createAppLinks({
   // Passes a link to the other browser. Edge's own protocol is the last resort:
   // a plain http link could come straight back to MSP++.
   async function sendOut(url, name) {
+    noteSentOut(dir, url, Date.now(), fsImpl);
     if (await browsers.open(url, name)) return;
     await openExternal("microsoft-edge:" + url);
   }
@@ -169,7 +187,7 @@ function createAppLinks({
       const url = LinkRouter.parseLink(text);
       if (!url) return;
       let settings = await getSettings();
-      if (keep) return deliver({ url, host: LinkRouter.hostKey(new URL(url)) });
+      if (keep) return hasSignIn(url) ? undefined : deliver({ url, host: LinkRouter.hostKey(new URL(url)) });
       if (settings.openLinksFromApps !== true) {
         if (settings.linkHandBack === true) return sendOut(url, settings.linkOtherBrowser);
         if (mode !== "unsupported") {
@@ -192,7 +210,6 @@ function createAppLinks({
     if (!href) return;
     const settings = await getSettings();
     if (mode !== "unsupported" && (settings.openLinksFromApps === true || (await isDefaultHandler()))) {
-      noteSentOut(dir, href, Date.now(), fsImpl);
       await sendOut(href, settings.linkOtherBrowser);
       return;
     }
@@ -205,10 +222,16 @@ function createAppLinks({
       enabled = settings.openLinksFromApps === true;
       if (mode === "unsupported") return;
       if (enabled) {
+        const key = JSON.stringify([settings.linkOtherBrowser]);
+        if (key === applied) return;
         const browser = await browsers.find(settings.linkOtherBrowser);
         browserLabel = browser ? browser.label : "";
         await register();
-      } else if (settings.linkHandBack === true && !(await isDefaultHandler())) {
+        applied = key;
+        return;
+      }
+      applied = "";
+      if (settings.linkHandBack === true && !(await isDefaultHandler())) {
         await updateSettings({ linkHandBack: false });
         if (mode === "installer") await registration.unregister();
       }
@@ -220,8 +243,9 @@ function createAppLinks({
     return inTurn(async () => {
       if (mode === "unsupported") return { ok: false };
       if (on) {
-        await turnOn();
+        // Register first: if that fails, the setting stays off.
         await register();
+        await turnOn();
         return { ok: true };
       }
       const stillDefault = await isDefaultHandler();
@@ -258,7 +282,13 @@ function createAppLinks({
     setEnabled,
     chooseUrl,
     status,
-    rendererReady() { ready = true; flush(); },
+    rendererReady() {
+      const waiting = queue.length;
+      ready = true;
+      flush();
+      // A link that arrived while MSP++ was starting hidden in the tray.
+      if (waiting) showWindow();
+    },
     rendererGone() { ready = false; },
     // The other browser's name for menu items, or "" to keep "Default Browser".
     browserLabel: () => (enabled ? browserLabel : ""),
@@ -272,8 +302,9 @@ module.exports = {
   linkMode,
   defaultAppsUrl,
   readStartSettings,
+  LOOP_HOPS,
   noteSentOut,
-  cameBack,
+  timesSentOut,
   routeStart,
   createAppLinks,
 };

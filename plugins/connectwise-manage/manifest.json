@@ -2,7 +2,7 @@
   "id": "connectwise-manage",
   "name": "ConnectWise Manage",
   "version": "0.9.2.0",
-  "stage": "beta",
+  "stage": "alpha",
   "distribution": "directory",
   "description": "Site support for ConnectWise Manage: ticket detection, live note sync with time-entry and stopwatch notes, ticket notes for AI Summarize, and time entries for the Time Tracker. With API keys (optional), also ticket search, hover previews, quick actions and real time entries through the ConnectWise REST API. Works on myconnectwise.net and on your own server or domain (Custom URL).",
   "category": "Sites",

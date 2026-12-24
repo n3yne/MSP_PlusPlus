@@ -80,7 +80,7 @@ From Microsoft Store Policies 7.20 (October 2026). These shape the listing and t
 
 ## Automatic Store updates
 
-Once the four Partner Center secrets below are set, every full release (a tag like `v0.8.11`) is also sent to the Store, to everyone. Betas go to testers only: see [Betas in the Store](#betas-in-the-store). The `store-submit` job in **Build & Release** runs after the GitHub release is made. It uploads the Store package as a new submission, copying the listing, screenshots and notes from the live one, and commits it for certification. Microsoft usually certifies it in 1 to 3 days. After that, Windows updates installed copies through the Store.
+Once the four Partner Center secrets below are set, every full release (a tag like `v0.8.11`) is also sent to the Store, to everyone, and to the Beta flight as well if the flight is on an older version. Betas go to testers only: see [Betas in the Store](#betas-in-the-store). The `store-submit` job in **Build & Release** runs after the GitHub release is made. It uploads the Store package as a new submission, copying the listing, screenshots and notes from the live one, and commits it for certification. Microsoft usually certifies it in 1 to 3 days. After that, Windows updates installed copies through the Store.
 
 Without the secrets the job does nothing and prints a notice, so releases work as before.
 
@@ -135,6 +135,10 @@ A beta is a GitHub pre-release tagged with the coming version plus `-beta`, such
 4. **Save it in GitHub** as a repository *variable*, not a secret: **Settings → Secrets and variables → Actions → Variables → New repository variable**, named `STORE_BETA_FLIGHT_ID`.
 
 Without the variable, betas are still built and released on GitHub, but not sent to the Store.
+
+### Full releases and the flight
+
+People in the flight group only ever get the flight's package, never the one sent to everyone, even when that one has a higher version. So after sending a full release to everyone, `store-submit` compares it with the highest version the flight has (published or in certification) and, if the release is higher, sends the same package to the flight too. A promoted beta is already on the flight, so it isn't sent again. Each of the two submissions is certified on its own.
 
 ### Releasing a beta
 

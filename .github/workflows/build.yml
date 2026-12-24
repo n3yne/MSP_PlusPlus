@@ -335,8 +335,9 @@ jobs:
           echo "::notice::$STABLE now has $BETA_TAG's files and notes."
 
   # Sends the Store package to Partner Center after the GitHub release is
-  # made. A full release (v0.8.11) goes to everyone; a beta (v0.8.11-beta) goes
-  # to the Beta package flight, so only the testers in its flight group get it.
+  # made. A full release (v0.8.11) goes to everyone (and to the Beta flight if
+  # that is on an older version); a beta (v0.8.11-beta) goes to the Beta
+  # package flight, so only the testers in its flight group get it.
   # A tested beta is released to everyone with the Promote beta workflow
   # (promote.yml), which reuses this build. Microsoft certifies each submission
   # (usually 1-3 days). Setup is in docs/microsoft-store.md. Without the
@@ -413,3 +414,39 @@ jobs:
           package-dir: store
           product-id: ${{ env.STORE_PRODUCT_ID }}
           flight-id: ${{ steps.creds.outputs.flight }}
+
+      # Flight testers never get the package sent to everyone, even when its
+      # version is higher. So a full release that's newer than the Beta flight
+      # (one that wasn't promoted from a beta) goes to the flight too.
+      # Runs even if the step above failed, so re-running the job still
+      # updates the flight after everyone's submission already went in.
+      - name: Is the Beta flight behind this release?
+        id: flight
+        if: ${{ !cancelled() && steps.creds.outputs.ok == 'true' && env.IS_BETA != 'true' && env.BETA_FLIGHT_ID != '' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $token = (Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/$env:PC_TENANT_ID/oauth2/token" -Body @{ grant_type = 'client_credentials'; client_id = $env:PC_CLIENT_ID; client_secret = $env:PC_CLIENT_SECRET; resource = 'https://manage.devcenter.microsoft.com' }).access_token
+          $base = "https://manage.devcenter.microsoft.com/v1.0/my/applications/$env:STORE_PRODUCT_ID/flights/$env:BETA_FLIGHT_ID"
+          $headers = @{ Authorization = "Bearer $token" }
+          $flight = Invoke-RestMethod -Headers $headers -Uri $base
+          # Highest version the flight has, published or in certification.
+          $highest = [version]'0.0.0.0'
+          foreach ($s in @($flight.lastPublishedFlightSubmission, $flight.pendingFlightSubmission)) {
+            if (-not $s) { continue }
+            foreach ($p in (Invoke-RestMethod -Headers $headers -Uri "$base/submissions/$($s.id)").flightPackages) {
+              if ($p.version -and [version]$p.version -gt $highest) { $highest = [version]$p.version }
+            }
+          }
+          $release = [version]"$($env:GITHUB_REF_NAME.TrimStart('v')).0"
+          $behind = $release -gt $highest
+          Write-Host "::notice::This release is $release and the Beta flight has $highest, so it $(if ($behind) { 'is' } else { "isn't" }) sent to the flight."
+          "behind=$($behind.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+
+      - name: Submit to the Beta flight too
+        if: ${{ !cancelled() && steps.flight.outputs.behind == 'true' }}
+        uses: ./.github/actions/store-submit
+        with:
+          package-dir: store
+          product-id: ${{ env.STORE_PRODUCT_ID }}
+          flight-id: ${{ env.BETA_FLIGHT_ID }}

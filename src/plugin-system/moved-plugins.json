@@ -81,7 +81,11 @@
         "metricsTargetRounding": "none",
         "metricsTimeOff": [],
         "metricsRecurringBlocks": [],
-        "metricsApiConnections": []
+        "metricsApiConnections": [],
+        "metricsLayout": {
+          "bar": [],
+          "panel": []
+        }
       },
       "credentials": [
         "metricsApiKey"

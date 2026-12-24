@@ -8,6 +8,7 @@ const fs = require("fs");
 const fsp = require("fs/promises");
 const path = require("path");
 const lib = require("./renderer.js");
+const transfer = require("./transfer");
 
 const MAX_INSTRUCTIONS = 2000;
 
@@ -85,6 +86,22 @@ module.exports = {
     api.handle("load", async function () {
       return readSync();
     });
+
+    // Settings > Export Settings (app 0.9.2+). Only there: on an older app the
+    // import would run under the open window, which would save over it.
+    if (api.transferAtStart === true) {
+      api.registerTransferData({
+        label: "AI Assistant chats",
+        applyAtStart: true,
+        onByDefault: false,
+        exportData: () => transfer.exportData(readSync().store),
+        importData: async (data) => {
+          const merged = transfer.merge(readSync().store, data, lib, keepDays());
+          if (!(await writeAsync(merged.store))) throw new Error("they couldn't be saved to disk.");
+          return merged.message;
+        },
+      });
+    }
 
     api.handle("save", async function (data) {
       const store = clean(data);

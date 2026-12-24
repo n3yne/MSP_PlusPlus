@@ -1046,29 +1046,45 @@ document.addEventListener("DOMContentLoaded", function () {
   const settingsTransferStatus = document.getElementById("settings-transfer-status");
   const settingsTransferData = document.getElementById("settings-transfer-data");
   const settingsTransferDataList = document.getElementById("settings-transfer-data-list");
+  const OPEN_TABS = ":open-tabs"; // not a plugin id
 
-  // A checkbox for each plugin's data that can go in the file (Note Backup's
-  // saved notes, say). Off by default: notes can be large and hold customer details.
+  // A checkbox for the open tabs and for each plugin's data that can go in the
+  // file (timers, saved notes and so on). Notes, chats and the like start
+  // unticked: they can be large and hold customer details or passwords.
+  function transferCheckbox(value, label, checked) {
+    const item = document.createElement("label");
+    item.className = "settings-transfer-data-item";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = value;
+    box.checked = checked;
+    item.appendChild(box);
+    // "saved notes", but "AI Assistant chats" keeps its capitals.
+    const word = /^[A-Z][A-Z]/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
+    item.appendChild(document.createTextNode(" Include " + word));
+    settingsTransferDataList.appendChild(item);
+  }
+
+  document.getElementById("btn-transfer-select-all").addEventListener("click", function () {
+    settingsTransferDataList.querySelectorAll("input").forEach(function (box) { box.checked = true; });
+  });
+
   window.backupAPI.getSettingsTransferOptions()
     .then(function (options) {
       const list = (options && options.pluginData) || [];
       settingsTransferDataList.textContent = "";
-      list.forEach(function (p) {
-        const label = document.createElement("label");
-        label.className = "settings-transfer-data-item";
-        const box = document.createElement("input");
-        box.type = "checkbox";
-        box.value = p.id;
-        label.appendChild(box);
-        label.appendChild(document.createTextNode(" Include " + p.label.charAt(0).toLowerCase() + p.label.slice(1)));
-        settingsTransferDataList.appendChild(label);
-      });
-      settingsTransferData.hidden = list.length === 0;
+      transferCheckbox(OPEN_TABS, "Open tabs", true);
+      list.forEach(function (p) { transferCheckbox(p.id, p.label, p.onByDefault === true); });
+      settingsTransferData.hidden = false;
     })
     .catch(function () { settingsTransferData.hidden = true; });
 
   function chosenTransferData() {
-    return Array.from(settingsTransferDataList.querySelectorAll("input:checked")).map(function (box) { return box.value; });
+    const values = Array.from(settingsTransferDataList.querySelectorAll("input:checked")).map(function (box) { return box.value; });
+    return {
+      pluginData: values.filter(function (v) { return v !== OPEN_TABS; }),
+      openTabs: values.includes(OPEN_TABS),
+    };
   }
 
   function runSettingsTransfer(action, done) {
@@ -1092,8 +1108,8 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   btnExportSettings.addEventListener("click", function () {
-    const pluginData = chosenTransferData();
-    runSettingsTransfer(function () { return window.backupAPI.exportSettings({ pluginData: pluginData }); }, function (result) {
+    const chosen = chosenTransferData();
+    runSettingsTransfer(function () { return window.backupAPI.exportSettings(chosen); }, function (result) {
       const parts = ["Exported. API keys weren't included."];
       if (result.included && result.included.length) parts.push("Included: " + result.included.join(", ") + ".");
       if (result.failed && result.failed.length) parts.push("Couldn't include: " + result.failed.join(", ") + ".");
@@ -1104,7 +1120,7 @@ document.addEventListener("DOMContentLoaded", function () {
   btnImportSettings.addEventListener("click", function () {
     runSettingsTransfer(window.backupAPI.importSettings, function (result) {
       settingsTransferStatus.textContent = (result.restartNeeded
-        ? "Imported. Restart the app to apply the plugin changes."
+        ? "Imported. Restart the app to finish."
         : "Imported.") + ((result.dataMessages || []).length ? " " + result.dataMessages.join(" ") : "");
       // Plugin on/off switches may have changed; the settings themselves arrive
       // through settings-changed like any other save.

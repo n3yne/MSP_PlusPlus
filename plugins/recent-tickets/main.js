@@ -7,6 +7,7 @@
 const fs = require("fs");
 const fsp = require("fs/promises");
 const path = require("path");
+const transfer = require("./transfer");
 
 const MAX_CHOICES = [10, 25, 50, 100, 200];
 const HARD_MAX = 200;
@@ -118,6 +119,22 @@ module.exports = {
     api.handle("load", async function () {
       return readSync();
     });
+
+    // Settings > Export Settings (app 0.9.2+). Only there: on an older app the
+    // import would run under the open window, which would save over it.
+    if (api.transferAtStart === true) {
+      api.registerTransferData({
+        label: "Recent tickets",
+        applyAtStart: true,
+        onByDefault: true,
+        exportData: () => transfer.exportData(readSync()),
+        importData: async (data) => {
+          const merged = transfer.merge(readSync(), data, sanitizeStore, HARD_MAX);
+          if (!(await writeAsync(merged.store))) throw new Error("they couldn't be saved to disk.");
+          return merged.message;
+        },
+      });
+    }
 
     api.handle("save", async function (data) {
       const store = sanitizeStore(data);

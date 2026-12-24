@@ -29,6 +29,8 @@ A list of the tickets you've viewed lately, on any site, newest first. Click one
 
 `plugins\recent-tickets\recent.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id). If it can't be read, it's kept as `recent.json.corrupt-<time>` and a new list is started.
 
+With app 0.9.2+ and Recent Tickets 0.9.1.0+, [Export Settings](../settings.md#move-settings-to-another-pc) includes the list (**Include recent tickets**, ticked by default). Importing merges the two lists: a ticket is pinned if either pinned it, with the latest view and the higher view count.
+
 ## Limits and known issues
 
 - Hover previews need the site's API ([Freshservice API](freshservice.md#the-freshservice-api) or [ConnectWise Manage API](connectwise-manage.md#api)).

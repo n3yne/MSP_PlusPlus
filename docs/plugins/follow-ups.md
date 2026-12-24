@@ -29,6 +29,8 @@ Set a reminder on a ticket and get a desktop alert when it's time to come back t
 
 `plugins\follow-ups\reminders.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id): site, ticket, subject, link, note, due time and whether it has gone off. If it can't be read, it's kept as `reminders.json.corrupt-<time>` and a new list is started.
 
+With app 0.9.2+ and Follow-up Reminders 0.9.1.0+, [Export Settings](../settings.md#move-settings-to-another-pc) includes your reminders (**Include follow-up reminders**, ticked by default). Importing keeps this PC's reminder for a ticket that has one. Reminders already due arrive marked as due, without an alert for each.
+
 ## Limits and known issues
 
 - Reminders only go off while MSP++ is running (missed ones go off at the next start). Turn on [Keep Running in the Tray and Start with Windows](../settings.md#tray-and-startup) (app 0.8.13+) to keep it running when the window is closed.

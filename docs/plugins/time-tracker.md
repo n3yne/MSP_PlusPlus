@@ -62,11 +62,13 @@ Sync only looks at Freshservice time entries dated **today**, by your PC's local
 
 `plugins\time-tracker\timers.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id): timers (with the ID of the Freshservice time entry a synced timer runs, and the day it was last used) and the last 90 days of logged time. If it can't be read, it's kept as `timers.json.corrupt-<time>` and a new list is started.
 
+With app 0.9.2+ and Time Tracker 0.9.1.0+, [Export Settings](../settings.md#move-settings-to-another-pc) includes timers and the time log (**Include timers and time log**, ticked by default). Importing keeps a ticket's timer if this PC already has one (the two are never added together). A running timer arrives paused with its time so far, and a synced timer still finishes the same Freshservice time entry.
+
 ## Limits and known issues
 
 - Freshservice logging needs the key's agent to have permission to add time entries, and entries are always added for that agent.
 - On ConnectWise Manage without the API, the plugin fills in the hours but doesn't save the time entry.
-- Timers and the daily summary are on this PC only.
+- Timers and the daily summary are on this PC only, apart from moving them with Export Settings.
 - Timer sync hasn't been tried against a live Freshservice yet. It assumes Freshservice starts and stops a timer when a time entry's `timer_running` is changed, and adds the running time to the entry when it stops.
 - A Freshservice timer you start on another ticket, outside MSP++, is only noticed when you open that ticket (only the open ticket is watched). With *Pause running timers when the computer goes to sleep* off, the MSP++ timer leaves out time the computer was asleep but the Freshservice timer doesn't (with it on, the Freshservice timer is stopped with the time MSP++ had when the computer went to sleep, sent once the PC is awake and online again, so the sleep isn't counted; on an older MSP++ it's stopped when the computer wakes); logging sets the entry to the MSP++ time.
 - Picking up (and resuming a timer) looks at the first 100 time entries on a ticket. Starting a timer is now always two requests when resuming, too: one to look at the ticket's entries and one to start it.

@@ -117,7 +117,7 @@ Under **Prompt**:
 
 Four settings in `settings.json`: `aiAssistantOnlyProvidedData` (true/false), `aiAssistantInstructions` (text), `aiAssistantKeepDays` (0, 7, 30 or 90) and `aiAssistantWebSearch` (true/false, off by default). Otherwise it uses the AI Features and Freshservice settings.
 
-Chats are saved in `chats.json` in the plugin's data folder (`plugins\ai-assistant\` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id)): every open tab and the closed chats still within **Keep closed chats for**, each with its questions, answers and the list of what was looked up (the looked-up data itself isn't saved). It stays on this PC; settings export doesn't include it. If the file can't be read, it's kept as `chats.json.corrupt-<time>` and the Assistant starts with no chats.
+Chats are saved in `chats.json` in the plugin's data folder (`plugins\ai-assistant\` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id)): every open tab and the closed chats still within **Keep closed chats for**, each with its questions, answers and the list of what was looked up (the looked-up data itself isn't saved). It stays on this PC unless you tick **Include AI Assistant chats** in [Export Settings](../settings.md#move-settings-to-another-pc) (app 0.9.2+, AI Assistant 0.9.1.0+; unticked by default). Importing adds the chats this PC doesn't have: open ones past the tab limit go to History, old closed ones count as closed today, and with **Keep closed chats for** set to not keep them, closed ones are left out. Attachments come across as names only. If the file can't be read, it's kept as `chats.json.corrupt-<time>` and the Assistant starts with no chats.
 
 ## Web search
 

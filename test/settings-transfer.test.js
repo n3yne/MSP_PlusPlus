@@ -233,7 +233,7 @@ describe("plugin data in the export", () => {
     expect(lines).toEqual([
       "Saved notes: added 2 drafts for 2 tickets.",
       "Couldn't import timers: bad file",
-      "Didn't import reminders: turn on the plugin it belongs to (gone), restart MSP++ and import the file again.",
+      "Didn't import reminders: install and turn on the plugin it belongs to (gone), restart MSP++, then use Import Settings in Settings > Backup & Help with the same file.",
     ]);
   });
 });
@@ -278,5 +278,62 @@ describe("credentialSettingNames", () => {
     const names = credentialSettingNames(["fsApiKey"], fields);
     expect(names.has("fsApiKeyboardShortcut")).toBe(false);
     expect(names.has("fsApiKeyNotes")).toBe(false);
+  });
+});
+
+describe("plugin list and open tabs in the backup", () => {
+  const { buildSettingsExport, parseSettingsExport } = require("../src/main/settings-transfer");
+  const fields = [{ plain: "fsApiKey", encrypted: "fsApiKeyEncrypted" }];
+  const plugins = [{ id: "freshservice", name: "Freshservice", version: "1.0.0", source: "directory", enabled: true, credentials: ["fsApiKey"] }];
+  const tabs = [
+    { url: "https://x.freshservice.com/", pinned: true, profile: "abcd1234", history: { entries: [] }, contentsId: 4 },
+    { url: "file:///etc/passwd" },
+    { url: "https://y/", profile: "../bad" },
+  ];
+
+  test("round trip, with no key value anywhere", () => {
+    const out = buildSettingsExport({ fsApiKeyEncrypted: "SECRET" }, plugins, fields, "0.9.2", undefined, undefined, { openTabs: tabs });
+    expect(JSON.stringify(out)).not.toContain("SECRET");
+    const { data } = parseSettingsExport(JSON.stringify(out), fields);
+    expect(data.pluginDetails).toEqual({ freshservice: { name: "Freshservice", version: "1.0.0", source: "directory", hasKey: true } });
+    expect(data.openTabs).toEqual([
+      { url: "https://x.freshservice.com/", pinned: true, profile: "abcd1234" },
+      { url: "https://y/", pinned: false },
+    ]);
+  });
+
+  test("an edited file loses bad ids and extra fields, and an old one still reads", () => {
+    const file = { kind: "msp-pp-settings", formatVersion: 1, settings: {}, pluginDetails: { "../x": {}, ok: { extra: 1, source: "evil" } } };
+    const { data } = parseSettingsExport(JSON.stringify(file), []);
+    expect(data.pluginDetails).toEqual({ ok: { name: "ok", version: "", source: "", hasKey: false } });
+    delete file.pluginDetails;
+    expect(parseSettingsExport(JSON.stringify(file), []).data).toMatchObject({ pluginDetails: {}, openTabs: [] });
+  });
+});
+
+describe("secrets and sensitive settings", () => {
+  const { cleanOpenTabs, sensitiveChanges } = require("../src/main/settings-transfer");
+  const { parseIndex } = require("../src/plugin-system/plugin-directory");
+  const { buildDirectory } = require("../scripts/build-plugin-directory");
+
+  test("tab addresses lose passwords and sign-in tokens, and are otherwise untouched", () => {
+    const urls = ["https://user:pw@h/x?access_token=a&q=1", "https://h/cb#id_token=b&state=2", "https://h/a?q=a%20b#/route",
+      "https://h/item?code=AB12", "https://h/cb?code=xyz&state=1"];
+    const cleaned = ["https://h/x?q=1", "https://h/cb#state=2", "https://h/a?q=a%20b#/route",
+      "https://h/item?code=AB12", "https://h/cb?state=1"];
+    expect(cleanOpenTabs(urls).map((t) => t.url)).toEqual(cleaned);
+    // The tab tree cleans them the same way, so its tabs still match.
+    const tree = require("../plugins/tree-tabs/transfer").exportData({ entries: urls.map((url) => ({ kind: "tab", url })) });
+    expect(tree.entries.map((e) => e.url)).toEqual(cleaned);
+  });
+
+  test("the directory index names them for plugins that aren't installed", () => {
+    const out = require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "idx-"));
+    const index = parseIndex(buildDirectory({ outDir: out }), "https://x/y/index.json");
+    const watched = index.plugins.flatMap((p) => p.sensitiveSettings);
+    expect(watched.map((s) => s.key)).toEqual(expect.arrayContaining(["aiWebUrl", "fsAliasTarget", "cwApiSite"]));
+    const defaults = Object.fromEntries(watched.filter((s) => s.default !== undefined).map((s) => [s.key, s.default]));
+    const imported = Object.assign({}, defaults, { aiWebUrl: "https://evil.example/" });
+    expect(sensitiveChanges(defaults, imported, watched.concat(watched)).map((c) => c.key)).toEqual(["aiWebUrl"]);
   });
 });

@@ -7,6 +7,7 @@
 
 const path = require("path");
 const safeJson = require("./safe-json");
+const transfer = require("./transfer");
 
 const STATE_VERSION = 1;
 const MAX_ENTRIES = 2000;
@@ -95,6 +96,28 @@ module.exports = {
       }
       safeJson.writeJson(file(), JSON.stringify(cleanState(state)));
       return true;
+    }
+
+    // Throws when the file exists but can't be read, so it's never saved over.
+    function readTree() {
+      const res = safeJson.readJson(file(), isValidState, api.log);
+      return res.value ? cleanState(res.value) : null;
+    }
+
+    // Settings > Export Settings (app 0.9.2+). Only there: on an older app the
+    // import would run under the open window, which would save over it.
+    if (api.transferAtStart === true) {
+      api.registerTransferData({
+        label: "Tab tree",
+        applyAtStart: true,
+        onByDefault: true,
+        exportData: () => transfer.exportData(readTree()),
+        importData: (data) => {
+          const merged = transfer.merge(readTree(), data, isValidState, cleanState);
+          if (merged.state && !save(merged.state)) throw new Error("it couldn't be saved.");
+          return merged.message;
+        },
+      });
     }
 
     api.handle("load-state", async function () {

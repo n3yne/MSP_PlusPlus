@@ -119,4 +119,8 @@ contextBridge.exposeInMainWorld("backupAPI", {
   installPluginSetup: (ids) => ipcRenderer.invoke("plugin-setup-install", ids),
   skipPluginSetup: (dontAsk) => ipcRenderer.invoke("plugin-setup-skip", { dontAsk: dontAsk === true }),
   restartAfterPluginSetup: () => ipcRenderer.invoke("plugin-setup-restart"),
+  // "Import settings from backup" on the picker.
+  pickSetupBackup: (retry) => ipcRenderer.invoke("plugin-setup-restore-pick", { retry: retry === true }),
+  restoreSetupBackup: (choices) => ipcRenderer.invoke("plugin-setup-restore-run", choices),
+  cancelSetupBackup: () => ipcRenderer.invoke("plugin-setup-restore-cancel"),
 });

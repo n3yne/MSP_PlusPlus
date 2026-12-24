@@ -20,6 +20,8 @@ const { isCtrlMiddleClick, isRecentClick, createCtrlTracker } = require("../shar
 const ipcSenders = require("./ipc-senders");
 const { createPermissionPolicy, installPermissionHandlers } = require("./permissions");
 const settingsTransfer = require("./settings-transfer");
+const { createPendingImport, applyPendingImport, mergeOpenTabs } = require("./pending-import");
+const SetupRestore = require("./setup-restore");
 const safeFile = require("./safe-file");
 const Logger = require("./logger");
 const Diagnostics = require("./diagnostics");
@@ -62,7 +64,8 @@ let pluginDirectory = null;
 // The first-start plugin picker (setup-picker.js): open while no site plugin is
 // installed. movedOffer holds the moved plugins it pre-ticks; the "moved
 // plugins" notification waits until the picker is answered.
-const pluginSetup = { active: false, movedOffer: [], ready: Promise.resolve() };
+// restore: the backup picked on the first-run screen, and what it staged.
+const pluginSetup = { active: false, movedOffer: [], ready: Promise.resolve(), restore: null };
 // False on the very first start: nothing was set up before, so there are no
 // plugins in use to reinstall.
 let settingsExistedAtStart = true;
@@ -256,6 +259,92 @@ async function ensureDataDir() {
   await fsp.mkdir(DATA_DIR, { recursive: true });
 }
 
+// Settings from an export file merged over this PC's, upgraded, checked and
+// saved. Returns { ok, toSave, reset } or { ok: false, error }. With repair
+// (a first-run restore) a setting that isn't valid goes back to its default and
+// is named; without it the whole import is refused.
+async function applyImportedSettings(imported, { repair = false } = {}) {
+  const credentialFields = pluginManager.getCredentialFields();
+  // An export from 0.8.16 or older has the old side panel keys: turn them into
+  // pane settings before they are merged over the current ones.
+  if (imported && typeof imported === "object") PanelLayout.migrateLegacy(imported);
+  const raw = settingsTransfer.mergeImportedSettings(await readSettingsFile(), imported, credentialFields);
+  // An export from an older version gets the same upgrades as an old settings.json.
+  migrateCoreSettings(raw);
+  pluginManager.runMigrations(raw);
+  let merged = applySettingsDefaults(raw);
+  const isValid = (s) => validateSettings(s) && pluginManager.validatePluginSettings(s);
+  let reset = [];
+  if (!isValid(merged)) {
+    const repaired = repair && repairStoredSettings(merged, credentialFields.flatMap((c) => [c.plain, c.encrypted]),
+      Object.assign({}, DEFAULT_SETTINGS, pluginManager.getPluginDefaultSettings()), isValid);
+    if (!repaired) {
+      console.warn("[Settings] Rejected invalid settings import");
+      return { ok: false, error: "Some settings in the file aren't valid, so nothing was imported." };
+    }
+    merged = repaired.settings;
+    reset = repaired.reset;
+  }
+  const toSave = await pluginManager.transformSettingsForSave(merged);
+  if (!(await saveSettings(toSave))) return { ok: false, error: SETTINGS_WRITE_ERROR };
+  return { ok: true, toSave, reset };
+}
+
+function pendingImportStore() {
+  return createPendingImport(path.join(DATA_DIR, "pending-import.json"));
+}
+
+// What a restore staged last time, applied before the main window opens (see
+// pending-import.js). Returns { settings, report }.
+async function applyStagedImport(initialSettings) {
+  let settings = initialSettings;
+  const report = await applyPendingImport({
+    store: pendingImportStore(),
+    applySettings: async (imported) => {
+      const result = await applyImportedSettings(imported, { repair: true });
+      if (result.ok) {
+        settings = result.toSave;
+        pluginManager.updateSettings(settings);
+        pluginManager.fireEvent("settings:changed", toPublicSettings(settings));
+      }
+      return result;
+    },
+    addOpenTabs: async (tabs) => {
+      const saved = await safeFile.readJsonFile(TABS_FILE);
+      // With tab restore off only pinned tabs open, and the next save would
+      // drop the rest.
+      const opening = settings.restoreTabs === false ? tabs.filter((t) => t.pinned) : tabs;
+      const merged = mergeOpenTabs(saved.value, opening);
+      if (merged.added) await safeFile.writeFileAtomic(TABS_FILE, JSON.stringify(merged.tabs, null, 2));
+      return { added: merged.added, leftOut: tabs.length - opening.length };
+    },
+    importPluginData: (byId, options) => pluginManager.importTransferData(byId, options),
+    describe: settingsTransfer.describeDataImport,
+    missingKeys: (details) => SetupRestore.missingKeys(
+      details, pluginManager.getPluginInfo(), settings, pluginManager.getCredentialFields()),
+  }).catch((err) => {
+    console.error("[Import] Restoring the backup failed:", err);
+    return { failed: true, lines: ["Couldn't restore your backup. Import the backup file again in Settings > Backup & Help."] };
+  });
+  return { settings, report };
+}
+
+// What the restore did, shown once when the main window is ready.
+let restoreReport = null;
+
+function showRestoreReport(win) {
+  const report = restoreReport;
+  if (!report || !win || win.isDestroyed()) return;
+  restoreReport = null;
+  electron.dialog.showMessageBox(win, {
+    type: report.failed ? "warning" : "info",
+    title: "Import Settings",
+    message: report.failed ? "Your backup wasn't fully restored." : "Your backup was restored.",
+    detail: report.lines.join("\n"),
+    buttons: ["OK"],
+  }).catch(() => {});
+}
+
 function createWindow() {
   // Ensure the data directory exists early; IPC handlers also call this
   // individually, so this is just a best-effort warm-up.
@@ -302,6 +391,7 @@ function createWindow() {
     if (maximize) mainWindow.maximize();
     mainWindow.show();
     showSettingsReadProblem(mainWindow);
+    showRestoreReport(mainWindow);
   });
 
   mainWindow.on("close", (event) => {
@@ -1653,16 +1743,29 @@ async function checkPluginDirectory({ scheduled = false } = {}) {
   return state;
 }
 
+async function movedPluginList() {
+  try {
+    const file = path.join(__dirname, "..", "plugin-system", "moved-plugins.json");
+    const list = JSON.parse(await fsp.readFile(file, "utf-8")).plugins;
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+async function movedPluginIds() {
+  return (await movedPluginList()).map((p) => p && p.id).filter(Boolean);
+}
+
 // Plugins that were bundled up to 0.7 and live in the plugin directory now
 // (moved-plugins.json), which this copy doesn't have and hasn't offered yet.
 async function findMovedPlugins() {
   const userData = electron.app.getPath("userData");
   const readText = (file) => fsp.readFile(file, "utf-8").catch(() => "");
   const parse = (text, fallback) => { try { return JSON.parse(text) || fallback; } catch { return fallback; } };
-  const movedFile = parse(await readText(path.join(__dirname, "..", "plugin-system", "moved-plugins.json")), {});
   return PluginDirectory.findMovedPlugins({
     userData,
-    moved: movedFile.plugins,
+    moved: await movedPluginList(),
     settings: await readSettingsFile(),
     pluginsConfig: parse(await readText(path.join(DATA_DIR, "plugins-config.json")), {}),
     installedIds: pluginManager.getPluginInfo().map((p) => p.id),
@@ -1896,7 +1999,7 @@ function registerIpcHandlers() {
 
   // "saved notes", "saved notes and timers": labels in a sentence, first letter lowercased.
   function listLabels(labels) {
-    const words = labels.map((l) => l.charAt(0).toLowerCase() + l.slice(1));
+    const words = labels.map(settingsTransfer.inSentence);
     return words.length > 1 ? words.slice(0, -1).join(", ") + " and " + words[words.length - 1] : words[0] || "";
   }
 
@@ -1910,6 +2013,7 @@ function registerIpcHandlers() {
     if (!senderOk(event, "export-settings")) return { success: false, error: "Not available" };
     const wanted = options && Array.isArray(options.pluginData)
       ? options.pluginData.filter((id) => typeof id === "string").slice(0, 50) : [];
+    const wantTabs = Boolean(options && options.openTabs === true);
     const parent = electron.BrowserWindow.fromWebContents(event.sender) || undefined;
     const result = await electron.dialog.showSaveDialog(parent, {
       title: "Export Settings",
@@ -1925,6 +2029,7 @@ function registerIpcHandlers() {
       const extra = await pluginManager.exportTransferData(wanted);
       const pluginData = {};
       for (const [id, data] of Object.entries(extra.data)) pluginData[id] = { label: labels.get(id) || id, data };
+      const openTabs = wantTabs ? (await safeFile.readJsonFile(TABS_FILE)).value : undefined;
       const data = settingsTransfer.buildSettingsExport(
         await loadSettings(),
         pluginManager.getPluginInfo(),
@@ -1932,16 +2037,42 @@ function registerIpcHandlers() {
         electron.app.getVersion(),
         undefined,
         pluginData,
+        { openTabs },
       );
       // Plugin data can be large, so no indenting once it's in.
       const text = Object.keys(pluginData).length ? JSON.stringify(data) : JSON.stringify(data, null, 2);
       await fsp.writeFile(result.filePath, text, "utf-8");
-      return { success: true, filePath: result.filePath, included: Object.keys(pluginData).map((id) => pluginData[id].label), failed: extra.failed };
+      const included = Object.keys(pluginData).map((id) => pluginData[id].label);
+      if (data.openTabs) included.push("Open tabs");
+      return { success: true, filePath: result.filePath, included, failed: extra.failed };
     } catch (err) {
       console.error("[Settings] Export failed:", err);
       return { success: false, error: "The settings couldn't be saved to that file." };
     }
   });
+
+  // Sensitive settings of every plugin in the directory, installed or not (when
+  // the directory has been fetched), and their defaults.
+  function directorySensitiveSettings() {
+    const watched = pluginDirectory ? pluginDirectory.getState().plugins.flatMap((p) => p.sensitiveSettings || []) : [];
+    const defaults = {};
+    for (const s of watched) if (s.default !== undefined) defaults[s.key] = s.default;
+    return { watched, defaults };
+  }
+
+  // Reads and checks an export file picked for import.
+  async function readBackupFile(file) {
+    let text;
+    try {
+      const stat = await fsp.stat(file);
+      if (stat.size > settingsTransfer.MAX_IMPORT_BYTES) return { ok: false, error: "The file is too large to be an MSP++ settings export." };
+      text = await fsp.readFile(file, "utf-8");
+    } catch (err) {
+      console.error("[Settings] Import read failed:", err);
+      return { ok: false, error: "The file couldn't be read." };
+    }
+    return settingsTransfer.parseSettingsExport(text, pluginManager.getCredentialFields());
+  }
 
   // Settings import: replaces this PC's settings with the ones in an export file.
   // API keys saved on this PC are kept. Plugin on/off changes apply after a restart.
@@ -1956,27 +2087,21 @@ function registerIpcHandlers() {
     });
     if (picked.canceled || !picked.filePaths.length) return { cancelled: true };
 
-    let text;
-    try {
-      const stat = await fsp.stat(picked.filePaths[0]);
-      if (stat.size > settingsTransfer.MAX_IMPORT_BYTES) return { success: false, error: "The file is too large to be an MSP++ settings export." };
-      text = await fsp.readFile(picked.filePaths[0], "utf-8");
-    } catch (err) {
-      console.error("[Settings] Import read failed:", err);
-      return { success: false, error: "The file couldn't be read." };
-    }
-    const parsed = settingsTransfer.parseSettingsExport(text, pluginManager.getCredentialFields());
+    const parsed = await readBackupFile(picked.filePaths[0]);
     if (!parsed.ok) return { success: false, error: parsed.error };
     const imported = parsed.data;
     // Settings that change where pages go or what gets installed are named in the
     // prompt, and can be left out, so a settings file someone sent can't quietly
     // set them.
+    const listed = directorySensitiveSettings();
     const sensitive = settingsTransfer.sensitiveChanges(
-      await readSettingsFile(), imported.settings, CORE_SENSITIVE_SETTINGS.concat(pluginManager.getSensitiveSettings()));
+      Object.assign(listed.defaults, await readSettingsFile()), imported.settings,
+      CORE_SENSITIVE_SETTINGS.concat(pluginManager.getSensitiveSettings(), listed.watched));
 
     // Plugin data in the file (saved notes, say) is added to what's here, never
     // replacing it; a checkbox in the prompt can leave it out.
     const dataLabels = Object.values(imported.pluginData).map((p) => p.label);
+    if (imported.openTabs.length) dataLabels.push("Open tabs");
     const from = [
       imported.appVersion ? "MSP++ " + imported.appVersion : "",
       imported.exportedAt && !isNaN(Date.parse(imported.exportedAt))
@@ -1994,7 +2119,7 @@ function registerIpcHandlers() {
         "This replaces your bookmarks, canned responses, home page and plugin settings. " +
         "API keys aren't in the file, so any keys saved on this PC are kept. " +
         (dataLabels.length
-          ? "The file also has " + listLabels(dataLabels) + ". If you import them they're added to what's on this PC; nothing here is replaced or deleted."
+          ? "The file also has " + listLabels(dataLabels) + ". If you import them they're added to what's on this PC."
           : "Notes, timers and other plugin data aren't changed.") +
         (sensitive.length
           ? "\n\nThe file also changes these. Only import them if you know where the file came from:\n" +
@@ -2010,30 +2135,40 @@ function registerIpcHandlers() {
     }
 
     return withSettingsLock(async () => {
-      const credentialFields = pluginManager.getCredentialFields();
-      // An export from 0.8.16 or older has the old side panel keys: turn them into
-      // pane settings before they are merged over the current ones.
-      if (imported.settings && typeof imported.settings === "object") PanelLayout.migrateLegacy(imported.settings);
-      const raw = settingsTransfer.mergeImportedSettings(await readSettingsFile(), imported.settings, credentialFields);
-      // An export from an older version gets the same upgrades as an old settings.json.
-      migrateCoreSettings(raw);
-      pluginManager.runMigrations(raw);
-      const merged = applySettingsDefaults(raw);
-      if (!validateSettings(merged) || !pluginManager.validatePluginSettings(merged)) {
-        console.warn("[Settings] Rejected invalid settings import");
-        return { success: false, error: "Some settings in the file aren't valid, so nothing was imported." };
-      }
-      const toSave = await pluginManager.transformSettingsForSave(merged);
-      if (!(await saveSettings(toSave))) return { success: false, error: SETTINGS_WRITE_ERROR };
+      const applied = await applyImportedSettings(imported.settings);
+      if (!applied.ok) return { success: false, error: applied.error };
+      const toSave = applied.toSave;
 
       const changes = settingsTransfer.pluginChanges(pluginManager.getPluginInfo(), imported.plugins);
       for (const c of changes) await pluginManager.setPluginEnabled(c.id, c.enabled);
 
       let dataMessages = [];
+      let staged = false;
       if (importData) {
+        // Data a plugin's page holds in memory (timers, say) waits for the next
+        // start, so it isn't saved over; the rest is imported now.
+        const later = new Set(pluginManager.getTransferProviders().filter((p) => p.applyAtStart).map((p) => p.id));
         const byId = {};
-        for (const [id, part] of Object.entries(imported.pluginData)) byId[id] = part.data;
+        const waiting = {};
+        for (const [id, part] of Object.entries(imported.pluginData)) {
+          if (later.has(id)) waiting[id] = part;
+          else byId[id] = part.data;
+        }
         dataMessages = settingsTransfer.describeDataImport(await pluginManager.importTransferData(byId), imported.pluginData);
+        const labels = Object.values(waiting).map((p) => p.label);
+        if (imported.openTabs.length) labels.push("Open tabs");
+        if (labels.length) {
+          try {
+            const replaced = await pendingImportStore().stage({ pluginData: waiting, openTabs: imported.openTabs });
+            staged = true;
+            if (replaced.length) dataMessages.push("This replaces the " + listLabels(replaced) + " still waiting from an earlier import.");
+            const words = listLabels(labels);
+            dataMessages.push(words.charAt(0).toUpperCase() + words.slice(1) + " will be added when MSP++ restarts.");
+          } catch (err) {
+            console.error("[Import] Couldn't save the data for the next start:", err);
+            dataMessages.push("Couldn't import " + listLabels(labels) + ".");
+          }
+        }
       }
 
       const publicSettings = toPublicSettings(toSave);
@@ -2043,7 +2178,7 @@ function registerIpcHandlers() {
       electron.BrowserWindow.getAllWindows().forEach((win) => {
         if (!win.isDestroyed()) win.webContents.send("settings-changed", publicSettings);
       });
-      return { success: true, restartNeeded: changes.some((c) => c.installed), dataMessages };
+      return { success: true, restartNeeded: staged || changes.some((c) => c.installed), dataMessages };
     });
   });
 
@@ -2222,6 +2357,193 @@ function registerIpcHandlers() {
     }
     return result;
   });
+  // "Import settings from backup" on the first-run picker. The backup stays
+  // here; the page gets a summary of it.
+  const setupOpen = (event) => Boolean(fromMainWindow(event) && pluginDirectory && pluginSetup.active);
+
+  // Drops the downloads this restore staged (not plugins added from a file).
+  function cancelRestoreDownloads(keep = []) {
+    const restore = pluginSetup.restore;
+    if (!restore) return;
+    for (const id of Array.from(restore.staged)) {
+      if (keep.includes(id)) continue;
+      pluginDirectory.cancel(id);
+      restore.staged.delete(id);
+    }
+  }
+
+  electron.ipcMain.handle("plugin-setup-restore-pick", async (event, payload) => {
+    if (!setupOpen(event)) return { success: false, error: "Not available" };
+    // retry: the directory couldn't be reached last time; keep the chosen file.
+    if (!(payload && payload.retry === true && pluginSetup.restore)) {
+      const picked = await electron.dialog.showOpenDialog(mainWindow, {
+        title: "Import Settings From Backup",
+        filters: [{ name: "MSP++ settings", extensions: ["json"] }],
+        properties: ["openFile"],
+        buttonLabel: "Open",
+      });
+      if (picked.canceled || !picked.filePaths.length) return { cancelled: true };
+      const parsed = await readBackupFile(picked.filePaths[0]);
+      if (!parsed.ok) return { success: false, error: parsed.error };
+      cancelRestoreDownloads();
+      pluginSetup.restore = { data: parsed.data, plan: [], staged: new Set() };
+    }
+    const restore = pluginSetup.restore;
+    const state = await pluginDirectory.refresh();
+    if (state.error && !state.plugins.length) return { success: false, offline: true, error: state.error };
+    restore.plan = SetupRestore.planPlugins(restore.data, state.plugins, pluginManager.getPluginInfo());
+    const data = Object.entries(restore.data.pluginData).map(([id, part]) => ({ id, label: part.label }));
+    return {
+      success: true,
+      exportedAt: restore.data.exportedAt,
+      appVersion: restore.data.appVersion,
+      plugins: restore.plan,
+      data,
+      openTabs: restore.data.openTabs.length,
+    };
+  });
+
+  electron.ipcMain.handle("plugin-setup-restore-run", async (event, payload) => {
+    if (!setupOpen(event) || !pluginSetup.restore || pluginSetup.restore.running) return { success: false, error: "Not available" };
+    const restore = pluginSetup.restore;
+    restore.running = true;
+    try {
+      return await runRestore(restore, payload || {});
+    } catch (err) {
+      console.error("[Import] Restore failed:", err);
+      return { success: false, error: "The backup couldn't be restored: " + (err.message || String(err)) };
+    } finally {
+      restore.running = false;
+    }
+  });
+
+  async function runRestore(restore, payload) {
+    const userData = electron.app.getPath("userData");
+    const ids = SetupRestore.installable(restore.plan, payload.pluginIds);
+    cancelRestoreDownloads(ids);
+    const stagedVersion = () => PluginDirectory.readPending(userData).install;
+    // "Continue without them" doesn't download again.
+    if (ids.length && payload.skipFailed !== true) {
+      // A retry downloads only what isn't staged yet.
+      const pending = stagedVersion();
+      const offered = new Map(pluginDirectory.getState().plugins.map((p) => [p.id, p]));
+      const todo = ids.filter((id) => !pending[id] || pending[id].version !== (offered.get(id) || {}).version);
+      if (todo.length) {
+        const before = new Set(Object.keys(pending));
+        const result = await pluginDirectory.install(todo);
+        for (const id of Object.keys(stagedVersion())) if (!before.has(id)) restore.staged.add(id);
+        if (!result.success) {
+          const have = stagedVersion();
+          const failed = restore.plan.filter((r) => ids.includes(r.installId) && !have[r.installId]).map((r) => r.name);
+          return { success: false, failed, error: result.error };
+        }
+      }
+    }
+    const pending = stagedVersion();
+    const coming = Object.keys(pending);
+
+    // Settings that redirect pages are named first, as Import Settings does. The
+    // plugins aren't loaded yet, so their manifests are read from the download.
+    // The directory's list covers plugins that aren't being installed, so a
+    // backup can't quietly set something that takes effect when one is added.
+    const listed = directorySensitiveSettings();
+    const watched = CORE_SENSITIVE_SETTINGS.concat(pluginManager.getSensitiveSettings(), listed.watched);
+    const credentials = pluginManager.getCredentialFields().slice();
+    // A new PC has none of these saved yet, so a value that's just the default
+    // isn't a change worth asking about.
+    const defaults = Object.assign(listed.defaults, DEFAULT_SETTINGS, pluginManager.getPluginDefaultSettings());
+    for (const id of coming) {
+      const dir = path.join(userData, PluginDirectory.INSTALLED_DIR, PluginDirectory.PENDING_DIR, id);
+      let manifest;
+      try {
+        manifest = JSON.parse(await fsp.readFile(path.join(dir, "manifest.json"), "utf-8"));
+      } catch { continue; }
+      Object.assign(defaults, stagedDefaults(dir, manifest));
+      watched.push(...pluginManager.parseSensitiveSettings(manifest));
+      for (const name of Array.isArray(manifest.credentials) ? manifest.credentials : []) {
+        if (typeof name === "string" && name) credentials.push({ plain: name });
+      }
+    }
+    const settings = {};
+    for (const [key, value] of Object.entries(restore.data.settings)) {
+      if (!settingsTransfer.isSecretKey(key, credentials)) settings[key] = value;
+    }
+    const sensitive = settingsTransfer.sensitiveChanges(
+      Object.assign(defaults, await readSettingsFile()), settings, watched);
+    if (sensitive.length) {
+      const answer = await electron.dialog.showMessageBox(mainWindow, {
+        type: "warning",
+        buttons: ["Import All", "Import Without These", "Cancel"],
+        defaultId: 1,
+        cancelId: 2,
+        noLink: true,
+        title: "Import Settings",
+        message: "Restore these settings too?",
+        detail: "The file changes these. Only import them if you know where the file came from:\n" +
+          sensitive.map((c) => "• " + c.label + ": " + c.display).join("\n"),
+      });
+      if (answer.response === 2) return { cancelled: true };
+      if (answer.response === 1) for (const c of sensitive) delete settings[c.key];
+    }
+
+    const dataIds = Array.isArray(payload.dataIds) ? payload.dataIds : [];
+    const pluginData = {};
+    for (const [id, part] of Object.entries(restore.data.pluginData)) {
+      if (dataIds.includes(id)) pluginData[id] = part;
+    }
+    const store = pendingImportStore();
+    await store.stage({
+      settings,
+      pluginDetails: restore.data.pluginDetails,
+      openTabs: payload.openTabs === true ? restore.data.openTabs : [],
+      pluginData,
+    }, { replace: true });
+    // If what follows fails, nothing must be left to apply at the next start.
+    try {
+      // Plugins that were off stay off at the restart.
+      for (const [id, enabled] of Object.entries(SetupRestore.enabledStates(restore.plan, coming))) {
+        await pluginManager.setPluginEnabled(id, enabled);
+      }
+      // The backup says which plugins were in use, so the next start doesn't
+      // offer any that moved out of the app and weren't in it.
+      pluginDirectory.dismissMoved(await movedPluginIds());
+      const offered = pluginDirectory.getState().plugins;
+      const hasSite = pluginManager.getPluginInfo().some(SetupRestore.isSite) ||
+        offered.some((p) => coming.includes(p.id) && SetupRestore.isSite(p));
+      if (!hasSite) PluginDirectory.writeSetupState(userData, { dontAsk: true });
+    } catch (err) {
+      store.clear();
+      throw err;
+    }
+    pluginSetup.active = false;
+    setTimeout(() => {
+      electron.app.relaunch();
+      electron.app.quit();
+    }, 1200);
+    return { success: true };
+  }
+
+  // The defaultSettings of a downloaded plugin that hasn't loaded yet. The
+  // package matched the directory's checksum and loads at the restart anyway.
+  function stagedDefaults(dir, manifest) {
+    const main = path.resolve(dir, String(manifest.main || ""));
+    if (!manifest.main || !main.startsWith(dir + path.sep)) return {};
+    try {
+      return Object.assign({}, require(main).defaultSettings);
+    } catch (err) {
+      console.warn("[Import] Couldn't read the default settings of " + manifest.id + ":", err.message);
+      return {};
+    }
+  }
+
+  // "Back" from the restore screen.
+  electron.ipcMain.handle("plugin-setup-restore-cancel", (event) => {
+    if (!setupOpen(event) || (pluginSetup.restore && pluginSetup.restore.running)) return false;
+    cancelRestoreDownloads();
+    pluginSetup.restore = null;
+    return true;
+  });
+
   // A file staged from the picker ("Install from file…") is applied by restarting.
   electron.ipcMain.handle("plugin-setup-restart", (event) => {
     if (!fromMainWindow(event) || !pluginSetup.active) return false;
@@ -2235,6 +2557,8 @@ function registerIpcHandlers() {
     if (payload && payload.dontAsk === true) {
       PluginDirectory.writeSetupState(electron.app.getPath("userData"), { dontAsk: true });
     }
+    cancelRestoreDownloads();
+    pluginSetup.restore = null;
     pluginSetup.active = false;
     // Skipped: plugins that were in use can still be reinstalled from the notification.
     pluginDirectory.setMoved(pluginSetup.movedOffer);
@@ -2635,8 +2959,11 @@ electron.app.whenReady().then(async () => {
     await saveSettings(effectiveRaw);
   }
 
-  const initialSettings = applySettingsDefaults(effectiveRaw);
+  let initialSettings = applySettingsDefaults(effectiveRaw);
   pluginManager.updateSettings(initialSettings);
+  const restored = await applyStagedImport(initialSettings);
+  initialSettings = restored.settings;
+  restoreReport = restored.report;
   applyCoreWindowSettings(initialSettings);
 
   // Sign-ins of profiles deleted last time are wiped before anything can use them.
@@ -2714,7 +3041,8 @@ electron.app.whenReady().then(async () => {
 
   registerIpcHandlers();
   registerProfileIpcHandlers();
-  startHidden = await decideStartHidden(initialSettings);
+  // A restore's result is shown in the window, so it isn't started hidden.
+  startHidden = restoreReport ? false : await decideStartHidden(initialSettings);
   createWindow();
   updater.start();
   startPluginDirectory();

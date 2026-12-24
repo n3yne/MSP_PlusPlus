@@ -130,7 +130,7 @@ Tick **Include password vault** in **Settings → Backup & Help → Move Setting
 
 - **Unlock the vault first.** If it's locked, the rest is still exported, and a notification says why the vault was left out.
 - The vault goes in **still encrypted**, exactly as it is on disk. It opens with the master password it had when exported, or with a registered security key. Anyone who gets the export file can try to guess that password, so keep the file somewhere safe.
-- On the other PC, install Password Vault first, restart MSP++, then **Import Settings…** and leave the import box ticked.
+- On a new PC (MSP++ 0.9.2 or later), pick **[Import settings from backup…](../getting-started.md#first-start-choose-your-plugins)** on the first-start screen: it installs Password Vault and adds the vault. Otherwise, install Password Vault first, restart MSP++, then **Import Settings…** and leave the import box ticked.
 - **A vault already on that PC is never replaced or merged.** To use the one in the file, delete that PC's vault (⚙ in the Vault tab), then import again. It also isn't restored while only that PC's `vault.json.bak` is left; move that file away first.
 - Windows Hello doesn't move to another PC. Unlock with the master password, then turn Windows Hello off and on again in the vault's settings.
 

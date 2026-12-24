@@ -8,6 +8,7 @@
 const fs = require("fs");
 const fsp = require("fs/promises");
 const path = require("path");
+const transfer = require("./transfer");
 
 const MAX_TIMERS = 200;
 const MAX_TEXT = 300;
@@ -199,6 +200,23 @@ module.exports = {
     api.handle("load", async function () {
       return readSync();
     });
+
+    // Settings > Export Settings (app 0.9.2+). Only there: on an older app the
+    // import would run under the open window, which would save over it.
+    if (api.transferAtStart === true) {
+      api.registerTransferData({
+        label: "Timers and time log",
+        applyAtStart: true,
+        onByDefault: true,
+        exportData: () => transfer.exportData(readSync()),
+        importData: async (data) => {
+          const merged = transfer.merge(readSync(), data, sanitizeStore);
+          saveGen++;
+          if (!(await writeAsync(merged.store))) throw new Error("they couldn't be saved to disk.");
+          return merged.message;
+        },
+      });
+    }
 
     api.handle("save", async function (data) {
       const store = sanitizeStore(data);

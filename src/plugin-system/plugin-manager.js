@@ -491,13 +491,21 @@ function buildPluginApi(pluginId, ipcMain) {
     // can hold; importData(data) gets it back on the other PC (it must check
     // everything: the file may have been edited) and returns a short sentence
     // saying what it did. One registration per plugin; a later call replaces it.
+    //   applyAtStart  import at the next start, before the main window opens (for
+    //                 data a page script holds in memory and would save over).
+    //                 Only register with it when api.transferAtStart is true.
+    //   onByDefault   ticked on export unless the person unticks it.
+    transferAtStart: true,
     registerTransferData(opts) {
       const label = opts && typeof opts.label === "string" ? opts.label.trim().slice(0, 60) : "";
       if (!label || typeof opts.exportData !== "function" || typeof opts.importData !== "function") {
         console.warn(`[Plugin:${pluginId}] registerTransferData: needs a label, exportData and importData`);
         return;
       }
-      _transferProviders.set(pluginId, { label, exportData: opts.exportData, importData: opts.importData });
+      _transferProviders.set(pluginId, {
+        label, exportData: opts.exportData, importData: opts.importData,
+        applyAtStart: opts.applyAtStart === true, onByDefault: opts.onByDefault === true,
+      });
     },
 
     registerSettingsTransformer(fn) {
@@ -603,13 +611,9 @@ async function loadPlugin(pluginDir, source, ipcMain) {
     }
   }
 
-  const sensitive = manifest.sensitiveSettings;
-  if (sensitive && typeof sensitive === "object" && !Array.isArray(sensitive)) {
-    for (const [key, label] of Object.entries(sensitive).slice(0, MAX_SENSITIVE_SETTINGS)) {
-      if (!/^[a-z][A-Za-z0-9]{0,60}$/.test(key) || typeof label !== "string" || !label.trim()) continue;
-      if (_sensitiveSettings.some(x => x.key === key)) continue;
-      _sensitiveSettings.push({ key, label: label.trim().slice(0, 80), pluginId: id });
-    }
+  for (const s of parseSensitiveSettings(manifest)) {
+    if (_sensitiveSettings.some(x => x.key === s.key)) continue;
+    _sensitiveSettings.push(Object.assign(s, { pluginId: id }));
   }
 
   if (!enabled) {
@@ -925,14 +929,29 @@ function getCredentialFields() {
   return _credentialFields.map(c => Object.assign({}, c, { bindings: bindingsOf(c) }));
 }
 
+// A manifest's "sensitiveSettings" as [{ key, label }], checked.
+function parseSensitiveSettings(manifest) {
+  const sensitive = manifest && manifest.sensitiveSettings;
+  if (!sensitive || typeof sensitive !== "object" || Array.isArray(sensitive)) return [];
+  const out = [];
+  for (const [key, label] of Object.entries(sensitive).slice(0, MAX_SENSITIVE_SETTINGS)) {
+    if (!/^[a-z][A-Za-z0-9]{0,60}$/.test(key) || typeof label !== "string" || !label.trim()) continue;
+    out.push({ key, label: label.trim().slice(0, 80) });
+  }
+  return out;
+}
+
 // [{ key, label, pluginId }] from manifests' "sensitiveSettings" (disabled plugins included).
 function getSensitiveSettings() {
   return _sensitiveSettings.map(x => Object.assign({}, x));
 }
 
-// [{ id, label }]: the plugin data a settings export can include (api.registerTransferData).
+// [{ id, label, applyAtStart, onByDefault }]: the plugin data a settings export
+// can include (api.registerTransferData).
 function getTransferProviders() {
-  return [..._transferProviders].map(([id, p]) => ({ id, label: p.label }));
+  return [..._transferProviders].map(([id, p]) => ({
+    id, label: p.label, applyAtStart: p.applyAtStart, onByDefault: p.onByDefault,
+  }));
 }
 
 // { [pluginId]: data } for the chosen plugins. A plugin whose export fails is
@@ -955,7 +974,9 @@ async function exportTransferData(ids) {
 
 // Hands each plugin its part of an imported file. Returns [{ id, label, ok, message }],
 // one per part of the file; a plugin that isn't on here gets ok: false.
-async function importTransferData(dataById) {
+// timeoutMs (used at startup) reports a plugin that takes longer as failed and
+// carries on, so one plugin can't keep the window from opening.
+async function importTransferData(dataById, { timeoutMs = 0 } = {}) {
   const results = [];
   for (const [id, payload] of Object.entries(dataById || {})) {
     const p = _transferProviders.get(id);
@@ -964,7 +985,7 @@ async function importTransferData(dataById) {
       continue;
     }
     try {
-      const message = await p.importData(payload);
+      const message = await withTimeout(p.importData(payload), timeoutMs);
       results.push({ id, label: p.label, ok: true, message: typeof message === "string" ? message.slice(0, 300) : "" });
     } catch (err) {
       console.error(`[PluginManager] Plugin "${id}" importData threw:`, err);
@@ -972,6 +993,15 @@ async function importTransferData(dataById) {
     }
   }
   return results;
+}
+
+function withTimeout(value, ms) {
+  if (!ms) return Promise.resolve(value);
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("it took too long.")), ms);
+  });
+  return Promise.race([Promise.resolve(value), limit]).finally(() => clearTimeout(timer));
 }
 
 function getPluginDefaultSettings() {
@@ -1022,6 +1052,7 @@ module.exports = {
   transformSettingsForSave,
   getCredentialFields,
   getSensitiveSettings,
+  parseSensitiveSettings,
   getTransferProviders,
   exportTransferData,
   importTransferData,

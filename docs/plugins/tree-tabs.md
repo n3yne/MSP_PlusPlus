@@ -28,6 +28,8 @@ Shows your open tabs as a tree in the side panel: named groups, tabs under a mas
 
 `plugins\tree-tabs\tree.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id). The last good save is also kept as `tree.json.bak`. If the file is damaged, MSP++ keeps a copy of it (`tree.corrupt-<time>.json`) and restores the tree from the backup instead of starting empty.
 
+With app 0.9.2+ and Tree Style Tabs 0.9.1.0+, [Export Settings](../settings.md#move-settings-to-another-pc) includes the tree (**Include tab tree**, ticked by default). Also tick **Include open tabs**, or only empty groups come back. The imported tree is used only if this PC's tree has no groups or nesting.
+
 ## Limits and known issues
 
 - The tree is a view in the side panel; the tab bar keeps its own order.

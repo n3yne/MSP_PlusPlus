@@ -38,6 +38,8 @@ The first check runs about 15 seconds after MSP++ starts.
 
 `plugins\ticket-notifications\state.json` in the [data folder](../data-files.md#plugin-data-datapluginsplugin-id): which tickets and updates have already been seen. The last good save is also kept as `state.json.bak`. If the file is damaged, MSP++ keeps a copy of it (`state.corrupt-<time>.json`) and uses the backup, so replies you have already seen aren't announced again.
 
+With app 0.9.2+ and Ticket Notifications 0.9.1.0+, [Export Settings](../settings.md#move-settings-to-another-pc) includes which replies you've already seen (**Include seen ticket notifications**, ticked by default). A new PC then doesn't announce them again. If the PC already watches a different agent, its list is left alone.
+
 ## Limits and known issues
 
 - Freshservice only. Tickets count as yours when you're the assigned agent, not when you're in the assigned group.

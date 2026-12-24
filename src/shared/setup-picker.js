@@ -77,7 +77,39 @@
     }).filter(Boolean);
   }
 
-  const api = { buildChoices: buildChoices, toggle: toggle, requiredNames: requiredNames };
+  // What the restore screen lists, from the plugin rows of a backup
+  // (setup-restore.js planPlugins): the ones to install (one per plugin, all
+  // ticked), those already here, and those that can't be installed, with why.
+  function restoreChoices(rows) {
+    const entries = [];
+    const here = [];
+    const unavailable = [];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (r.status === "installed") {
+        here.push(r.name);
+      } else if (r.status === "missing") {
+        unavailable.push({ name: r.name, reason: r.source === "imported"
+          ? "it was added from a file, so add it again by hand"
+          : "it isn't in the plugin directory" });
+      } else if (r.status === "incompatible") {
+        unavailable.push({ name: r.name, reason: "it needs a newer version of MSP++" +
+          (r.minAppVersion ? " (" + r.minAppVersion + ")" : "") });
+      } else {
+        let e = entries.find(function (x) { return x.id === r.installId; });
+        if (!e) {
+          e = { id: r.installId, name: r.name, version: r.version, stage: r.stage, description: r.description,
+            requires: r.requires, site: r.site, compatible: true, notes: [] };
+          entries.push(e);
+        }
+        if (r.status === "replaced") e.notes.push("Replaces " + r.replacedName);
+        if (!r.enabled) e.notes.push("Was turned off, so it stays off");
+      }
+    }
+    const selected = closeOver(new Set(entries.map(function (e) { return e.id; })), entries);
+    return { entries: entries, here: here, unavailable: unavailable, selected: selected };
+  }
+
+  const api = { buildChoices: buildChoices, toggle: toggle, requiredNames: requiredNames, restoreChoices: restoreChoices };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;
@@ -111,6 +143,13 @@
   const btnSkip = document.getElementById("plugin-setup-skip");
   const btnFile = document.getElementById("plugin-setup-file");
   const dontAsk = document.getElementById("plugin-setup-dont-ask");
+  const restoreBar = document.getElementById("plugin-setup-restore-bar");
+  const btnRestore = document.getElementById("plugin-setup-restore");
+  const btnBack = document.getElementById("plugin-setup-back");
+  const btnRun = document.getElementById("plugin-setup-run");
+  const btnContinue = document.getElementById("plugin-setup-continue");
+  const title = document.getElementById("plugin-setup-title");
+  let restore = null; // the restore screen, while it's open
 
   function setMessage(text, kind) {
     message.textContent = text || "";
@@ -124,6 +163,7 @@
     btnInstall.disabled = busy || (n === 0 && imported.length === 0);
     btnSkip.disabled = busy;
     btnFile.disabled = busy;
+    btnRestore.disabled = busy;
     const siteTicked = entries.some(function (p) { return (p.site === true || p.category === "Sites") && selected.has(p.id); });
     if (!busy && !message.classList.contains("error")) {
       if (imported.length) setMessage("Imported " + imported.join(", ") + ". It loads when MSP++ restarts.");
@@ -132,18 +172,20 @@
     }
   }
 
-  function row(p) {
+  function checkRow(checked, disabled, onChange) {
     const label = el("label", "plugin-setup-row");
     const box = document.createElement("input");
     box.type = "checkbox";
-    box.checked = selected.has(p.id);
-    box.disabled = busy || p.compatible === false;
-    box.addEventListener("change", function () {
-      selected = toggle(selected, p.id, box.checked, entries);
-      if (message.classList.contains("error")) setMessage("");
-      render();
-    });
+    box.checked = checked;
+    box.disabled = disabled;
+    box.addEventListener("change", function () { onChange(box.checked); });
     label.appendChild(box);
+    return label;
+  }
+
+  // checked, onChange and list: the plugin screen's by default, or the restore screen's.
+  function row(p, checked, onChange, list) {
+    const label = checkRow(checked, busy || p.compatible === false, onChange);
     const text = el("span", "plugin-setup-text");
     const title = el("span", "plugin-setup-name", p.name);
     if (p.version) title.appendChild(el("span", "plugin-setup-version", " v" + p.version));
@@ -158,12 +200,13 @@
     }
     text.appendChild(title);
     if (p.description) text.appendChild(el("span", "plugin-setup-desc", p.description));
-    const needs = requiredNames(p, entries);
+    const needs = requiredNames(p, list);
     if (p.compatible === false) {
       text.appendChild(el("span", "plugin-setup-note", "Needs a newer version of MSP++" + (p.minAppVersion ? " (" + p.minAppVersion + ")" : "")));
     } else if (needs.length) {
       text.appendChild(el("span", "plugin-setup-note", "Also installs " + needs.join(", ")));
     }
+    for (const note of p.notes || []) text.appendChild(el("span", "plugin-setup-note", note));
     label.appendChild(text);
     return label;
   }
@@ -173,13 +216,20 @@
     const head = el("h3", "plugin-setup-heading", title);
     if (hint) head.appendChild(el("span", "plugin-setup-heading-hint", hint));
     wrap.appendChild(head);
-    for (const p of plugins) wrap.appendChild(row(p));
+    for (const p of plugins) {
+      wrap.appendChild(row(p, selected.has(p.id), function (on) {
+        selected = toggle(selected, p.id, on, entries);
+        if (message.classList.contains("error")) setMessage("");
+        render();
+      }, entries));
+    }
     return wrap;
   }
 
   let choices = null;
 
   function render() {
+    if (restore) return;
     body.replaceChildren();
     if (!choices) return;
     if (choices.sites.length) {
@@ -197,7 +247,7 @@
     body.replaceChildren(el("div", "plugin-setup-loading", text));
   }
 
-  function showOffline(error) {
+  function showOffline(error, onRetry) {
     body.replaceChildren();
     const box = el("div", "plugin-setup-offline");
     box.appendChild(el("p", "plugin-setup-offline-title", "Couldn't reach the plugin directory"));
@@ -209,7 +259,7 @@
       "You can also install a plugin from a .mspplugin file, or skip for now and install plugins later from Settings > Plugins > Browse."));
     const retry = el("button", "btn btn-primary", "Try again");
     retry.type = "button";
-    retry.addEventListener("click", load);
+    retry.addEventListener("click", onRetry || load);
     box.appendChild(retry);
     body.appendChild(box);
     updateFooter();
@@ -222,9 +272,11 @@
     try {
       state = await backup.refreshPluginSetup();
     } catch (err) {
-      showOffline(err && err.message);
+      if (!restore) showOffline(err && err.message);
       return;
     }
+    // The backup screen was opened meanwhile: Back loads this again.
+    if (restore) return;
     if (!state || (state.error && !(state.plugins || []).length)) {
       showOffline(state && state.error);
       return;
@@ -296,6 +348,150 @@
       setMessage((result && result.error) || "That file couldn't be imported.", "error");
     }
     if (choices) render(); else updateFooter();
+  });
+
+  // ==================== Import settings from backup ====================
+
+  function showMode(restoring) {
+    title.textContent = restoring ? "Restore from backup" : "Choose your plugins";
+    restoreBar.hidden = restoring;
+    intro.hidden = restoring;
+    for (const e of [btnInstall, btnSkip, btnFile, dontAsk.parentElement]) e.hidden = restoring;
+    btnBack.hidden = !restoring;
+    btnRun.hidden = !restoring;
+    btnContinue.hidden = true;
+  }
+
+  function restoreButtons() {
+    btnBack.disabled = busy;
+    btnRun.disabled = busy || !restore || !restore.ready;
+    btnContinue.disabled = busy;
+  }
+
+  function renderRestore() {
+    body.replaceChildren();
+    const made = [];
+    if (restore.appVersion) made.push("MSP++ " + restore.appVersion);
+    if (restore.exportedAt && !isNaN(Date.parse(restore.exportedAt))) made.push("on " + new Date(restore.exportedAt).toLocaleString());
+    body.appendChild(el("p", "plugin-setup-intro",
+      (made.length ? "Backup from " + made.join(" ") + ". " : "") +
+      "Your settings are restored, the ticked plugins are installed and MSP++ restarts."));
+    const c = restore.choices;
+    if (c.entries.length) {
+      const wrap = el("section", "plugin-setup-section");
+      wrap.appendChild(el("h3", "plugin-setup-heading", "Plugins to install"));
+      for (const p of c.entries) {
+        wrap.appendChild(row(p, restore.selected.has(p.id), function (on) {
+          restore.selected = toggle(restore.selected, p.id, on, c.entries);
+          restore.failed = false;
+          setMessage("");
+          renderRestore();
+        }, c.entries));
+      }
+      body.appendChild(wrap);
+    }
+    if (c.here.length) body.appendChild(el("p", "plugin-setup-intro", "Already installed: " + c.here.join(", ") + "."));
+    for (const u of c.unavailable) {
+      body.appendChild(el("p", "plugin-setup-note", u.name + " won't be installed: " + u.reason + "."));
+    }
+    if (restore.data.length) {
+      const wrap = el("section", "plugin-setup-section");
+      wrap.appendChild(el("h3", "plugin-setup-heading", "Data in the backup"));
+      for (const d of restore.data) {
+        const label = checkRow(restore.wanted.has(d.id), busy, function (on) {
+          if (on) restore.wanted.add(d.id); else restore.wanted.delete(d.id);
+        });
+        label.appendChild(el("span", "plugin-setup-text", d.label));
+        wrap.appendChild(label);
+      }
+      body.appendChild(wrap);
+    }
+    btnContinue.hidden = !restore.failed;
+    btnRun.textContent = restore.failed ? "Try again" : "Restore and restart";
+    restoreButtons();
+  }
+
+  const OPEN_TABS = ":open-tabs"; // not a plugin id
+
+  async function pickBackup(retry) {
+    if (busy) return;
+    setBusy(true);
+    if (restore) restoreButtons();
+    let result;
+    try {
+      result = await backup.pickSetupBackup(retry);
+    } catch (err) {
+      result = { success: false, error: (err && err.message) || String(err) };
+    }
+    setBusy(false);
+    if (!result || result.cancelled) return;
+    if (result.offline) {
+      restore = { ready: false };
+      showMode(true);
+      showOffline(result.error, function () { pickBackup(true); });
+      setMessage("");
+      restoreButtons();
+      return;
+    }
+    if (!result.success) {
+      setMessage(result.error || "That file couldn't be read.", "error");
+      return;
+    }
+    const c = restoreChoices(result.plugins);
+    const data = (result.openTabs ? [{ id: OPEN_TABS, label: "Open tabs" }] : []).concat(result.data || []);
+    restore = {
+      ready: true, failed: false, choices: c, selected: c.selected, data: data,
+      wanted: new Set(data.map(function (d) { return d.id; })),
+      appVersion: result.appVersion, exportedAt: result.exportedAt,
+    };
+    setMessage("");
+    showMode(true);
+    renderRestore();
+  }
+
+  async function runRestore(skipFailed) {
+    if (busy || !restore || !restore.ready) return;
+    busy = true;
+    for (const box of body.querySelectorAll("input[type=checkbox]")) box.disabled = true;
+    restoreButtons();
+    setMessage("Restoring…");
+    let result;
+    try {
+      result = await backup.restoreSetupBackup({
+        pluginIds: Array.from(restore.selected),
+        dataIds: Array.from(restore.wanted).filter(function (id) { return id !== OPEN_TABS; }),
+        openTabs: restore.wanted.has(OPEN_TABS),
+        skipFailed: skipFailed === true,
+      });
+    } catch (err) {
+      result = { success: false, error: (err && err.message) || String(err) };
+    }
+    if (result && result.success) {
+      setMessage("Restored. Restarting MSP++…", "ok");
+      return; // main.js restarts the app
+    }
+    busy = false;
+    if (result && result.cancelled) {
+      setMessage("Nothing was restored.");
+    } else {
+      restore.failed = Boolean(result && result.failed && result.failed.length);
+      setMessage(restore.failed
+        ? "Couldn't download " + result.failed.join(", ") + ". " + (result.error || "") + " Nothing has been restored yet."
+        : (result && result.error) || "The backup couldn't be restored.", "error");
+    }
+    renderRestore();
+  }
+
+  btnRestore.addEventListener("click", function () { pickBackup(false); });
+  btnRun.addEventListener("click", function () { runRestore(false); });
+  btnContinue.addEventListener("click", function () { runRestore(true); });
+  btnBack.addEventListener("click", async function () {
+    if (busy) return;
+    try { await backup.cancelSetupBackup(); } catch { /* nothing was staged */ }
+    restore = null;
+    setMessage("");
+    showMode(false);
+    if (choices) render(); else load();
   });
 
   async function start() {

@@ -147,8 +147,17 @@
     const watched = settings.ticketNotifyWatched === false
       ? { tickets: [] }
       : await readWatched(deps.invoke, sinceMs);
-    // A ticket can be both assigned to you and watched.
-    const byId = new Map(list.tickets.concat(watched.tickets).map(function (t) { return [t.id, t]; }));
+    // A ticket can be both assigned to you and watched; it counts as yours. The
+    // two lists can disagree (search lags), so keep the newer copy.
+    const byId = new Map(list.tickets.map(function (t) { return [t.id, t]; }));
+    for (const t of watched.tickets) {
+      const mine = byId.get(t.id);
+      if (!mine) {
+        byId.set(t.id, Object.assign({}, t, { watched: Number(t.responderId) !== Number(agentId) }));
+      } else if (Date.parse(t.updatedAt) > Date.parse(mine.updatedAt)) {
+        byId.set(t.id, t);
+      }
+    }
 
     // Oldest first, so a check that stops early can carry on from there next time.
     const updated = Array.from(byId.values())
@@ -312,7 +321,9 @@
   function popup(text, tag, onClick) {
     if (typeof Notification !== "function") return;
     try {
-      const n = new Notification(text.title, { body: text.body, tag, silent: settings().ticketNotifySound === false });
+      // With app sounds (0.9.3+) the app plays the sound, so the popup is silent.
+      const silent = Boolean(pluginAPI.ui.notificationSounds) || settings().ticketNotifySound === false;
+      const n = new Notification(text.title, { body: text.body, tag, silent });
       n.onclick = function () {
         focusWindow();
         if (onClick) onClick();
@@ -327,7 +338,9 @@
     const s = settings();
     const looking = document.hasFocus() ? activeTicketId() : null;
     const popups = [];
-    for (const n of notifications) {
+    // Your own tickets first: only the first sound of a burst plays.
+    const mineFirst = notifications.slice().sort(function (a, b) { return Number(!!a.ticket.watched) - Number(!!b.ticket.watched); });
+    for (const n of mineFirst) {
       const id = n.ticket.id;
       const text = describe(n.ticket, n.replies);
       pluginAPI.ui.notify({
@@ -335,6 +348,8 @@
         title: text.title,
         desc: text.body,
         action: { label: "Open ticket", onClick: function () { openTicket(id); } },
+        sound: PLUGIN_ID + (n.ticket.watched ? ":watched-reply" : ":reply"),
+        quiet: looking === id,
       });
       // No popup for the ticket you're looking at right now.
       if (looking !== id) popups.push({ id, text });

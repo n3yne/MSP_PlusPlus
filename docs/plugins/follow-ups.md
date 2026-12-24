@@ -21,7 +21,7 @@ Set a reminder on a ticket and get a desktop alert when it's time to come back t
 | Setting | What it does | Default |
 |---|---|---|
 | Show a desktop alert when a reminder is due | Windows notification as well as the bell. | On |
-| Play the notification sound | Sound with the desktop alert. | On |
+| Play the notification sound | Older apps only: sound with the desktop alert. With app 0.9.3+ and Follow-up Reminders 0.9.2.0+, pick the sound in [Settings → Notifications](../settings.md#notifications) instead. It plays with desktop alerts off too. | On |
 | "Tomorrow" and "Monday" mean | The time used by those choices, 6 to 11 AM. | 9:00 AM |
 | Send a test alert | Checks that Windows shows MSP++ notifications. | – |
 

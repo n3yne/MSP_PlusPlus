@@ -1,7 +1,7 @@
 {
   "id": "ticket-notifications",
   "name": "Ticket Notifications",
-  "version": "0.9.2.1",
+  "version": "0.9.2.2",
   "stage": "beta",
   "distribution": "directory",
   "description": "Desktop notifications when a Freshservice ticket assigned to you, or one you watch, gets a new reply, checked through the Freshservice API.",
@@ -10,5 +10,9 @@
   "main": "main.js",
   "renderer": "renderer.js",
   "settings": "settings.js",
-  "minAppVersion": "0.8.7"
+  "minAppVersion": "0.8.7",
+  "notificationSounds": [
+    { "id": "reply", "label": "New reply on your ticket", "default": "chime", "offSetting": "ticketNotifySound" },
+    { "id": "watched-reply", "label": "New reply on a ticket you watch", "default": "chime", "offSetting": "ticketNotifySound" }
+  ]
 }

@@ -71,7 +71,7 @@
       '    <span class="settings-toggle-label">Expand in any web page, not just ticket sites</span>' +
       "  </label>" +
       '  <p class="settings-description settings-description-field">Typing a trigger at the end of a word swaps it for the reply. ' +
-      "    It only watches the tab for triggers and never keeps what you type. Off-site expansion is off by default.</p>" +
+      "    It only watches for triggers and never keeps what you type. It also works in the Notes tab. Off-site expansion is off by default.</p>" +
       "</div>" +
       '<div class="settings-section">' +
       '  <h3 class="settings-section-title">Placeholders</h3>' +

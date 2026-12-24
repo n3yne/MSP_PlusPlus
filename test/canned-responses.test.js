@@ -390,6 +390,59 @@ describe("canned-responses text expander", () => {
   });
 });
 
+// The app's own editors (the Notes tab): the renderer runs as it does in the
+// main window, with a text area standing in for the editor.
+describe("canned-responses expander in the Notes tab", () => {
+  function start(settings) {
+    const listeners = [];
+    const stub = () => ({ addEventListener() {}, appendChild() {}, setAttribute() {}, querySelectorAll: () => [],
+      querySelector: stub, classList: { add() {}, toggle() {} }, dataset: {}, value: "" });
+    const editor = {
+      tagName: "TEXTAREA", value: "", selectionStart: 0, selectionEnd: 0, marked: true,
+      closest(sel) { return this.marked && sel === "[data-text-expand]" ? this : null; },
+      setRangeText(text, s, e) {
+        this.value = this.value.slice(0, s) + text + this.value.slice(e);
+        this.selectionStart = this.selectionEnd = s + text.length;
+      },
+      dispatchEvent() {},
+    };
+    const document = { activeElement: editor, createElement: stub, addEventListener: (type, fn) => listeners.push({ type, fn }) };
+    const pluginAPI = {
+      getSettings: () => Object.assign({ cannedResponses: [ok({ trigger: ";vpn", body: "Restart the VPN." })] }, settings),
+      ui: { addSidePanelTab: () => ({ element: stub(), onShow() {} }) },
+      events: { on() {} },
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../plugins/canned-responses/renderer.js"), "utf8"),
+      { window: { pluginAPI }, document, Event: class {}, console });
+    async function type(text, over) {
+      editor.value = text;
+      editor.selectionStart = editor.selectionEnd = text.length;
+      listeners.filter((l) => l.type === "input").forEach((l) => l.fn(Object.assign({ isTrusted: true, inputType: "insertText", target: editor }, over)));
+      await new Promise((resolve) => setImmediate(resolve));
+      return editor.value;
+    }
+    return { editor, type };
+  }
+
+  test("expands a typed trigger in a marked editor, without a site plugin", async () => {
+    expect(await start().type("Hi ;vpn")).toBe("Hi Restart the VPN.");
+  });
+
+  test("leaves unmarked fields, pasted text and a switched-off expander alone", async () => {
+    const page = start();
+    page.editor.marked = false;
+    expect(await page.type("Hi ;vpn")).toBe("Hi ;vpn");
+    page.editor.marked = true;
+    expect(await page.type("Hi ;vpn", { inputType: "insertFromPaste" })).toBe("Hi ;vpn");
+    expect(await start({ cannedResponsesExpander: false }).type("Hi ;vpn")).toBe("Hi ;vpn");
+  });
+
+  test("Note Backup marks its editor", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../plugins/note-backup/renderer.js"), "utf8");
+    expect(src).toMatch(/id="note-content"\s+contenteditable="true"\s+data-text-expand/);
+  });
+});
+
 describe("canned-responses watcher injection (isolated world)", () => {
   function setup(wc) {
     const handlers = {};

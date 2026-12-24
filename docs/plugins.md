@@ -656,7 +656,7 @@ Read and write the note in the Notes tab. These calls are answered by the Note B
 | `notes.isAvailable()` | `boolean` | Whether a notes provider (Note Backup) is loaded |
 | `notes.onReady(fn)` | — | Calls `fn(provider)` once Note Backup has loaded, straight away if it already has. `provider.toolbar` is the editor toolbar and `provider.actionsRow` the row of sync buttons, for plugins that add their own controls next to them |
 | `notes.getContent()` | `string` | Current editor content as HTML |
-| `notes.setContent(html)` | — | Replace editor content and schedule an autosave |
+| `notes.setContent(html)` | — | Replace editor content, schedule an autosave and, with Live Sync on, push it to the open note field |
 | `notes.getTicketId()` | `string \| null` | Current ticket ID, or `null` if none set |
 | `notes.getPlainText()` | `string` | Editor content stripped of HTML tags |
 | `notes.registerProvider(impl)` | — | For a plugin that replaces Note Backup: registers the object that answers the calls above. Only one provider can register |

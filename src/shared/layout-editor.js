@@ -2,6 +2,9 @@
 // strip slots, then keep (Done) or throw away (Cancel) the changes. Only
 // predefined regions are editable; nothing is placed freely.
 //
+// Side panel tabs can also be dragged without Edit Mode: the drop is saved at once.
+// Bar strip slots move only in Edit Mode.
+//
 // The editor works on a draft copy of the layout settings (panel-layout.js,
 // LAYOUT_KEYS) and shows every change live through deps.previewLayout(), which
 // draws the layout without saving it. Done saves only the keys that changed;
@@ -17,6 +20,8 @@
 //                         allTabIds(), allSlotIds() }; items() is [{ id, el }] in
 //                         display order, el is what the user drags
 //   setEditing(on)      turn the page's editing look on or off
+//   setTabDragging(on)  show (or hide) every place a tab can be dropped while one is
+//                       dragged outside Edit Mode (optional)
 //   canUseSecondPanel() whether the window has room for a second side panel
 //   sidePanelOn()       whether the side panel is turned on in Settings
 (function (root) {
@@ -30,7 +35,7 @@
     let active = false;
     let snapshot = null;
     let draft = null;
-    let dragging = null; // { kind: "tab" | "slot", id }
+    let dragging = null; // { kind: "tab" | "slot", id, quick }; quick means outside Edit Mode
     let toolbar = null;
     let note = null;
     const wired = new Set();
@@ -82,7 +87,30 @@
         draft.barStripOrder = PanelLayout.reorderWithin(info.allSlotIds(), peers, id, index);
       }
       preview();
-      markDraggable();
+      if (active) markDraggable();
+    }
+
+    function save() {
+      const changes = PanelLayout.changedLayoutKeys(snapshot, draft);
+      if (Object.keys(changes).length) deps.saveLayout(changes);
+    }
+
+    // Ends a drag, whether it was dropped or given up.
+    function endDrag() {
+      const quick = !!dragging && dragging.quick;
+      dragging = null;
+      clearMarkers();
+      if (quick && deps.setTabDragging) deps.setTabDragging(false);
+    }
+
+    // Whether a drag in progress may land in region r.
+    function accepts(r) {
+      return !!r && !!dragging && dragging.kind === r.kind && (active || dragging.quick);
+    }
+
+    // Listens on every region there is now; safe to call again.
+    function wireRegions() {
+      allRegions().list.forEach(wire);
     }
 
     function markDraggable() {
@@ -98,37 +126,40 @@
       const current = function () { return allRegions().list.find(function (r) { return r.el === region.el; }) || null; };
       region.el.addEventListener("dragstart", function (e) {
         const r = current();
-        if (!active || !r) return;
+        if (!r || (!active && r.kind !== "tab")) return;
         const it = findItem(r, e.target);
         if (!it) return;
-        dragging = { kind: r.kind, id: it.id };
+        dragging = { kind: r.kind, id: it.id, quick: !active };
         if (e.dataTransfer) {
           e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(dragging));
+          e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: r.kind, id: it.id }));
         }
+        if (!active && deps.setTabDragging) deps.setTabDragging(true);
       });
       region.el.addEventListener("dragover", function (e) {
         const r = current();
-        if (!active || !r || !dragging || dragging.kind !== r.kind) return;
+        if (!accepts(r)) return;
         e.preventDefault();
         const others = r.items().filter(function (it) { return it.id !== dragging.id; });
         showMarker(r, indexAt(others, e));
       });
       region.el.addEventListener("drop", function (e) {
         const r = current();
-        if (!active || !r || !dragging || dragging.kind !== r.kind) return;
+        if (!accepts(r)) return;
         e.preventDefault();
         const others = r.items().filter(function (it) { return it.id !== dragging.id; });
         const index = indexAt(others, e);
         const drag = dragging;
-        dragging = null;
-        clearMarkers();
-        place(r, allRegions().info, drag.kind, drag.id, index);
+        const info = allRegions().info;
+        if (drag.quick) {
+          snapshot = PanelLayout.snapshotLayout(deps.getLayout());
+          draft = PanelLayout.snapshotLayout(snapshot);
+        }
+        endDrag();
+        place(r, info, drag.kind, drag.id, index);
+        if (drag.quick) save();
       });
-      region.el.addEventListener("dragend", function () {
-        dragging = null;
-        clearMarkers();
-      });
+      region.el.addEventListener("dragend", endDrag);
     }
 
     // Ctrl+Left / Ctrl+Right on a focused tab or slot moves it one place.
@@ -201,6 +232,7 @@
 
     function enter() {
       if (active) return;
+      endDrag();
       snapshot = PanelLayout.snapshotLayout(deps.getLayout());
       draft = PanelLayout.snapshotLayout(snapshot);
       active = true;
@@ -209,15 +241,14 @@
       if (!toolbar) buildToolbar();
       note.textContent = noteText();
       toolbar.style.display = "";
-      allRegions().list.forEach(wire);
+      wireRegions();
       markDraggable();
     }
 
-    function exit(save) {
+    function exit(keep) {
       if (!active) return;
-      if (save) {
-        const changes = PanelLayout.changedLayoutKeys(snapshot, draft);
-        if (Object.keys(changes).length) deps.saveLayout(changes);
+      if (keep) {
+        save();
       } else {
         deps.previewLayout(PanelLayout.snapshotLayout(snapshot));
       }
@@ -225,7 +256,7 @@
       dragging = null;
       clearMarkers();
       allRegions().list.forEach(function (region) {
-        region.items().forEach(function (it) { it.el.removeAttribute("draggable"); });
+        if (region.kind === "slot") region.items().forEach(function (it) { it.el.removeAttribute("draggable"); });
       });
       if (toolbar) toolbar.style.display = "none";
       deps.setEditing(false);
@@ -252,6 +283,7 @@
     return {
       enter: enter,
       exit: exit,
+      wireRegions: wireRegions,
       isActive: function () { return active; },
       // The layout being edited (null when not editing).
       draft: function () { return active ? PanelLayout.snapshotLayout(draft) : null; },

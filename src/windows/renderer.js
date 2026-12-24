@@ -906,6 +906,7 @@ document.addEventListener("DOMContentLoaded", function () {
       dock.splitHandle.setAttribute("aria-valuenow", String(Math.round(split * 100)));
     });
     updateSidePanelVisibility();
+    if (layoutEditor) layoutEditor.wireRegions();
 
     const before = visibleSidePanelTabs;
     visibleSidePanelTabs = nowVisible;
@@ -955,6 +956,7 @@ document.addEventListener("DOMContentLoaded", function () {
     button.id = "side-panel-tab-" + id;
     button.setAttribute("role", "tab");
     button.setAttribute("aria-controls", "side-panel-view-" + id);
+    button.setAttribute("draggable", "true");
     button.title = opts.title || opts.label || id;
     if (opts.icon) {
       const icon = document.createElement("span");
@@ -3175,6 +3177,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }).filter(Boolean);
   }
 
+  let tabDragTimer = null;
   layoutEditor = window.LayoutEditor.create({
     doc: document,
     getLayout: function () { return appSettings; },
@@ -3205,9 +3208,18 @@ document.addEventListener("DOMContentLoaded", function () {
       hideSidePanelTabMenu();
       updateSidePanelVisibility();
     },
+    setTabDragging: function (on) {
+      // Changing the page inside dragstart makes Chromium drop the drag, so show the
+      // drop places just after it.
+      clearTimeout(tabDragTimer);
+      if (!on) document.body.classList.remove("side-tab-dragging");
+      else tabDragTimer = setTimeout(function () { document.body.classList.add("side-tab-dragging"); }, 0);
+    },
     canUseSecondPanel: function () { return secondDockFits; },
     sidePanelOn: function () { return appSettings.sidePanelEnabled !== false; },
   });
+
+  layoutEditor.wireRegions(); // tabs added before now can be dragged too
 
   function startLayoutEdit() {
     layoutEditor.enter();

@@ -2990,6 +2990,37 @@ body.layout-editing .bar-strip {
   outline-offset: -2px;
 }
 
+/* A tab dragged outside Customize Layout: show the other panel and each bottom
+   half's tab row, so there is somewhere to drop it. */
+body.side-tab-dragging .side-dock {
+  display: flex !important;
+}
+
+body.side-tab-dragging .side-dock.layout-hidden {
+  display: none !important;
+}
+
+body.side-tab-dragging .side-dock:not(.split) .dock-bottom {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+body.side-tab-dragging .side-panel-tabs {
+  min-height: 30px;
+}
+
+body.side-tab-dragging .side-panel-header {
+  outline: 2px dashed var(--primary);
+  outline-offset: -2px;
+}
+
+body.side-tab-dragging .side-panel-tabs:empty::before {
+  content: "Drop a tab here";
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 6px 8px;
+}
+
 .layout-drop-target {
   background: rgba(100, 150, 255, 0.18);
 }

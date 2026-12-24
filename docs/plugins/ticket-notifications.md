@@ -20,6 +20,7 @@ The first check runs about 15 seconds after MSP++ starts.
 ## Using it
 
 - **What notifies** – Replies from the requester always. Replies and private notes from other agents unless you turn that off. Never your own replies.
+- **Unread dot** (app 0.9.3+, Ticket Notifications 0.9.2.0+) – A background tab showing the ticket gets the [unread dot](../browser.md) until you switch to it.
 - **Click a notification** to bring MSP++ forward and open the ticket in a new tab. Each one also stays under the bell, with an **Open ticket** button.
 - No popup for the ticket you're already looking at.
 - More than three tickets at once (after a break, say) show one summary popup instead.

@@ -707,9 +707,10 @@ Interacts with the app's tab system and the active webview.
 | `browser.getActiveTab()` | `TabInfo \| null` | The active browser tab (see below) |
 | `browser.getTabs()` | `Array<TabInfo>` | Every open browser tab, in tab-bar order |
 | `browser.activateTab(tabId)` | `boolean` | Switches to the tab. `false` if no tab has that id |
+| `browser.markTabUnread(tabId)` | `boolean` | *0.9.3+.* Puts the unread dot on a background tab. `false` for the active tab, an unknown id, or with **Unread Badge on Tabs** off |
 | `browser.closeTab(tabId)` | `boolean` | Closes the tab like its × button. `false` if no tab has that id or it is pinned (pinned tabs can't be closed) |
 
-A `TabInfo` is `{ tabId, webview, title, url, pinned, active, unread, profile }`: the tab's id, its `<webview>` element, the title shown on the tab, its address (the address it is loading if the page hasn't started yet), whether it is pinned, whether it is the active tab, whether it shows the unread badge (its page changed in the background since it was last viewed; `tab:updated` fires when that changes), and its sign-in profile (0.8.13+: `null` on Default, otherwise a `Profile` as from `getProfiles()`). A tab never changes profile; **Reopen in Profile** closes it and opens a new tab.
+A `TabInfo` is `{ tabId, webview, title, url, pinned, active, unread, profile }`: the tab's id, its `<webview>` element, the title shown on the tab, its address (the address it is loading if the page hasn't started yet), whether it is pinned, whether it is the active tab, whether it shows the unread badge (its page changed in the background since it was last viewed, or a plugin marked it; `tab:updated` fires when that changes), and its sign-in profile (0.8.13+: `null` on Default, otherwise a `Profile` as from `getProfiles()`). A tab never changes profile; **Reopen in Profile** closes it and opens a new tab.
 
 Profiles are in the settings as `profiles: [{ id, name, color, deviceSignOn }]`, so `settings:changed` fires when one is added, renamed or deleted.
 
@@ -946,6 +947,7 @@ pluginAPI.browser.getActiveTab(): TabInfo | null
 pluginAPI.browser.getTabs(): TabInfo[]
 pluginAPI.browser.activateTab(tabId: string): boolean
 pluginAPI.browser.closeTab(tabId: string): boolean
+pluginAPI.browser.markTabUnread?(tabId: string): boolean   // app 0.9.3+
 // TabInfo = { tabId: string, webview: HTMLElement, title: string, url: string, pinned: boolean, active: boolean, unread: boolean }
 
 pluginAPI.getSettings(): AppSettings

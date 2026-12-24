@@ -274,3 +274,27 @@ describe("ticket-notifications main", () => {
     });
   });
 });
+
+describe("unread dot on ticket tabs", () => {
+  const { markTabs } = require("../plugins/ticket-notifications/renderer");
+  const onAccount = (h) => h === "acme.freshservice.com";
+
+  test("marks only the account's tabs showing a ticket with a new reply", () => {
+    const marked = [];
+    const browser = {
+      getTabs: () => [
+        { tabId: "a", url: "https://acme.freshservice.com/a/tickets/12?tab=1" },
+        { tabId: "b", url: "https://acme.freshservice.com/a/tickets/13" },
+        { tabId: "c", url: "https://other.freshservice.com/a/tickets/12" },
+        { tabId: "d", url: "about:blank" },
+      ],
+      markTabUnread: (id) => marked.push(id),
+    };
+    markTabs(browser, [{ ticket: { id: 12 } }], onAccount);
+    expect(marked).toEqual(["a"]);
+  });
+
+  test("does nothing on an app without markTabUnread", () => {
+    expect(() => markTabs({ getTabs: () => { throw new Error("unused"); } }, [], onAccount)).not.toThrow();
+  });
+});

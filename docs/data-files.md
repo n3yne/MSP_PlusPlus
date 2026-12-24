@@ -12,10 +12,10 @@ Everything the app keeps lives in one data folder, called **DATA** below.
 
 | OS | Path |
 |---|---|
-| Windows | `%APPDATA%\MSP++\` (usually `C:\Users\<you>\AppData\Roaming\MSP++\`) |
-| macOS | `~/Library/Application Support/MSP++/` |
+| Windows | `%APPDATA%\msp-pp\` (usually `C:\Users\<you>\AppData\Roaming\msp-pp\`) |
+| macOS | `~/Library/Application Support/msp-pp/` |
 
-If the app was used when it was called Freshservice++, it keeps using the old folder: `%APPDATA%\Freshservice++\` or `%APPDATA%\freshservice-pp\` (and the same names on macOS). It picks the old folder when the MSP++ folder has no `note-backups` subfolder yet and an old one does. Nothing is moved, so an older build pointed at the same folder still works.
+If the app was used when it was called Freshservice++, it keeps using the old folder: `%APPDATA%\Freshservice++\` or `%APPDATA%\freshservice-pp\` (and the same names on macOS). It picks the old folder when the `msp-pp` folder has no `note-backups` subfolder yet and an old one does. Nothing is moved, so an older build pointed at the same folder still works.
 
 Uninstalling MSP++ leaves the data folder in place.
 
@@ -43,6 +43,13 @@ The folder is still called `note-backups` from before Note Backup became a plugi
 | `editor-state.json` | R W | Whether the note editor was blank when the app closed. |
 | `legacy-import.json` | R W | Which ConnectWise Manage++ notes have already been imported. |
 | `autosave.json.corrupt-<time>` | W | A copy of `autosave.json`, written only if it couldn't be read. |
+
+## Added notification sounds: `DATA\sounds\`
+
+| File | Access | What it holds |
+|---|---|---|
+| `<id>.wav`, `.mp3`, `.m4a` | R W D | Sound files you added in Settings → Notifications (copies; the originals aren't touched). |
+| `sounds.json`, `sounds.json.bak` | R W | Their names. The `.bak` copy is used if the file is damaged, and the damaged one is kept as `sounds.corrupt-<time>.json`. |
 
 ## ConnectWise Manage++ import (read only)
 
@@ -124,8 +131,8 @@ Electron (Chromium) keeps the browsing data for the tabs here. This is where you
 
 - **Downloads** and **Save Image As** go wherever you pick in the Save dialog. The download list in the app is kept in memory only and is cleared on restart.
 - **Import Plugin** reads the folder you pick.
-- **Export Settings** (Settings → Backup & Help) writes a `.json` file where you pick, with the contents of `settings.json` and `plugins-config.json` minus API keys and anything tied to them. **Import Settings** reads the file you pick and replaces the settings it contains in `settings.json` (keeping the API keys saved on this PC, and any setting the file doesn't have, such as those of a plugin the exporting PC didn't have) and the plugin on/off choices in `plugins-config.json`. With **Include saved notes** ticked, the file also has the contents of `note-backups\autosave.json` and every snapshot file, under `pluginData`; importing them adds new files and drafts to `note-backups\` and never replaces existing ones (see [Note Backup](plugins/note-backup.md#moving-notes-to-another-pc)). With **Include password vault** ticked, it has `password-vault\vault.json`, still encrypted; importing writes it only on a PC that has no vault (see [Password Vault](plugins/password-vault.md#moving-the-vault-to-another-pc)). From app 0.9.2 the file also lists the installed plugins (name, version, where each came from and whether an API key was saved, never the key) under `pluginDetails`, can hold the open tabs under `openTabs`, and other plugins' data under `pluginData`.
-- **`note-backups\pending-import.json`** (app 0.9.2+) holds data from an import that is added at the next start: open tabs and plugin data, and for a first-run restore your settings too. It can contain notes and chats. It's renamed to `pending-import.running.json` while being applied and then deleted. If that file is still there at a later start, MSP++ stopped part-way: it's deleted without being tried again, and you're asked to import the backup again.
+- **Export Settings** (Settings → Backup & Help) writes a `.json` file where you pick, with the contents of `settings.json` and `plugins-config.json` minus API keys and anything tied to them. With **Encrypt this backup with a password** (app 0.9.3+) the whole file is encrypted (AES-256-GCM, key from the password by scrypt; no readable names or dates), and only then can **Include API keys** add each saved key and the server it is tied to under `credentials`. **Import Settings** reads the file you pick and replaces the settings it contains in `settings.json` (keeping the API keys saved on this PC, and any setting the file doesn't have, such as those of a plugin the exporting PC didn't have) and the plugin on/off choices in `plugins-config.json`. With **Include saved notes** ticked, the file also has the contents of `note-backups\autosave.json` and every snapshot file, under `pluginData`; importing them adds new files and drafts to `note-backups\` and never replaces existing ones (see [Note Backup](plugins/note-backup.md#moving-notes-to-another-pc)). With **Include password vault** ticked, it has `password-vault\vault.json`, still encrypted; importing writes it only on a PC that has no vault (see [Password Vault](plugins/password-vault.md#moving-the-vault-to-another-pc)). From app 0.9.2 the file also lists the installed plugins (name, version, where each came from and whether an API key was saved, never the key) under `pluginDetails`, can hold the open tabs under `openTabs`, and other plugins' data under `pluginData`.
+- **`note-backups\pending-import.json`** (app 0.9.2+) holds data from an import that is added at the next start: open tabs and plugin data, and for a first-run restore your settings too. It can contain notes and chats. API keys from an encrypted backup wait there encrypted with Windows' protection (or the macOS keychain), never as plain text. It's renamed to `pending-import.running.json` while being applied and then deleted. If that file is still there at a later start, MSP++ stopped part-way: it's deleted without being tried again, and you're asked to import the backup again.
 - **Save an encrypted copy…** ([Password Vault](plugins/password-vault.md)) writes a copy of `vault.json`, still encrypted, where you pick (`msp-pp-vault-<date>.json` in Documents by default).
 
 ## Logs: `DATA\logs\`

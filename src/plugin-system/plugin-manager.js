@@ -11,6 +11,7 @@ const SiteColors = require("../shared/site-colors");
 const PluginDirectory = require("./plugin-directory");
 const PluginCategories = require("../shared/plugin-categories");
 const PluginStages = require("../shared/plugin-stages");
+const NotificationSounds = require("../shared/notification-sounds");
 const safeFile = require("../main/safe-file");
 const WindowsHello = require("../main/windows-hello");
 const WindowsPasskey = require("../main/windows-passkey");
@@ -55,11 +56,15 @@ const MAX_CREDENTIAL_BINDINGS = 5;
 // such as one that sends page loads to another host. { key, label, pluginId }.
 const _sensitiveSettings = [];
 const MAX_SENSITIVE_SETTINGS = 10;
+const MAX_NOTIFICATION_SOUNDS = 10;
 
 // Plugin data that can ride along in a settings export (api.registerTransferData),
 // such as Note Backup's saved notes: pluginId → { label, exportData, importData }.
 // Only plugins that are on and loaded register, so only their data is offered.
 const _transferProviders = new Map();
+// Plugins whose stored credential only they can read (api.registerCredentialTransfer):
+// credential name → { pluginId, exportCredential, importCredential }.
+const _credentialTransfers = new Map();
 
 // Sites declared by loaded plugins in their manifests ("site": { ... }) — see docs/sites.md.
 // Core uses them for the things it has to do before any page loads: the home page
@@ -508,6 +513,31 @@ function buildPluginApi(pluginId, ipcMain) {
       });
     },
 
+    // Lets API keys go into an encrypted settings export when the stored value
+    // isn't a single key from encryptCredential. exportCredential(stored) returns
+    // JSON data with the plain secrets (and optionally leftOut: how many it
+    // couldn't read). importCredential(data, currentStored) checks everything,
+    // encrypts, keeps what this PC already has, and returns
+    // { encrypted, bindings, added, kept, dropped }. A plugin with an ordinary
+    // key can give only isBound(bindings): whether they tie it to a server.
+    // Only for the plugin's own manifest credentials.
+    registerCredentialTransfer(opts) {
+      const record = _discoveredPlugins.find((p) => p.id === pluginId);
+      const name = opts && opts.name;
+      const isFn = (f) => typeof f === "function";
+      const moves = Boolean(opts) && isFn(opts.exportCredential) && isFn(opts.importCredential);
+      if (!record || !record.credentials.includes(name) || !(moves || isFn(opts.isBound))) {
+        console.warn(`[Plugin:${pluginId}] registerCredentialTransfer: needs one of its own credentials, and exportCredential with importCredential, or isBound`);
+        return;
+      }
+      _credentialTransfers.set(name, {
+        pluginId,
+        exportCredential: moves ? opts.exportCredential : undefined,
+        importCredential: moves ? opts.importCredential : undefined,
+        isBound: isFn(opts.isBound) ? opts.isBound : undefined,
+      });
+    },
+
     registerSettingsTransformer(fn) {
       if (typeof fn !== "function") {
         console.warn(`[Plugin:${pluginId}] registerSettingsTransformer: argument must be a function`);
@@ -568,6 +598,7 @@ async function loadPlugin(pluginDir, source, ipcMain) {
     loadError: null,
     credentials: [],
     hasSettings: typeof manifest.settings === "string" && manifest.settings.length > 0,
+    notificationSounds: parseNotificationSounds(manifest, id),
     site: null,
     replacesBundled: "",
   };
@@ -798,6 +829,7 @@ async function initPlugins(userData, initialSettings, ipcMain, rebuildMenuFn) {
   _hostRedirectRequests.clear();
   _siteHostRequests.clear();
   _transferProviders.clear();
+  _credentialTransfers.clear();
 
   await loadPluginsConfig();
 
@@ -860,6 +892,7 @@ function getPluginInfo() {
     credentials: p.credentials.slice(),
     credentialBindings: Object.fromEntries(p.credentials.map(n => [n, (() => { const f = _credentialFields.find(c => c.plain === n); return f ? bindingsOf(f) : []; })()])),
     hasSettings: p.hasSettings,
+    notificationSounds: p.notificationSounds.map(t => Object.assign({}, t)),
     site: p.site ? Object.assign({}, p.site, { hosts: p.site.hosts.slice() }) : null,
     replacesBundled: p.replacesBundled || "",
   }));
@@ -929,6 +962,26 @@ function getCredentialFields() {
   return _credentialFields.map(c => Object.assign({}, c, { bindings: bindingsOf(c) }));
 }
 
+// A manifest's "notificationSounds" ([{ id, label, default, offSetting }]) as
+// notification types keyed "<plugin id>:<id>", checked. "app" is the app's own
+// prefix (shared/notification-sounds.js).
+function parseNotificationSounds(manifest, pluginId) {
+  const declared = manifest && manifest.notificationSounds;
+  if (!Array.isArray(declared) || pluginId === "app" || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(pluginId)) return [];
+  const out = [];
+  for (const entry of declared.slice(0, MAX_NOTIFICATION_SOUNDS)) {
+    const { id, label, offSetting } = entry || {};
+    if (typeof id !== "string" || !/^[a-z0-9-]{1,40}$/.test(id) || typeof label !== "string" || !label.trim()) continue;
+    const key = pluginId + ":" + id;
+    if (out.some(t => t.key === key)) continue;
+    const type = { key, label: label.trim().slice(0, 60), default: NotificationSounds.builtIn(entry.default) ? entry.default : "chime" };
+    // A boolean setting of the plugin's own that used to turn its sound off.
+    if (typeof offSetting === "string" && /^[a-z][A-Za-z0-9]{0,60}$/.test(offSetting)) type.offSetting = offSetting;
+    out.push(type);
+  }
+  return out;
+}
+
 // A manifest's "sensitiveSettings" as [{ key, label }], checked.
 function parseSensitiveSettings(manifest) {
   const sensitive = manifest && manifest.sensitiveSettings;
@@ -946,6 +999,10 @@ function getSensitiveSettings() {
   return _sensitiveSettings.map(x => Object.assign({}, x));
 }
 
+function getCredentialTransfers() {
+  return new Map(_credentialTransfers);
+}
+
 // [{ id, label, applyAtStart, onByDefault }]: the plugin data a settings export
 // can include (api.registerTransferData).
 function getTransferProviders() {
@@ -955,10 +1012,12 @@ function getTransferProviders() {
 }
 
 // { [pluginId]: data } for the chosen plugins. A plugin whose export fails is
-// left out and named in `failed`, so the rest of the file is still written.
+// left out and named in `failed`, with what it threw in `reasons`, so the rest
+// of the file is still written.
 async function exportTransferData(ids) {
   const data = {};
   const failed = [];
+  const reasons = [];
   for (const id of Array.isArray(ids) ? ids : []) {
     const p = _transferProviders.get(id);
     if (!p || Object.prototype.hasOwnProperty.call(data, id)) continue;
@@ -967,9 +1026,11 @@ async function exportTransferData(ids) {
     } catch (err) {
       console.error(`[PluginManager] Plugin "${id}" exportData threw:`, err);
       failed.push(p.label);
+      const reason = String((err && err.message) || "").slice(0, 300);
+      if (reason) reasons.push(reason);
     }
   }
-  return { data, failed };
+  return { data, failed, reasons };
 }
 
 // Hands each plugin its part of an imported file. Returns [{ id, label, ok, message }],
@@ -1053,6 +1114,8 @@ module.exports = {
   getCredentialFields,
   getSensitiveSettings,
   parseSensitiveSettings,
+  getCredentialTransfers,
+  parseNotificationSounds,
   getTransferProviders,
   exportTransferData,
   importTransferData,

@@ -635,7 +635,7 @@ describe("plugin data for settings exports", () => {
       { id: "notes-x", label: "Saved notes", applyAtStart: false, onByDefault: false },
     ]);
     const out = await pluginManager.exportTransferData(["notes-x", "broken-x", "missing"]);
-    expect(out).toEqual({ data: { "notes-x": { n: 1 } }, failed: ["Broken"] });
+    expect(out).toEqual({ data: { "notes-x": { n: 1 } }, failed: ["Broken"], reasons: [expect.any(String)] });
     const results = await pluginManager.importTransferData({ "notes-x": { n: 2 }, "broken-x": {}, other: {} });
     expect(results).toEqual([
       { id: "notes-x", label: "Saved notes", ok: true, message: "got 2" },
@@ -669,5 +669,21 @@ describe("plugin data applied at the next start", () => {
   test("sensitive settings are read from a manifest", () => {
     expect(pluginManager.parseSensitiveSettings({ sensitiveSettings: { fsAliasHost: "Alias Host", "bad key": "x" } }))
       .toEqual([{ key: "fsAliasHost", label: "Alias Host" }]);
+  });
+
+  test("notification sound types are read from a manifest and checked", () => {
+    const manifest = { notificationSounds: [
+      { id: "due", label: "Due", default: "bell", offSetting: "followUpSound" },
+      { id: "late", label: "L".repeat(80), default: "nope", offSetting: "bad key" },
+      { id: "Bad Id", label: "x" },
+      { id: "due", label: "Twice" },
+      null,
+    ] };
+    expect(pluginManager.parseNotificationSounds(manifest, "follow-ups")).toEqual([
+      { key: "follow-ups:due", label: "Due", default: "bell", offSetting: "followUpSound" },
+      { key: "follow-ups:late", label: "L".repeat(60), default: "chime" },
+    ]);
+    expect(pluginManager.parseNotificationSounds(manifest, "app")).toEqual([]);
+    expect(pluginManager.parseNotificationSounds({}, "x")).toEqual([]);
   });
 });

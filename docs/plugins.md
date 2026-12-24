@@ -96,6 +96,7 @@ Every plugin must have a `manifest.json` at its root:
 | `requires` | No | Ids of other plugins this one needs, such as `["ai-features"]`. Installing it from the directory installs those too. |
 | `credentials` | No | Setting names that hold secrets, e.g. `["myApiKey"]` (`/^[a-z][A-Za-z0-9]{0,40}$/`). Your settings transformer should encrypt `myApiKey` with `api.encryptCredential` into `myApiKeyEncrypted` and delete the plain value. The app then keeps the encrypted value out of renderer processes (they see a `myApiKeySet` boolean instead), preserves it across saves that don't include a new key, refuses to save a new key it can't encrypt, and deletes it when settings are saved with `myApiKeyRemove: true`. A plain-text key is never written to `settings.json` (a key that couldn't be encrypted stays in memory only until the next settings save or restart). |
 | `credentialBindings` | No | App 0.9.0+. Other settings tied to a credential, by exact name: `{ "myApiKey": ["myApiKeyHost"] }` (up to 5 per credential, `/^[a-z][A-Za-z0-9]{0,60}$/`, each starting with the credential's name, never another credential's own setting). When the plugin is removed with "Also delete its saved data", MSP++ deletes the credential's four settings (`myApiKey`, `…Encrypted`, `…Set`, `…Remove`) and these, and nothing else. Older apps ignore the field. |
+| `notificationSounds` | No | *App 0.9.3+.* The kinds of notification the plugin sounds, as `[{ "id", "label", "default", "offSetting"? }]` (up to 10; `id` is `/^[a-z0-9-]{1,40}$/`). Each gets a menu in Settings → Notifications. `default` is `chime`, `bell`, `two-tone`, `alert`, `knock`, `ping`, `soft` or `rise`. `offSetting` names a boolean setting of the plugin's own: while it is `false` and the person hasn't picked a sound, there is none. Older apps ignore the field. |
 | `sensitiveSettings` | No | *App 0.8.3+.* Settings that a settings import must point out before changing, as `{ "settingName": "Label" }` (up to 10), for example one that sends page loads to another host. When an imported file would set one to a new value, the import prompt lists it with its new value and offers **Import Without These**. |
 
 > **ID rules:** Use only lowercase letters, digits, hyphens, and underscores. Path-traversal characters (`../`, `/`, `\`) cause the plugin to be rejected at load time.
@@ -330,7 +331,7 @@ Only `http:` and `https:` addresses are allowed, without a user name or password
 
 #### `api.registerTransferData(opts)`
 
-*App 0.8.13 and later.* Offers your plugin's own data as an optional part of **Settings → Backup & Help → Export Settings**: a checkbox named after `label` appears there, and the data is only in the file when it's ticked. Note Backup uses it for its saved notes (`plugins/note-backup/transfer.js`).
+*App 0.8.13 and later.* Offers your plugin's own data as an optional part of **Settings → Backup & Help → Export Settings**: a checkbox named after `label` appears there, and the data is only in the file when it's ticked. If `exportData` throws, the rest is still exported and, from app 0.9.3, the error's message is shown to the user, so write it for them. Note Backup uses it for its saved notes (`plugins/note-backup/transfer.js`).
 
 ```js
 if (typeof api.registerTransferData === "function") {
@@ -351,6 +352,14 @@ if (typeof api.registerTransferData === "function") {
 - `onByDefault` (app 0.9.2+): the box starts ticked. Leave it off for data that can hold customer text or passwords.
 - On a first-run restore, every plugin's data is imported at startup whatever its `applyAtStart`.
 - One registration per plugin; a later call replaces it. Only plugins that are on register, so a file's data for a plugin that is off here is skipped and the person is told to turn it on and import again.
+
+#### `api.registerCredentialTransfer({ name, exportCredential, importCredential })`
+
+*App 0.9.3 and later.* API keys can go into an encrypted settings export. For a key stored with `api.encryptCredential` in `<name>Encrypted`, with its `credentialBindings`, MSP++ does this itself. Register only when your stored value is something else (Metrics Bar keeps several encrypted secrets in one JSON string). `name` must be one of your manifest's `credentials`, and you should check the function exists first.
+
+- `exportCredential(stored)` gets the stored value and returns JSON data with the plain secrets, or `null` if none can be read. A `leftOut` number in it says how many couldn't be. The data is only ever written inside an encrypted file.
+- `importCredential(data, currentStored)` gets that data back. Check everything, keep what this PC already has, encrypt, and return `{ encrypted, bindings, added, kept }`. `bindings` holds your declared binding settings. Also return `dropped`, the number of keys you refused, so the person is told. Name each server as a full address in the data: the import prompt lists the addresses it finds there, skipping any property called `secret`, so put secrets only under that name.
+- `isBound(bindings)`, on its own, is for an ordinary key: return `false` when the bindings don't yet tie it to a server, and it is neither exported nor imported. AI Features uses it for an Azure key with no endpoint. MSP++ already refuses a key with no binding, or a `a|b|c` binding with a blank first part.
 
 #### `api.registerSettingsTransformer(fn)`
 
@@ -468,6 +477,7 @@ Renderer scripts can also call other plugins' handlers, so a plugin can use the 
 | `invoke("freshservice", "count-tickets", { query, vars? })` | `{ count, query }` or `{ error, skipped? }` | Number of tickets matching a [ticket filter query](https://api.freshservice.com/) (no double quotes, 512 characters at most). `{name}` placeholders are filled from `vars`, which may only hold `YYYY-MM-DD` dates. |
 | `invoke("freshservice", "filter-tickets", { query, vars?, maxPages? })` | `{ tickets, total, query }` or `{ error, skipped? }` | The tickets matching a filter query (same rules as `count-tickets`), 30 a page, up to `maxPages` pages (1 to 10, default 1). Each is `{ id, subject, status, priority, responderId, requesterId, createdAt, updatedAt }`. |
 | `invoke("freshservice", "get-conversations", { ticketId })` | `{ ticketId, conversations }` or `{ error, skipped? }` | A ticket's replies and notes, oldest first: `{ id, userId, incoming, private, fromEmail, createdAt, snippet }`, with `snippet` cut to 300 characters. |
+| `invoke("freshservice", "watched-tickets", { since })` | `{ tickets }` or `{ error, status?, skipped? }` | *Freshservice 0.9.2.0+.* Tickets watched by the API key's agent and updated since `since` (ISO time), up to 300. Same summaries as `filter-tickets`. |
 | `invoke("freshservice", "find-agent", { email })` | `{ agent }` or `{ error, skipped? }` | The agent with that email: `{ id, name, email }`. |
 | `invoke("freshservice", "current-agent")` | `{ agent }` or `{ error, skipped? }` | The agent the API key belongs to (`/agents/me`): `{ id, name, email }`. The simplest way for a plugin to learn which tickets are "mine". Freshservice plugin 0.8.2+. |
 | `invoke("freshservice", "account-hosts")` | `{ domain, hosts }` or `{ error, skipped? }` | The page hosts that are the API's account: the API domain and, with an alias host set up, the other end of the alias. Compare a tab's host with these, not with `fsApiDomain`, before treating a ticket number on the page as the API's ticket. Freshservice plugin 0.8.2+. |
@@ -570,6 +580,8 @@ window.pluginAPI.ui.notify({
   action: { label: "Retry", onClick: retry },
 });
 ```
+
+**Sounds** (app 0.9.3+; test `window.pluginAPI.ui.notificationSounds`). `opts.sound` is one of your `notificationSounds` as `"<plugin id>:<id>"`; it plays even when a notification of that `type` is already listed. Without it (or with one that isn't declared), a new entry plays **Other plugin messages**. `opts.quiet: true` plays nothing. The app plays one sound per 2 seconds, so make your own desktop notification `silent: true` when the app has sounds. One exception for older plugins: with no `sound`, a `type` starting `ticket-reply-` or `follow-up-` plays nothing.
 
 #### `window.pluginAPI.ui.confirm(message, options?)`
 
@@ -707,9 +719,10 @@ Interacts with the app's tab system and the active webview.
 | `browser.getActiveTab()` | `TabInfo \| null` | The active browser tab (see below) |
 | `browser.getTabs()` | `Array<TabInfo>` | Every open browser tab, in tab-bar order |
 | `browser.activateTab(tabId)` | `boolean` | Switches to the tab. `false` if no tab has that id |
+| `browser.markTabUnread(tabId)` | `boolean` | *0.9.3+.* Puts the unread dot on a background tab. `false` for the active tab, an unknown id, or with **Unread Badge on Tabs** off |
 | `browser.closeTab(tabId)` | `boolean` | Closes the tab like its × button. `false` if no tab has that id or it is pinned (pinned tabs can't be closed) |
 
-A `TabInfo` is `{ tabId, webview, title, url, pinned, active, unread, profile }`: the tab's id, its `<webview>` element, the title shown on the tab, its address (the address it is loading if the page hasn't started yet), whether it is pinned, whether it is the active tab, whether it shows the unread badge (its page changed in the background since it was last viewed; `tab:updated` fires when that changes), and its sign-in profile (0.8.13+: `null` on Default, otherwise a `Profile` as from `getProfiles()`). A tab never changes profile; **Reopen in Profile** closes it and opens a new tab.
+A `TabInfo` is `{ tabId, webview, title, url, pinned, active, unread, profile }`: the tab's id, its `<webview>` element, the title shown on the tab, its address (the address it is loading if the page hasn't started yet), whether it is pinned, whether it is the active tab, whether it shows the unread badge (its page changed in the background since it was last viewed, or a plugin marked it; `tab:updated` fires when that changes), and its sign-in profile (0.8.13+: `null` on Default, otherwise a `Profile` as from `getProfiles()`). A tab never changes profile; **Reopen in Profile** closes it and opens a new tab.
 
 Profiles are in the settings as `profiles: [{ id, name, color, deviceSignOn }]`, so `settings:changed` fires when one is added, renamed or deleted.
 
@@ -790,6 +803,10 @@ Adds a nav button and a content panel `<div>` to the Settings window.
 
 Every plugin's tab starts with an **Enabled** switch and the plugin's badges, added by the app above your content; it's the same switch as in the Plugins list. You don't need to add an on/off switch for the plugin itself. A plugin without a `settings.js`, or one that is turned off, still gets a tab with that switch and a short message such as "There's nothing to configure for this plugin."
 
+#### `pluginSettingsAPI.openPage(target)` and `pluginSettingsAPI.playNotificationSound(key)`
+
+*App 0.9.3+.* `openPage({ panel: "notifications" })` moves Settings to that page. `playNotificationSound("my-plugin:due")` plays what a notification of that kind would, for a test button.
+
 #### `pluginSettingsAPI.getSettings()`
 
 Returns a shallow copy of the current app settings object.
@@ -869,6 +886,7 @@ api.clipboard?: { writePrivate(text: string): boolean, isSupported(): boolean } 
 api.fetch?(url: string | URL, init?: { method?, headers?, body?, redirect?: "same-origin" | "follow" | "error", signal?: AbortSignal, timeoutMs?: number, maxBytes?: number }): Promise<{ ok, status, statusText, url, headers, text(), json(), arrayBuffer() }>   // app 0.9.0+
 api.registerTransferData(opts: { label: string, exportData: () => any, importData: (data: any) => string | Promise<string>, applyAtStart?: boolean, onByDefault?: boolean }): void   // app 0.8.13+; the two flags 0.9.2+
 api.transferAtStart?: true   // app 0.9.2+
+api.registerCredentialTransfer?(opts: { name: string, exportCredential: (stored: string) => any, importCredential: (data: any, currentStored: string | null) => any }): void   // app 0.9.3+
 api.registerSettingsTransformer(fn: (settings: AppSettings) => AppSettings | void | Promise<AppSettings | void>): void   // may be async from app 0.8.16
 ```
 
@@ -946,6 +964,7 @@ pluginAPI.browser.getActiveTab(): TabInfo | null
 pluginAPI.browser.getTabs(): TabInfo[]
 pluginAPI.browser.activateTab(tabId: string): boolean
 pluginAPI.browser.closeTab(tabId: string): boolean
+pluginAPI.browser.markTabUnread?(tabId: string): boolean   // app 0.9.3+
 // TabInfo = { tabId: string, webview: HTMLElement, title: string, url: string, pinned: boolean, active: boolean, unread: boolean }
 
 pluginAPI.getSettings(): AppSettings

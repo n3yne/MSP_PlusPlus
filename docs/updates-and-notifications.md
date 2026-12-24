@@ -18,6 +18,12 @@ Installed copies on 0.7.0 or earlier need one manual install of a newer version 
 
 Plugins update separately, from the plugin directory. By default only updates that are **Beta or better** are offered; see [Plugin updates](plugins/README.md#updates) and [Plugin release stages](plugin-release-stages.md).
 
+## Notification sounds
+
+*MSP++ 0.9.3 and later.* A sound plays when something new appears under the bell. Pick the sound for each kind, add your own, or turn sounds off in [Settings → Notifications](settings.md#notifications). Several notifications arriving together make one sound.
+
+Ticket Notifications and Follow-up Reminders still play the Windows pop-up sound (their own **Play the notification sound** switch) until they are updated to use these.
+
 ## App notifications
 
 | Notification | When |

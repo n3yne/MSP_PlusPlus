@@ -24,7 +24,7 @@ A site plugin teaches MSP++ about a ticketing site: how to find the ticket numbe
 | [Quick Actions](quick-actions.md) | Beta | ⚡ Actions tab: change status, priority, group and agent without the ticket form | Freshservice API |
 | [Recent Tickets](recent-tickets.md) | Beta | 🕘 Recent tab: tickets you've viewed lately, on any site | – |
 | [SLA Countdown](sla-countdown.md) | Beta | Time left to first response and resolution, on tabs and in an ⏱ SLA tab | Freshservice API |
-| [Ticket Notifications](ticket-notifications.md) | Beta | Desktop alert when a ticket assigned to you gets a reply | Freshservice API |
+| [Ticket Notifications](ticket-notifications.md) | Beta | Desktop alert when a ticket assigned to you or watched gets a reply | Freshservice API |
 | [Ticket Search](ticket-search.md) | Beta | 🔎 Search tab: find tickets by number, subject or requester | Freshservice API |
 
 ### Notes & Replies

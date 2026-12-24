@@ -774,13 +774,10 @@ class VaultSession {
     });
   }
 
-  // The encrypted file's text, for Export Settings. Needs the vault unlocked,
-  // like backupTo.
+  // The encrypted file's text, for Export Settings. Works while locked: nothing
+  // is decrypted, and it's the same file that sits in the data folder.
   exportText() {
-    return this._serial(async () => {
-      this._requireUnlocked();
-      return C.serializeFile(await this._readFile());
-    });
+    return this._serial(async () => C.serializeFile(await this._readFile()));
   }
 
   // Puts an exported vault on a PC that has none. It's checked but not

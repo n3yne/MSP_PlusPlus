@@ -51,6 +51,7 @@ module.exports = {
     ticketNotifyAgentEmail: "",
     ticketNotifyInterval: 2,
     ticketNotifyOtherAgents: true,
+    ticketNotifyWatched: true,
     ticketNotifyDesktop: true,
     ticketNotifySound: true,
   },
@@ -60,7 +61,7 @@ module.exports = {
     if (s.ticketNotifyAgentName !== undefined && (typeof s.ticketNotifyAgentName !== "string" || s.ticketNotifyAgentName.length > 200)) return false;
     if (s.ticketNotifyAgentEmail !== undefined && (typeof s.ticketNotifyAgentEmail !== "string" || s.ticketNotifyAgentEmail.length > 254)) return false;
     if (s.ticketNotifyInterval !== undefined && !INTERVALS.includes(s.ticketNotifyInterval)) return false;
-    for (const key of ["ticketNotifyOtherAgents", "ticketNotifyDesktop", "ticketNotifySound"]) {
+    for (const key of ["ticketNotifyOtherAgents", "ticketNotifyWatched", "ticketNotifyDesktop", "ticketNotifySound"]) {
       if (s[key] !== undefined && typeof s[key] !== "boolean") return false;
     }
     return true;

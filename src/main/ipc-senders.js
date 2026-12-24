@@ -10,11 +10,20 @@ const SENDERS = Object.freeze({
   "save-settings": ["main", "settings"],
   "export-settings": ["settings"],
   "import-settings": ["settings"],
+  "import-settings-cancel": ["settings"],
+  "backup-generate-password": ["settings"],
+  "backup-copy-password": ["settings"],
   "clear-site-permissions": ["settings"],
   "copy-diagnostics": ["settings"],
   "download-app-update": ["main", "settings"],
   "install-app-update": ["main", "settings"],
   "open-in-new-window": ["main"],
+  "sounds-list": ["main", "settings"],
+  "sounds-read": ["main", "settings"],
+  "sounds-pick": ["settings"],
+  "sounds-add": ["settings"],
+  "sounds-rename": ["settings"],
+  "sounds-remove": ["settings"],
 });
 
 // kind: "main", "settings" or null (any other sender).

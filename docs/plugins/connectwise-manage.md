@@ -60,7 +60,7 @@ Each person uses their own keys, so a busy team shares only the company's overal
 | Use the ConnectWise API | Turns the [API](#api) features on or off without removing the keys. | on |
 | Site | The address you sign in to ConnectWise at: `na.myconnectwise.net`, `eu.myconnectwise.net`, `au.myconnectwise.net` or your own server. Cloud API calls go to its `api-` host (such as `api-na.myconnectwise.net`). Empty uses the Custom URL. | empty |
 | Company ID | The company you type when you sign in to ConnectWise. | empty |
-| Public key, Private key | The API key pair. The private key is stored encrypted, never included in Export Settings, and only works with the site, company ID and public key it was saved with: change any of those and it has to be entered again. **Remove private key** deletes it. | empty |
+| Public key, Private key | The API key pair. The private key is stored encrypted, only included in a [password-encrypted backup with API keys ticked](../settings.md#encrypt-the-backup-and-take-api-keys-with-it), and only works with the site, company ID and public key it was saved with: change any of those and it has to be entered again. **Remove private key** deletes it. | empty |
 | Client ID | Your ConnectWise developer Client ID (a GUID). | empty |
 | Your member ID | Your ConnectWise username, for **Assign to me** and as the member on time entries. Empty leaves time entries to the member the keys belong to. | empty |
 

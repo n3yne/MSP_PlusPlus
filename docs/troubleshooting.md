@@ -49,7 +49,7 @@ From MSP++ 0.8.13, click **Copy Diagnostics** in Settings → Backup & Help → 
 - every plugin with its version, release stage, on/off and any load error,
 - the last 200 lines of the [log file](data-files.md#logs-datalogs).
 
-API keys, passwords and tokens are replaced with `[redacted]`, in the log and again when copying, but have a quick look before posting it anywhere public. **Open Log Folder** opens the folder with the full log and up to three older ones.
+API keys, passwords and tokens are replaced with `[redacted]`, in the log and again when copying, but have a quick look before posting it anywhere public. **Open Log Folder** opens the folder with the full log and up to three older ones (in the Microsoft Store copy, [its private folder](microsoft-store.md#the-data-folder-appdata), app 0.9.3+).
 
 ## Anything else
 

@@ -147,7 +147,18 @@ Importing adds this data to what's on the PC and keeps the PC's own copy where b
 
 **On a new PC** (app 0.9.2+), pick **Import settings from backup…** on [Choose your plugins](getting-started.md#first-start-choose-your-plugins). It also installs the plugins that were installed when you exported. It gets the current version of each from the plugin directory; one added from a file has to be added again by hand. Backups made before 0.9.2 work too, but hold none of the new data.
 
-API keys are never in the file: they're encrypted for this PC and couldn't be read elsewhere, so enter them again on the new PC (importing keeps any keys already saved there). Sign-ins to sites and Microsoft 365 aren't in it either.
+Sign-ins to sites and Microsoft 365 are never in the file.
+
+### Encrypt the backup, and take API keys with it
+
+*App 0.9.3+.* Tick **Encrypt this backup with a password** to encrypt the whole file. Then you can also tick **Include API keys (encrypted backups only)**; it starts unticked. Without encryption, keys never go in the file: enter them again on the new PC.
+
+- **The password** needs at least 15 characters, and at least 8 different ones. Repeats, sequences, keyboard runs, years and common words count as one character each, so a few unrelated words work well. No capitals or symbols are required. **Generate** makes a strong one and **Copy** copies it (kept out of clipboard history on Windows).
+- **MSP++ can't recover the password.** Without it the file can't be imported. Save it somewhere safe, apart from the file.
+- **Keys** are the Freshservice, ConnectWise Manage and AI Features keys and, with Metrics Bar 0.9.2.2+, its REST API keys and client secrets. A plugin must have its key saved; the line under the button names any key left out and why.
+- **Importing** asks for the password, then lists the server each key will be used with. Check them: only use a backup you made yourself or trust. A key stays tied to that server, is encrypted for the new PC before it's saved, and never replaces a key the PC already has. The key's plugin must be installed and on; otherwise turn it on, restart and import the file again.
+- **On a new PC**, the restore screen asks for the password and lists **API keys** with their servers, ticked.
+- **The file** is named `… (encrypted).json`. It's encrypted with AES-256-GCM, with the key made from your password by scrypt. An older MSP++ says it was made by a newer version.
 
 ## Plugins
 

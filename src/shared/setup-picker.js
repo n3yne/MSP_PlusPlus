@@ -376,6 +376,7 @@
     body.appendChild(el("p", "plugin-setup-intro",
       (made.length ? "Backup from " + made.join(" ") + ". " : "") +
       "Your settings are restored, the ticked plugins are installed and MSP++ restarts."));
+    if (restore.locked) { renderLocked(); return; }
     const c = restore.choices;
     if (c.entries.length) {
       const wrap = el("section", "plugin-setup-section");
@@ -403,7 +404,9 @@
         const label = checkRow(restore.wanted.has(d.id), busy, function (on) {
           if (on) restore.wanted.add(d.id); else restore.wanted.delete(d.id);
         });
-        label.appendChild(el("span", "plugin-setup-text", d.label));
+        const text = el("span", "plugin-setup-text", d.label);
+        for (const line of d.details || []) text.appendChild(el("span", "plugin-setup-desc", line));
+        label.appendChild(text);
         wrap.appendChild(label);
       }
       body.appendChild(wrap);
@@ -414,19 +417,52 @@
   }
 
   const OPEN_TABS = ":open-tabs"; // not a plugin id
+  const API_KEYS = ":api-keys"; // nor this
 
-  async function pickBackup(retry) {
+  // The password screen for an encrypted backup.
+  function renderLocked() {
+    const wrap = el("section", "plugin-setup-section");
+    wrap.appendChild(el("p", "plugin-setup-intro", "This backup is encrypted. Enter its password."));
+    const input = document.createElement("input");
+    input.type = "password";
+    input.className = "plugin-setup-password";
+    input.placeholder = "Password";
+    input.disabled = busy;
+    const unlock = el("button", "btn btn-secondary", "Unlock");
+    unlock.type = "button";
+    unlock.disabled = busy;
+    const go = function () { if (input.value) pickBackup(false, input.value); };
+    unlock.addEventListener("click", go);
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+    wrap.appendChild(input);
+    wrap.appendChild(unlock);
+    body.appendChild(wrap);
+    btnRun.hidden = true;
+    btnContinue.hidden = true;
+    restoreButtons();
+    if (!busy) input.focus();
+  }
+
+  async function pickBackup(retry, password) {
     if (busy) return;
     setBusy(true);
     if (restore) restoreButtons();
+    if (password) setMessage("Unlocking…");
     let result;
     try {
-      result = await backup.pickSetupBackup(retry);
+      result = await backup.pickSetupBackup(retry, password);
     } catch (err) {
       result = { success: false, error: (err && err.message) || String(err) };
     }
     setBusy(false);
     if (!result || result.cancelled) return;
+    if (result.needsPassword) {
+      restore = { ready: false, locked: true };
+      setMessage(result.error || "", result.error ? "error" : "");
+      showMode(true);
+      renderRestore();
+      return;
+    }
     if (result.offline) {
       restore = { ready: false };
       showMode(true);
@@ -441,6 +477,7 @@
     }
     const c = restoreChoices(result.plugins);
     const data = (result.openTabs ? [{ id: OPEN_TABS, label: "Open tabs" }] : []).concat(result.data || []);
+    if ((result.apiKeys || []).length) data.push({ id: API_KEYS, label: "API keys", details: result.apiKeys });
     restore = {
       ready: true, failed: false, choices: c, selected: c.selected, data: data,
       wanted: new Set(data.map(function (d) { return d.id; })),
@@ -461,8 +498,9 @@
     try {
       result = await backup.restoreSetupBackup({
         pluginIds: Array.from(restore.selected),
-        dataIds: Array.from(restore.wanted).filter(function (id) { return id !== OPEN_TABS; }),
+        dataIds: Array.from(restore.wanted).filter(function (id) { return id !== OPEN_TABS && id !== API_KEYS; }),
         openTabs: restore.wanted.has(OPEN_TABS),
+        apiKeys: restore.wanted.has(API_KEYS),
         skipFailed: skipFailed === true,
       });
     } catch (err) {

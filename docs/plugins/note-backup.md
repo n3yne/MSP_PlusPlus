@@ -16,7 +16,7 @@ A Notes tab for drafting ticket notes, so nothing is lost if the site logs you o
 - **Search** – The box above the editor searches every draft and snapshot of every ticket. See [Searching your notes](#searching-your-notes).
 - **Copy** – Copies the note to the clipboard.
 - **Templates and signature** – Insert a saved template from the toolbar, or your signature at the end of the note. Set them up in [Settings](#settings).
-- **📁 Open Folder** – Opens the backup folder.
+- **📁 Open Folder** – Opens the backup folder. In the Microsoft Store copy that's [the app's private folder](../microsoft-store.md#the-data-folder-appdata) (app 0.9.3+).
 
 ### Searching your notes
 

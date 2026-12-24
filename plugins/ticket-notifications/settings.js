@@ -22,7 +22,7 @@
       '<div class="settings-section">' +
       '  <h3 class="settings-section-title">Ticket Notifications</h3>' +
       '  <p class="settings-description settings-description-field">' +
-      "    Shows a desktop notification when a Freshservice ticket assigned to you gets a new reply. " +
+      "    Shows a desktop notification when a Freshservice ticket assigned to you, or one you watch, gets a new reply. " +
       "    It checks through the Freshservice API, so set up the domain and API key in " +
       "    <strong>Settings → Freshservice</strong> first. Notifications also stay under the bell in the tab bar." +
       "  </p>" +
@@ -45,6 +45,12 @@
       '<div class="settings-section">' +
       '  <h3 class="settings-section-title">What to notify</h3>' +
       '  <label class="settings-toggle">' +
+      '    <input type="checkbox" id="plugin-tn-watched" />' +
+      '    <span class="settings-toggle-slider"></span>' +
+      '    <span class="settings-toggle-label">Also tickets you watch</span>' +
+      "  </label>" +
+      '  <p class="settings-description">Watched by the agent your Freshservice API key belongs to.</p>' +
+      '  <label class="settings-toggle settings-toggle-spaced">' +
       '    <input type="checkbox" id="plugin-tn-other-agents" />' +
       '    <span class="settings-toggle-slider"></span>' +
       '    <span class="settings-toggle-label">Also replies and private notes from other agents</span>' +
@@ -82,6 +88,7 @@
     const elFind = panel.querySelector("#plugin-tn-find");
     const elMe = panel.querySelector("#plugin-tn-me");
     const elAgent = panel.querySelector("#plugin-tn-agent");
+    const elWatched = panel.querySelector("#plugin-tn-watched");
     const elOther = panel.querySelector("#plugin-tn-other-agents");
     const elDesktop = panel.querySelector("#plugin-tn-desktop");
     const elSound = panel.querySelector("#plugin-tn-sound");
@@ -103,6 +110,7 @@
         elEmail.value = s.ticketNotifyAgentEmail || (s.ticketNotifyAgentId ? String(s.ticketNotifyAgentId) : "");
       }
       elAgent.textContent = agentText(s);
+      elWatched.checked = s.ticketNotifyWatched !== false;
       elOther.checked = s.ticketNotifyOtherAgents !== false;
       elDesktop.checked = s.ticketNotifyDesktop !== false;
       elSound.checked = s.ticketNotifySound !== false;
@@ -177,6 +185,9 @@
       if (e.key === "Enter") { e.preventDefault(); findAgent(); }
     });
 
+    elWatched.addEventListener("change", function () {
+      settingsAPI.saveSettings({ ticketNotifyWatched: elWatched.checked });
+    });
     elOther.addEventListener("change", function () {
       settingsAPI.saveSettings({ ticketNotifyOtherAgents: elOther.checked });
     });

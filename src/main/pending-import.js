@@ -16,7 +16,7 @@
 
 const fs = require("fs");
 const safeFile = require("./safe-file");
-const { cleanOpenTabs, cleanPluginData, cleanPluginDetails } = require("./settings-transfer");
+const { cleanOpenTabs, cleanSounds, cleanPluginData, cleanPluginDetails } = require("./settings-transfer");
 
 const VERSION = 1;
 const PLUGIN_TIMEOUT_MS = 30 * 1000;
@@ -39,6 +39,8 @@ function clean(raw) {
   if (Object.keys(details).length) out.pluginDetails = details;
   const openTabs = cleanOpenTabs(raw.openTabs);
   if (openTabs.length) out.openTabs = openTabs;
+  const sounds = cleanSounds(raw.sounds);
+  if (sounds.length) out.sounds = sounds;
   const data = cleanPluginData(raw.pluginData);
   if (Object.keys(data).length) out.pluginData = data;
   return out;
@@ -139,10 +141,11 @@ function mergeOpenTabs(saved, imported) {
 //   applySettings(settings, protectedCredentials)
 //                            → { ok, reset, keyLines } (only for a first-run restore)
 //   addOpenTabs(tabs)        → { added, leftOut }
+//   addSounds(sounds)        → lines saying what was added (sound-library.js)
 //   importPluginData(dataById, { timeoutMs }) → pluginManager.importTransferData
 //   describe(results, pluginData) → settingsTransfer.describeDataImport
 //   missingKeys(pluginDetails) → names of plugins whose API key isn't saved here
-async function applyPendingImport({ store, applySettings, addOpenTabs, importPluginData, describe, missingKeys }) {
+async function applyPendingImport({ store, applySettings, addOpenTabs, addSounds, importPluginData, describe, missingKeys }) {
   const { data, crashed, damaged, locked } = store.take();
   if (!data) {
     if (locked) return { failed: true, lines: ["Your backup couldn't be opened yet, so it hasn't been restored. MSP++ will try again at the next start, over any changes you make before then."] };
@@ -179,6 +182,9 @@ async function applyPendingImport({ store, applySettings, addOpenTabs, importPlu
         if (leftOut) lines.push("Left out " + leftOut + (leftOut === 1 ? " tab that wasn't pinned" : " tabs that weren't pinned") + ", because Restore tabs from last session is off.");
       });
     }
+    if (data.sounds) {
+      await step("your added sounds", async () => { lines.push(...await addSounds(data.sounds)); });
+    }
     // Last: plugins may read the restored settings while they import.
     if (data.pluginData) {
       await step("plugin data", async () => {
@@ -200,7 +206,7 @@ async function applyPendingImport({ store, applySettings, addOpenTabs, importPlu
     store.done();
   }
   // A part that failed is enough not to call it restored.
-  const failed = lines.some((l) => l.startsWith("Couldn't restore"));
+  const failed = lines.some((l) => /^Couldn't (restore|add the sound)/.test(l));
   return lines.length ? { lines, failed } : null;
 }
 

@@ -134,10 +134,62 @@ function createSoundLibrary(dir) {
     });
   }
 
-  return { list, read, add, rename, remove };
+  // Every added sound for a backup, as [{ id, name, ext, data }] (base64), and
+  // the names of any that couldn't be read.
+  async function exportAll() {
+    const out = [];
+    const unread = [];
+    for (const e of await readIndex()) {
+      const bytes = await read(e.id);
+      if (bytes) out.push({ id: e.id, name: e.name, ext: e.ext, data: bytes.toString("base64") });
+      else unread.push(e.name);
+    }
+    return { sounds: out, unread };
+  }
+
+  // Adds a backup's sounds, keeping their ids so the choices still match. One
+  // already here is left as it is. Resolves to { added, failed: [{ name, error }] }.
+  function importAll(entries) {
+    return serially(async () => {
+      let sounds = await list();
+      let added = 0;
+      const failed = [];
+      for (const entry of Array.isArray(entries) ? entries : []) {
+        if (!entry || !isCustomId(entry.id) || sounds.some((e) => e.id === entry.id)) continue;
+        const bytes = Buffer.from(String(entry.data || ""), "base64");
+        const name = cleanName(entry.name) || "Sound";
+        let error = inspect(bytes, entry.ext);
+        if (!error && sounds.length >= MAX_SOUNDS) error = MESSAGES.count;
+        if (!error && sounds.reduce((sum, e) => sum + e.size, 0) + bytes.length > MAX_TOTAL_BYTES) error = MESSAGES.total;
+        if (!error) {
+          const sound = { id: entry.id, name, ext: entry.ext, size: bytes.length };
+          try {
+            await safeFile.writeFileAtomic(fileOf(sound), bytes);
+            await writeIndex(sounds.concat(sound));
+            sounds = sounds.concat(sound);
+            added++;
+          } catch (e) {
+            error = "It couldn’t be saved: " + e.message;
+          }
+        }
+        if (error) failed.push({ name, error });
+      }
+      return { added, failed };
+    });
+  }
+
+  return { list, read, add, rename, remove, exportAll, importAll };
+}
+
+// The lines to show after importAll.
+function describeImport({ added, failed }) {
+  const lines = [];
+  if (added) lines.push("Added " + added + (added === 1 ? " notification sound." : " notification sounds."));
+  for (const f of failed) lines.push("Couldn't add the sound " + f.name + ": " + f.error);
+  return lines;
 }
 
 module.exports = {
-  createSoundLibrary, inspect, cleanName, extensionOf,
+  createSoundLibrary, describeImport, inspect, cleanName, extensionOf,
   EXTENSIONS, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SOUNDS, MESSAGES,
 };

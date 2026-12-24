@@ -418,6 +418,7 @@
 
   const OPEN_TABS = ":open-tabs"; // not a plugin id
   const API_KEYS = ":api-keys"; // nor this
+  const SOUNDS = ":sounds"; // nor this
 
   // The password screen for an encrypted backup.
   function renderLocked() {
@@ -477,6 +478,7 @@
     }
     const c = restoreChoices(result.plugins);
     const data = (result.openTabs ? [{ id: OPEN_TABS, label: "Open tabs" }] : []).concat(result.data || []);
+    if (result.sounds) data.push({ id: SOUNDS, label: "Added sounds" });
     if ((result.apiKeys || []).length) data.push({ id: API_KEYS, label: "API keys", details: result.apiKeys });
     restore = {
       ready: true, failed: false, choices: c, selected: c.selected, data: data,
@@ -498,8 +500,9 @@
     try {
       result = await backup.restoreSetupBackup({
         pluginIds: Array.from(restore.selected),
-        dataIds: Array.from(restore.wanted).filter(function (id) { return id !== OPEN_TABS && id !== API_KEYS; }),
+        dataIds: Array.from(restore.wanted).filter(function (id) { return id !== OPEN_TABS && id !== API_KEYS && id !== SOUNDS; }),
         openTabs: restore.wanted.has(OPEN_TABS),
+        sounds: restore.wanted.has(SOUNDS),
         apiKeys: restore.wanted.has(API_KEYS),
         skipFailed: skipFailed === true,
       });

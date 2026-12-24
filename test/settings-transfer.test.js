@@ -353,3 +353,26 @@ describe("Metrics Bar API connections", () => {
     expect(json).not.toContain("metricsApiKey");
   });
 });
+
+describe("added notification sounds", () => {
+  const sound = { id: "custom-0123456789abcdef", name: "Door bell", ext: "wav", data: "UklGRg==" };
+  const build = (extras) => buildSettingsExport({}, [], [], "0.9.3", undefined, undefined, extras);
+
+  test("are in an export only when given, and survive a round trip", () => {
+    expect(build({})).not.toHaveProperty("sounds");
+    const file = build({ sounds: [sound] });
+    expect(parseSettingsExport(JSON.stringify(file), []).data.sounds).toEqual([sound]);
+    expect(parseSettingsExport(JSON.stringify(build({})), []).data.sounds).toEqual([]);
+  });
+
+  test("entries with a bad id, type, size or a repeat are dropped", () => {
+    const file = build({});
+    file.sounds = [
+      sound, sound, null,
+      Object.assign({}, sound, { id: "custom-1" }),
+      Object.assign({}, sound, { id: "custom-0000000000000001", ext: "exe" }),
+      Object.assign({}, sound, { id: "custom-0000000000000002", data: "A".repeat(8 * 1024 * 1024) }),
+    ];
+    expect(parseSettingsExport(JSON.stringify(file), []).data.sounds).toEqual([sound]);
+  });
+});

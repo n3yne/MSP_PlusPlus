@@ -16,6 +16,9 @@
 // person ticks it on export. It sits under "pluginData", keyed by plugin ID,
 // and each plugin reads its own part back (api.registerTransferData).
 //
+// "sounds" is the notification sound files the person added, when ticked:
+// [{ id, name, ext, data }] with data in base64. It is optional too.
+//
 // "pluginDetails" describes the installed plugins (name, version, where each
 // came from, and whether it had an API key saved, never the key) so a restore on
 // a new PC can install them. "openTabs" is the tab list, when ticked. Both are
@@ -23,6 +26,8 @@
 
 const Profiles = require("../shared/profiles");
 const credentialTransfer = require("./credential-transfer");
+const soundLibrary = require("./sound-library");
+const { isCustomId } = require("../shared/notification-sounds");
 
 const EXPORT_KIND = "msp-pp-settings";
 const FORMAT_VERSION = 1;
@@ -155,6 +160,22 @@ function cleanPluginData(pluginData) {
   return out;
 }
 
+// [{ id, name, ext, data }], shape and size only: the sound library checks the
+// file itself when it imports one (sound-library.js).
+function cleanSounds(sounds) {
+  const out = [];
+  const seen = new Set();
+  const maxData = Math.ceil(soundLibrary.MAX_FILE_BYTES / 3) * 4;
+  for (const s of Array.isArray(sounds) ? sounds : []) {
+    if (out.length >= soundLibrary.MAX_SOUNDS) break;
+    if (!isPlainObject(s) || !isCustomId(s.id) || seen.has(s.id)) continue;
+    if (!soundLibrary.EXTENSIONS.includes(s.ext) || typeof s.data !== "string" || !s.data || s.data.length > maxData) continue;
+    seen.add(s.id);
+    out.push({ id: s.id, name: soundLibrary.cleanName(s.name) || "Sound", ext: s.ext, data: s.data });
+  }
+  return out;
+}
+
 // { [id]: enabled }.
 function cleanPluginStates(plugins) {
   const out = {};
@@ -166,7 +187,7 @@ function cleanPluginStates(plugins) {
 
 // rawSettings: settings.json as saved. plugins: pluginManager.getPluginInfo().
 // pluginData (optional): { [pluginId]: { label, data } }, the plugin data to include.
-// extras (optional): { openTabs, credentials }; credentials only for an export
+// extras (optional): { openTabs, credentials, sounds }; credentials only for an export
 // that will be encrypted.
 function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion, now, pluginData, extras = {}) {
   const settings = {};
@@ -189,6 +210,8 @@ function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion,
   if (Object.keys(details).length) out.pluginDetails = details;
   const openTabs = cleanOpenTabs(extras.openTabs);
   if (openTabs.length) out.openTabs = openTabs;
+  const sounds = cleanSounds(extras.sounds);
+  if (sounds.length) out.sounds = sounds;
   const data = cleanPluginData(pluginData);
   if (Object.keys(data).length) out.pluginData = data;
   const credentials = credentialTransfer.clean(extras.credentials);
@@ -228,6 +251,7 @@ function parseSettingsExport(text, credentialFields, { encrypted = false } = {})
       plugins: cleanPluginStates(parsed.plugins),
       pluginDetails: cleanPluginDetails(parsed.pluginDetails),
       openTabs: cleanOpenTabs(parsed.openTabs),
+      sounds: cleanSounds(parsed.sounds),
       pluginData: cleanPluginData(parsed.pluginData),
       // Only from a file that was encrypted: keys in a plain file are dropped.
       credentials: encrypted ? credentialTransfer.clean(parsed.credentials) : {},
@@ -354,6 +378,7 @@ module.exports = {
   parseSettingsExport,
   describePlugins,
   cleanOpenTabs,
+  cleanSounds,
   cleanPluginData,
   cleanPluginDetails,
   mergeImportedSettings,

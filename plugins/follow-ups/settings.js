@@ -18,7 +18,10 @@
       '    <span class="settings-toggle-slider"></span>' +
       '    <span class="settings-toggle-label">Show a desktop alert when a reminder is due</span>' +
       "  </label>" +
-      '  <label class="settings-toggle settings-toggle-spaced">' +
+      '  <p class="settings-description" id="plugin-fup-sound-link" hidden>' +
+      "    <a href=\"#\" data-settings-target='{\"panel\":\"notifications\"}'>Choose the sound in Settings → Notifications</a>." +
+      "  </p>" +
+      '  <label class="settings-toggle settings-toggle-spaced" id="plugin-fup-sound-row">' +
       '    <input type="checkbox" id="plugin-fup-sound" />' +
       '    <span class="settings-toggle-slider"></span>' +
       '    <span class="settings-toggle-label">Play the notification sound</span>' +
@@ -46,6 +49,11 @@
 
     const elDesktop = panel.querySelector("#plugin-fup-desktop");
     const elSound = panel.querySelector("#plugin-fup-sound");
+    // App 0.9.3+ plays notification sounds itself, chosen in Settings →
+    // Notifications; the old switch only matters on older apps.
+    const appSounds = typeof settingsAPI.playNotificationSound === "function";
+    panel.querySelector("#plugin-fup-sound-row").style.display = appSounds ? "none" : "";
+    panel.querySelector("#plugin-fup-sound-link").hidden = !appSounds;
     const elMorning = panel.querySelector("#plugin-fup-morning");
     const elTest = panel.querySelector("#plugin-fup-test");
     const elTestResult = panel.querySelector("#plugin-fup-test-result");
@@ -67,6 +75,7 @@
     elMorning.addEventListener("change", function () { settingsAPI.saveSettings({ followUpMorningHour: Number(elMorning.value) }); });
 
     elTest.addEventListener("click", function () {
+      if (appSounds) settingsAPI.playNotificationSound("follow-ups:due");
       elTestResult.textContent = "";
       if (typeof Notification !== "function") {
         elTestResult.textContent = "Desktop notifications aren't available here.";
@@ -75,7 +84,7 @@
       try {
         const n = new Notification("Follow up: FS · #12345", {
           body: "Chase the user for a reply\nPrinter offline in the 2nd floor office",
-          silent: !elSound.checked,
+          silent: appSounds || !elSound.checked,
         });
         n.onerror = function () {
           elTestResult.textContent = "Windows didn't show the alert. Check that notifications are on for MSP++.";

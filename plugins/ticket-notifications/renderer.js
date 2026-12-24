@@ -147,8 +147,9 @@
     const watched = settings.ticketNotifyWatched === false
       ? { tickets: [] }
       : await readWatched(deps.invoke, sinceMs);
-    // A ticket can be both assigned to you and watched.
-    const byId = new Map(list.tickets.concat(watched.tickets).map(function (t) { return [t.id, t]; }));
+    // A ticket can be both assigned to you and watched; it counts as yours.
+    const onlyWatched = watched.tickets.map(function (t) { return Object.assign({}, t, { watched: true }); });
+    const byId = new Map(onlyWatched.concat(list.tickets).map(function (t) { return [t.id, t]; }));
 
     // Oldest first, so a check that stops early can carry on from there next time.
     const updated = Array.from(byId.values())
@@ -312,7 +313,9 @@
   function popup(text, tag, onClick) {
     if (typeof Notification !== "function") return;
     try {
-      const n = new Notification(text.title, { body: text.body, tag, silent: settings().ticketNotifySound === false });
+      // With app sounds (0.9.3+) the app plays the sound, so the popup is silent.
+      const silent = Boolean(pluginAPI.ui.notificationSounds) || settings().ticketNotifySound === false;
+      const n = new Notification(text.title, { body: text.body, tag, silent });
       n.onclick = function () {
         focusWindow();
         if (onClick) onClick();
@@ -335,6 +338,8 @@
         title: text.title,
         desc: text.body,
         action: { label: "Open ticket", onClick: function () { openTicket(id); } },
+        sound: PLUGIN_ID + (n.ticket.watched ? ":watched-reply" : ":reply"),
+        quiet: looking === id,
       });
       // No popup for the ticket you're looking at right now.
       if (looking !== id) popups.push({ id, text });

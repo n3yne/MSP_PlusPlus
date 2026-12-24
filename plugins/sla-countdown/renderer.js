@@ -591,6 +591,7 @@
         title: fresh.length + " tickets are close to or past their SLA",
         desc: overdue ? overdue + " already past due." : "Each is within " + settings.red + " minutes of a deadline.",
         action: { label: "Show SLA tab", onClick: function () { tab.activate(); } },
+        sound: "sla-countdown:" + (overdue ? "overdue" : "close"),
       });
     } else {
       fresh.forEach(function (x) {
@@ -600,6 +601,7 @@
           title: label + ": " + describeDeadline(x.d, now),
           desc: x.t.subject || "",
           action: { label: "Open ticket", onClick: function () { openTicket(x.site, x.t); } },
+          sound: "sla-countdown:" + (x.d.left < 0 ? "overdue" : "close"),
         });
       });
     }

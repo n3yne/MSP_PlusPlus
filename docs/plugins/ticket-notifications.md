@@ -34,7 +34,7 @@ The first check runs about 15 seconds after MSP++ starts.
 | Also tickets you watch | Off: only tickets assigned to you. | On |
 | Also replies and private notes from other agents | Off: requester replies only. | On |
 | Show desktop notifications | Off: new replies only show under the bell. | On |
-| Play the notification sound | Sound with the desktop notification. | On |
+| Play the notification sound | Older apps only: sound with the desktop notification. With app 0.9.3+ and Ticket Notifications 0.9.2.2+, pick the sounds in [Settings → Notifications](../settings.md#notifications) instead, with one for your tickets and one for tickets you watch. They play with desktop notifications off too. | On |
 | Check for replies | Every 1, 2, 5, 10, 15 or 30 minutes. | 2 minutes |
 
 ## Data

@@ -39,6 +39,9 @@ const { createProfileSessions } = require("./profile-sessions");
 const { createTabHistory } = require("./tab-history");
 const TrayStartup = require("./tray-startup");
 const StorePaths = require("./store-paths");
+const AppLinks = require("./app-links");
+const { createOtherBrowser } = require("./other-browser");
+const { createRegistration } = require("./browser-registration");
 
 // Whether Ctrl is held, followed from key events (see link-click.js).
 const ctrlKey = createCtrlTracker();
@@ -482,6 +485,10 @@ function createWindow() {
   mainWindow.on("session-end", () => { isQuitting = true; });
 
   lockDownWindow(mainWindow);
+  // Links wait until the (re)loaded page says its tabs are open again.
+  mainWindow.webContents.on("did-navigate", () => { if (appLinks) appLinks.rendererGone(); });
+  mainWindow.webContents.on("render-process-gone", () => { if (appLinks) appLinks.rendererGone(); });
+  mainWindow.on("closed", () => { if (appLinks) appLinks.rendererGone(); });
   mainWindow.loadFile(path.join(__dirname, "..", "windows", "index.html"));
 
   setApplicationMenu();
@@ -493,7 +500,7 @@ function createWindow() {
     try {
       const parsed = new URL(url);
       if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        electron.shell.openExternal(url);
+        openWebExternally(url);
       }
     } catch {
       // Ignore invalid URLs
@@ -769,7 +776,7 @@ function setupGuestContents(hostWin, webviewContents) {
         });
       }
       menuItems.push({
-        label: "Open Link in Default Browser",
+        label: otherBrowserName() ? "Open in " + otherBrowserName() : "Open Link in Default Browser",
         click: () => {
           try {
             const parsed = new URL(params.linkURL);
@@ -777,7 +784,7 @@ function setupGuestContents(hostWin, webviewContents) {
               parsed.protocol === "http:" ||
               parsed.protocol === "https:"
             ) {
-              electron.shell.openExternal(params.linkURL);
+              openWebExternally(params.linkURL);
             }
           } catch {
             // Ignore invalid URLs
@@ -916,6 +923,9 @@ let pluginStageSettings = { pluginUpdateStage: PluginStages.DEFAULT_UPDATE_STAGE
 // Called whenever the settings change (and at startup) to apply core settings
 // that main.js acts on itself.
 function applyCoreWindowSettings(settings) {
+  if (appLinks && settings) {
+    appLinks.sync(settings).catch((err) => console.error("[Links] Couldn't apply the settings:", err.message));
+  }
   applyTraySetting(settings);
   applyStartWithWindows(settings);
   signOnSettings = {
@@ -994,7 +1004,7 @@ function createChildBrowserWindow(url, partition) {
   lockDownWindow(win);
   installAppContextMenu(win);
   win.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (isWebUrl(target)) electron.shell.openExternal(target);
+    if (isWebUrl(target)) openWebExternally(target);
     return { action: "deny" };
   });
   win.webContents.on("did-attach-webview", (event, webviewContents) => {
@@ -1932,7 +1942,7 @@ function registerIpcHandlers() {
       try {
         const parsed = new URL(url);
         if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-          electron.shell.openExternal(url);
+          openWebExternally(url);
         } else {
           console.warn("[Browser] Blocked non-http URL:", parsed.protocol);
         }
@@ -3155,15 +3165,187 @@ function registerProfileIpcHandlers() {
   });
 }
 
+// ===================== Links from Other Apps =====================
+
+// Set up once the app is ready (app-links.js).
+let appLinks = null;
+
+function otherBrowserName() {
+  return appLinks ? appLinks.browserLabel() : "";
+}
+
+function openWebExternally(url) {
+  const open = appLinks ? appLinks.openWebExternally(url) : electron.shell.openExternal(url);
+  Promise.resolve(open).catch((err) => console.error("[Links] Couldn't open a link:", err.message));
+}
+
+function regExe(args) {
+  return new Promise((resolve, reject) => {
+    const reg = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe");
+    require("child_process").execFile(reg, args, { timeout: 10000, windowsHide: true },
+      (err, stdout) => (err ? reject(err) : resolve(String(stdout || ""))));
+  });
+}
+
+function otherBrowser() {
+  return createOtherBrowser({
+    run: regExe,
+    spawn: require("child_process").spawn,
+    exists: fs.existsSync,
+    env: process.env,
+    execPath: process.execPath,
+  });
+}
+
+async function isDefaultLinkHandler() {
+  try {
+    const info = await electron.app.getApplicationInfoForProtocol("https://");
+    return info.name === "MSP++" || String(info.path || "").toLowerCase() === process.execPath.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+async function updateLinkSettings(patch) {
+  await withSettingsLock(async () => {
+    const raw = Object.assign(await readSettingsFile(), patch);
+    if (!(await saveSettings(raw))) throw new Error("Couldn't save the settings");
+  });
+  const settings = await loadSettings();
+  pluginManager.updateSettings(settings);
+  applyCoreWindowSettings(settings);
+  const publicSettings = toPublicSettings(settings);
+  pluginManager.fireEvent("settings:changed", publicSettings);
+  for (const win of electron.BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send("settings-changed", publicSettings);
+  }
+}
+
+function createLinkHandling() {
+  return AppLinks.createAppLinks({
+    mode: AppLinks.linkMode({
+      platform: process.platform,
+      windowsStore: process.windowsStore === true,
+      isPackaged: electron.app.isPackaged,
+      env: process.env,
+    }),
+    dir: electron.app.getPath("userData"),
+    getSettings: loadSettings,
+    updateSettings: updateLinkSettings,
+    suggestContext: async () => {
+      const saved = (await safeFile.readJsonFile(TABS_FILE).catch(() => ({}))).value;
+      return {
+        homeUrl: (await loadSettings()).defaultUrl,
+        siteExtraHosts: pluginManager.getSites().flatMap((s) => s.extraHosts),
+        openTabUrls: (Array.isArray(saved) ? saved : []).map((t) => (typeof t === "string" ? t : t && t.url)),
+      };
+    },
+    findSiteForUrl: (url) => pluginManager.findSiteForUrl(url),
+    browsers: otherBrowser(),
+    registration: createRegistration({ run: regExe, notify: runPowerShell, execPath: process.execPath }),
+    isDefaultHandler: isDefaultLinkHandler,
+    openExternal: (url) => electron.shell.openExternal(url),
+    showWindow: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) showMainWindow();
+    },
+    send: (link) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return false;
+      mainWindow.webContents.send("open-external-link", link);
+      return true;
+    },
+  });
+}
+
+// Links that arrive before MSP++ has finished starting.
+const earlyLinks = [];
+
+function receiveLink(link, keep) {
+  if (typeof link !== "string") return;
+  if (!appLinks) {
+    if (earlyLinks.length < AppLinks.MAX_QUEUE) earlyLinks.push({ link, keep });
+    return;
+  }
+  appLinks.handle(link, { keep }).catch((err) => console.error("[Links] Couldn't open a link:", err.message));
+}
+
+function registerLinkIpcHandlers() {
+  electron.ipcMain.on("external-links-ready", (event) => {
+    if (mainWindow && event.sender === mainWindow.webContents) appLinks.rendererReady();
+  });
+  electron.ipcMain.handle("app-links-status", () => appLinks.status());
+  electron.ipcMain.handle("app-links-browser-name", () => otherBrowserName());
+  electron.ipcMain.handle("app-links-set", async (event, on) => {
+    if (!senderOk(event, "app-links-set")) return { ok: false };
+    try {
+      const result = await appLinks.setEnabled(on === true);
+      if (result.stillDefault) await openDefaultApps();
+      return result;
+    } catch (err) {
+      console.error("[Links] Couldn't change the setting:", err.message);
+      return { ok: false };
+    }
+  });
+  electron.ipcMain.handle("app-links-choose", async (event) => {
+    if (!senderOk(event, "app-links-choose")) return false;
+    try {
+      return await openDefaultApps();
+    } catch (err) {
+      console.error("[Links] Couldn't open Windows' Default apps:", err.message);
+      return false;
+    }
+  });
+}
+
+async function openDefaultApps() {
+  const url = await appLinks.chooseUrl();
+  if (!url) return false;
+  await electron.shell.openExternal(url);
+  return true;
+}
+
 // ===================== App Lifecycle =====================
 
-// Prevent multiple instances - if already running, focus the existing window
-const gotTheLock = electron.app.requestSingleInstanceLock();
+// A link clicked in another app (MSP++ as the default browser). One meant for
+// the other browser is passed on by this short-lived process: no window, and no
+// hand-over to a running MSP++.
+const startLink = AppLinks.routeStart({
+  argv: process.argv,
+  settingsFile: path.join(electron.app.getPath("userData"), "note-backups", "settings.json"),
+  dir: electron.app.getPath("userData"),
+});
+const passingOn = Boolean(startLink && startLink.target !== "app");
 
-if (!gotTheLock) {
+async function passStartLinkOn() {
+  try {
+    if (startLink.target !== "browser") return;
+    console.log("[Links] " + startLink.host + " -> browser");
+    if (!(await otherBrowser().open(startLink.url, startLink.name))) {
+      await electron.app.whenReady();
+      await electron.shell.openExternal("microsoft-edge:" + startLink.url);
+    }
+  } catch (err) {
+    console.error("[Links] Couldn't pass a link on:", err.message);
+  } finally {
+    electron.app.quit();
+  }
+}
+
+// Prevent multiple instances - if already running, focus the existing window
+const gotTheLock = !passingOn && electron.app.requestSingleInstanceLock(
+  startLink ? { link: startLink.url, keep: startLink.keep } : {},
+);
+
+if (passingOn) {
+  passStartLinkOn();
+} else if (!gotTheLock) {
   electron.app.quit();
 } else {
-  electron.app.on("second-instance", () => {
+  if (startLink) earlyLinks.push({ link: startLink.url, keep: startLink.keep });
+  electron.app.on("second-instance", (_event, _argv, _cwd, data) => {
+    if (data && typeof data.link === "string") {
+      receiveLink(data.link, data.keep === true);
+      return;
+    }
     // Someone tried to open a second instance - show our existing window, even
     // if it's hidden in the tray.
     if (mainWindow && !mainWindow.isDestroyed()) showMainWindow();
@@ -3230,6 +3412,7 @@ electron.app.whenReady().then(async () => {
   const restored = await applyStagedImport(initialSettings);
   initialSettings = restored.settings;
   restoreReport = restored.report;
+  appLinks = createLinkHandling();
   applyCoreWindowSettings(initialSettings);
 
   // Sign-ins of profiles deleted last time are wiped before anything can use them.
@@ -3317,8 +3500,12 @@ electron.app.whenReady().then(async () => {
 
   registerIpcHandlers();
   registerProfileIpcHandlers();
+  registerLinkIpcHandlers();
+  const hasStartLink = earlyLinks.length > 0;
+  for (const early of earlyLinks.splice(0)) receiveLink(early.link, early.keep);
   // A restore's result is shown in the window, so it isn't started hidden.
-  startHidden = restoreReport ? false : await decideStartHidden(initialSettings);
+  // Nor is one started by clicking a link.
+  startHidden = restoreReport || hasStartLink ? false : await decideStartHidden(initialSettings);
   createWindow();
   updater.start();
   startPluginDirectory();

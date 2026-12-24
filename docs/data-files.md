@@ -30,6 +30,7 @@ The folder is still called `note-backups` from before Note Backup became a plugi
 | `main-window-state.json` | R W | Main window size, position and maximized state. |
 | `store-check.json` | R W | Microsoft Store version only: when MSP++ last asked the Store about updates, and which version asked. |
 | `site-permissions.json` | R W | Saved Allow / Block answers to site permission prompts. Cleared by the reset button in Settings → Sign-In & Permissions. |
+| `..\link-handoff.json` (in `DATA\`) | R W | With [Links from Other Apps](settings.md#links-from-other-apps): a fingerprint (hash) and time of the last link MSP++ sent to your other browser, so it can't bounce back and forth. |
 | `plugins-config.json` | R W | Which plugins are turned on. |
 | `settings.json.bak`, `plugins-config.json.bak` | R W | A copy of the file as of the last successful save. Used if the file itself is damaged. |
 | `settings.corrupt-<time>.json`, `plugins-config.corrupt-<time>.json` | W | A copy of a damaged settings or plugin file, kept when it couldn't be read (MSP++ then uses the `.bak` copy and says so). |
@@ -123,6 +124,8 @@ Electron (Chromium) keeps the browsing data for the tabs here. This is where you
 | Uninstall entry in the registry (HKCU or HKLM) | W | Added by the installer, so the app shows in Windows Settings → Apps. |
 | `%LOCALAPPDATA%\msp-pp-updater\` | R W D | Updates downloaded by the installed app, installed from here when you quit. |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value **MSP++** | R W D | Installed and portable app, with [Start with Windows](settings.md#tray-and-startup) on (0.8.13+). Removed when you turn it off. The Store app uses a startup task in its package instead. |
+| `HKCU\Software\MSPPlusPlus`, `HKCU\Software\Classes\MSPPlusPlusURL`, `HKCU\Software\Clients\StartMenuInternet\MSP++`, and value **MSP++** in `HKCU\Software\RegisteredApplications` | R W D | Installed app, with [Links from Other Apps](settings.md#links-from-other-apps) on: lets Windows offer MSP++ as the default browser. Removed when you turn it off (once another browser is the default) or uninstall. |
+| `HKLM` and `HKCU` `SOFTWARE\Clients\StartMenuInternet` | R | With that setting on: the list of installed browsers. |
 | A temporary folder under `%TEMP%` | R W | The portable `.exe` unpacks itself here each time it starts. |
 | `C:\Program Files\WindowsApps\<package>\` | R | Microsoft Store app (read-only, managed by Windows). |
 | `%LOCALAPPDATA%\Packages\<package family name>\LocalCache\` | R W D | Microsoft Store app: new files it creates in the data folder land here and are deleted when the Store app is uninstalled. See [Microsoft Store build](microsoft-store.md#the-data-folder-appdata). |

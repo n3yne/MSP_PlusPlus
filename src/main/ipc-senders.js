@@ -24,6 +24,8 @@ const SENDERS = Object.freeze({
   "sounds-add": ["settings"],
   "sounds-rename": ["settings"],
   "sounds-remove": ["settings"],
+  "app-links-set": ["settings"],
+  "app-links-choose": ["settings"],
 });
 
 // kind: "main", "settings" or null (any other sender).

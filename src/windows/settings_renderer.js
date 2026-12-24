@@ -309,6 +309,11 @@ document.addEventListener("DOMContentLoaded", function () {
     closeToTray: false,
     startWithWindows: false,
     startHiddenInTray: false,
+    openLinksFromApps: false,
+    linkHosts: [],
+    linkOtherLinks: "browser",
+    linkOtherBrowser: "",
+    linkHandBack: false,
     notificationSoundsOn: true,
     notificationSoundVolume: 70,
     notificationSounds: {},
@@ -440,6 +445,7 @@ document.addEventListener("DOMContentLoaded", function () {
     settingPopOutOnTop.checked = settings.popOutAlwaysOnTop === true;
     settingWindowsSso.checked = settings.windowsDeviceSignOn !== false;
     renderTrayStartup();
+    renderAppLinks();
     settingSiteColors.checked = settings.siteTabColors !== false;
     renderSiteColorList();
     renderProfileList();
@@ -554,6 +560,104 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   refreshStartupStatus();
+
+  // ----- Links from Other Apps (app-links.js) -----
+  const settingLinksFromApps = document.getElementById("setting-links-from-apps");
+  const settingLinkHosts     = document.getElementById("setting-link-hosts");
+  const settingLinkOther     = document.getElementById("setting-link-other");
+  const settingLinkBrowser   = document.getElementById("setting-link-browser");
+  const btnAppLinksChoose    = document.getElementById("btn-app-links-choose");
+  const appLinksState        = document.getElementById("app-links-state");
+  // null until the main process says what this install supports.
+  let appLinksStatus = null;
+
+  function renderAppLinks() {
+    const on = appSettings.openLinksFromApps === true;
+    const supported = !appLinksStatus || appLinksStatus.supported;
+    settingLinksFromApps.checked = on;
+    settingLinksFromApps.disabled = !supported;
+    // .plugin-import-row sets display, which beats the hidden attribute.
+    document.getElementById("app-links-choose-row").style.display = supported && on && !(appLinksStatus && appLinksStatus.isDefault) ? "" : "none";
+    document.getElementById("app-links-options").hidden = !(supported && on);
+    let message = "";
+    if (!supported) message = "Only available in the installed or Microsoft Store app.";
+    else if (appLinksStatus && on) {
+      message = appLinksStatus.isDefault ? "MSP++ is your Windows default browser." :
+        "MSP++ isn't your default browser yet, so other apps' links don't reach it.";
+    } else if (appLinksStatus && appLinksStatus.isDefault) {
+      message = "MSP++ is still your Windows default browser. Pick another one in Windows Settings; until then links are passed straight on.";
+    }
+    appLinksState.textContent = message;
+    appLinksState.hidden = !message;
+
+    if (document.activeElement !== settingLinkHosts) {
+      settingLinkHosts.value = (appSettings.linkHosts || []).join("\n");
+    }
+    settingLinkOther.value = appSettings.linkOtherLinks === "app" ? "app" : "browser";
+    document.getElementById("app-links-warning").hidden = settingLinkOther.value !== "app";
+
+    const list = (appLinksStatus && appLinksStatus.browsers) || [];
+    const chosen = appSettings.linkOtherBrowser || "";
+    settingLinkBrowser.textContent = "";
+    list.forEach(function (b) {
+      const option = document.createElement("option");
+      option.value = b.name;
+      option.textContent = b.label;
+      settingLinkBrowser.appendChild(option);
+    });
+    if (chosen && list.some(function (b) { return b.name === chosen; })) settingLinkBrowser.value = chosen;
+  }
+
+  function refreshAppLinksStatus() {
+    if (!window.backupAPI.getAppLinksStatus) return Promise.resolve();
+    return window.backupAPI.getAppLinksStatus()
+      .then(function (st) {
+        appLinksStatus = st || null;
+        renderAppLinks();
+      })
+      .catch(function () { /* keep what's shown */ });
+  }
+
+  settingLinksFromApps.addEventListener("change", function () {
+    const on = settingLinksFromApps.checked;
+    settingLinksFromApps.disabled = true;
+    // The main process saves it and sends the new settings back.
+    window.backupAPI.setLinksFromApps(on).then(function (result) {
+      if (!result || !result.ok) appSettings.openLinksFromApps = !on;
+      else appSettings.openLinksFromApps = on;
+      return refreshAppLinksStatus();
+    }).catch(function () { return refreshAppLinksStatus(); });
+  });
+
+  btnAppLinksChoose.addEventListener("click", function () {
+    window.backupAPI.chooseDefaultBrowser();
+  });
+
+  settingLinkHosts.addEventListener("change", function () {
+    const hosts = [];
+    settingLinkHosts.value.split(/[\n,]+/).forEach(function (line) {
+      const host = window.LinkHosts.normalizeHost(line);
+      if (host && hosts.indexOf(host) === -1 && hosts.length < window.LinkHosts.MAX_HOSTS) hosts.push(host);
+    });
+    appSettings.linkHosts = hosts;
+    settingLinkHosts.value = hosts.join("\n");
+    saveSettings({ linkHosts: hosts });
+  });
+
+  settingLinkOther.addEventListener("change", function () {
+    appSettings.linkOtherLinks = settingLinkOther.value;
+    renderAppLinks();
+    saveSettings({ linkOtherLinks: appSettings.linkOtherLinks });
+  });
+
+  settingLinkBrowser.addEventListener("change", function () {
+    appSettings.linkOtherBrowser = settingLinkBrowser.value;
+    saveSettings({ linkOtherBrowser: appSettings.linkOtherBrowser });
+  });
+
+  // The person picks the default in Windows Settings, then comes back.
+  window.addEventListener("focus", refreshAppLinksStatus);
+  refreshAppLinksStatus();
 
   settingWindowsSso.addEventListener("change", function () {
     appSettings.windowsDeviceSignOn = settingWindowsSso.checked;

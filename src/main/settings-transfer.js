@@ -33,7 +33,7 @@ const MAX_ENCRYPTED_BYTES = 280 * 1024 * 1024;
 const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
 // Keys that describe this install rather than the person's preferences.
-const MACHINE_KEYS = new Set(["dismissedReleaseVersion"]);
+const MACHINE_KEYS = new Set(["dismissedReleaseVersion", "openLinksFromApps", "linkOtherBrowser", "linkHandBack"]);
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_OPEN_TABS = 500;
 const MAX_URL = 4096;

@@ -11,6 +11,7 @@ const PanelLayout = require("../shared/panel-layout");
 const PluginStages = require("../shared/plugin-stages");
 const Profiles = require("../shared/profiles");
 const NotificationSounds = require("../shared/notification-sounds");
+const LinkRouter = require("./link-router");
 
 const DEFAULT_SETTINGS = {
   sidePanelEnabled: true,
@@ -91,6 +92,16 @@ const DEFAULT_SETTINGS = {
   closeToTray: false,
   startWithWindows: false,
   startHiddenInTray: false,
+  // Links from Other Apps (app-links.js). openLinksFromApps: MSP++ handles web
+  // links from other programs. linkHosts: sites whose links open here.
+  // linkOtherLinks: where the rest go ("browser" or "app"). linkOtherBrowser:
+  // that browser's registered name. linkHandBack: turned off while still the
+  // Windows default, so links are passed straight on.
+  openLinksFromApps: false,
+  linkHosts: [],
+  linkOtherLinks: "browser",
+  linkOtherBrowser: "",
+  linkHandBack: false,
   // Notification sounds (shared/notification-sounds.js). notificationSounds maps
   // a notification type to a sound id and holds only what the person changed.
   notificationSoundsOn: true,
@@ -137,6 +148,12 @@ function validateSettings(s) {
   for (const key of ["closeToTray", "startWithWindows", "startHiddenInTray"]) {
     if (s[key] !== undefined && typeof s[key] !== "boolean") return false;
   }
+  for (const key of ["openLinksFromApps", "linkHandBack"]) {
+    if (s[key] !== undefined && typeof s[key] !== "boolean") return false;
+  }
+  if (s.linkHosts !== undefined && !LinkRouter.validHosts(s.linkHosts)) return false;
+  if (s.linkOtherLinks !== undefined && !LinkRouter.OTHER_LINKS.includes(s.linkOtherLinks)) return false;
+  if (s.linkOtherBrowser !== undefined && (typeof s.linkOtherBrowser !== "string" || s.linkOtherBrowser.length > 200)) return false;
   if (s.notificationSoundsOn !== undefined && typeof s.notificationSoundsOn !== "boolean") return false;
   if (s.notificationSoundVolume !== undefined && !(Number.isInteger(s.notificationSoundVolume) && s.notificationSoundVolume >= 0 && s.notificationSoundVolume <= 100)) return false;
   if (!NotificationSounds.validChoices(s.notificationSounds)) return false;

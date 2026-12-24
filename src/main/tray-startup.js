@@ -14,7 +14,7 @@
 //                 automatic start passes START_HIDDEN_ARG when it should hide.
 //   "store"       Microsoft Store (MSIX) build: packaged apps can't use the Run
 //                 key, so the package declares a startup task
-//                 (build/appx-startup-task.xml, off until enabled) and MSP++
+//                 (build/appx-extensions.xml, off until enabled) and MSP++
 //                 turns it on and off through Windows.ApplicationModel.StartupTask
 //                 in PowerShell. Windows passes no arguments to a startup task,
 //                 so a Store start counts as automatic when Explorer (the

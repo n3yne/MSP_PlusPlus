@@ -3163,3 +3163,10 @@ body.side-tab-dragging .side-panel-tabs:empty::before {
 .nav-history-current {
   font-weight: 600;
 }
+
+/* Settings > Links from Other Apps: one site address per line. */
+textarea.settings-host-list {
+  width: 100%;
+  resize: vertical;
+  font-family: inherit;
+}

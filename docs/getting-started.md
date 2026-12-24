@@ -29,7 +29,7 @@ MSP++ comes with no plugins built in. The first time it starts (or whenever no s
 2. Tick any optional plugins. Plugins that another one needs are ticked with it. See [All plugins](plugins/README.md) for what each one does.
 3. Click **Install**. MSP++ restarts with them.
 
-**Moving from another PC?** (app 0.9.2+) Click **Import settings from backup…** at the top instead, and pick the file you saved with [Export Settings](settings.md#move-settings-to-another-pc) on the old PC. It shows the plugins and data in the file, all ticked. **Restore and restart** installs the plugins, brings back your settings and data, and restarts MSP++ once. Plugins that were off are installed and stay off. Then sign in to your sites and enter your API keys again.
+**Moving from another PC?** (app 0.9.2+) Click **Import settings from backup…** at the top instead, and pick the file you saved with [Export Settings](settings.md#move-settings-to-another-pc) on the old PC. It shows the plugins and data in the file, all ticked. **Restore and restart** installs the plugins, brings back your settings and data, and restarts MSP++ once. Plugins that were off are installed and stay off. An encrypted backup asks for its password first and can restore your API keys too (app 0.9.3+). Then sign in to your sites, and enter any API key that was not in the backup.
 
 If you updated from 0.8.0 or earlier, the plugins you were using are already ticked, and your settings, notes and plugin data are kept.
 

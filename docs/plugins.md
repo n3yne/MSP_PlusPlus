@@ -352,6 +352,13 @@ if (typeof api.registerTransferData === "function") {
 - On a first-run restore, every plugin's data is imported at startup whatever its `applyAtStart`.
 - One registration per plugin; a later call replaces it. Only plugins that are on register, so a file's data for a plugin that is off here is skipped and the person is told to turn it on and import again.
 
+#### `api.registerCredentialTransfer({ name, exportCredential, importCredential })`
+
+*App 0.9.3 and later.* API keys can go into an encrypted settings export. For a key stored with `api.encryptCredential` in `<name>Encrypted`, with its `credentialBindings`, MSP++ does this itself. Register only when your stored value is something else (Metrics Bar keeps several encrypted secrets in one JSON string). `name` must be one of your manifest's `credentials`, and you should check the function exists first.
+
+- `exportCredential(stored)` gets the stored value and returns JSON data with the plain secrets, or `null` if none can be read. A `leftOut` number in it says how many couldn't be. The data is only ever written inside an encrypted file.
+- `importCredential(data, currentStored)` gets that data back. Check everything, keep what this PC already has, encrypt, and return `{ encrypted, bindings, added, kept }`. `bindings` holds your declared binding settings. Name each server as a full address in the data: the import prompt lists the addresses it finds there.
+
 #### `api.registerSettingsTransformer(fn)`
 
 Registers `fn(settings)`, which runs on the full settings object every time settings are saved, after validation and before writing. Change the object in place or return a new one. Use it to encrypt a newly entered key and delete the plain value, or to tidy a value (see `plugins/freshservice/main.js`). It may be `async` (app 0.8.16 and later waits for it; older apps do not, so an async transformer needs `minAppVersion` 0.8.16). A transformer that throws is logged and skipped.
@@ -869,6 +876,7 @@ api.clipboard?: { writePrivate(text: string): boolean, isSupported(): boolean } 
 api.fetch?(url: string | URL, init?: { method?, headers?, body?, redirect?: "same-origin" | "follow" | "error", signal?: AbortSignal, timeoutMs?: number, maxBytes?: number }): Promise<{ ok, status, statusText, url, headers, text(), json(), arrayBuffer() }>   // app 0.9.0+
 api.registerTransferData(opts: { label: string, exportData: () => any, importData: (data: any) => string | Promise<string>, applyAtStart?: boolean, onByDefault?: boolean }): void   // app 0.8.13+; the two flags 0.9.2+
 api.transferAtStart?: true   // app 0.9.2+
+api.registerCredentialTransfer?(opts: { name: string, exportCredential: (stored: string) => any, importCredential: (data: any, currentStored: string | null) => any }): void   // app 0.9.3+
 api.registerSettingsTransformer(fn: (settings: AppSettings) => AppSettings | void | Promise<AppSettings | void>): void   // may be async from app 0.8.16
 ```
 

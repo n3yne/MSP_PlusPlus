@@ -184,6 +184,51 @@ module.exports = {
       return settings;
     });
 
+    // Keys in an encrypted settings export (app 0.9.3+). The stored value is
+    // several separately encrypted secrets, which only this plugin can read.
+    if (typeof api.registerCredentialTransfer === "function") {
+      api.registerCredentialTransfer({
+        name: "metricsApiKey",
+        exportCredential: async function (stored) {
+          const out = {};
+          let leftOut = 0;
+          for (const [id, entry] of Object.entries(parseJson(stored) || {})) {
+            const secret = await api.decryptCredential(entry.secret);
+            if (!secret) { leftOut++; continue; }
+            out[id] = Object.assign({ secret, origin: entry.origin, savedAt: entry.savedAt },
+              entry.tokenOrigin ? { tokenOrigin: entry.tokenOrigin } : {});
+          }
+          return Object.keys(out).length ? { keys: out, leftOut } : null;
+        },
+        // Per connection: a key already on this PC stays. The servers come from
+        // the backup, and only https ones are accepted.
+        importCredential: async function (data, current) {
+          const keys = parseJson(current) || {};
+          const https = function (o) { return typeof o === "string" && o.startsWith("https:") && rest.originOf(o) === o; };
+          let added = 0;
+          let kept = 0;
+          const incoming = data && typeof data.keys === "object" && data.keys !== null ? data.keys : {};
+          for (const [id, entry] of Object.entries(incoming).slice(0, 100)) {
+            if (!/^[A-Za-z0-9_-]{1,50}$/.test(id) || ["__proto__", "constructor", "prototype"].includes(id) || !entry) continue;
+            if (Object.prototype.hasOwnProperty.call(keys, id) && await api.decryptCredential(keys[id].secret)) { kept++; continue; }
+            if (typeof entry.secret !== "string" || !entry.secret || entry.secret.length > 4096 || !https(entry.origin)) continue;
+            if (entry.tokenOrigin !== undefined && !https(entry.tokenOrigin)) continue;
+            const secret = await api.encryptCredential(entry.secret);
+            if (!secret) continue;
+            keys[id] = Object.assign({ secret, origin: entry.origin, savedAt: Number(entry.savedAt) || Date.now() },
+              entry.tokenOrigin ? { tokenOrigin: entry.tokenOrigin } : {});
+            added++;
+          }
+          const hosts = {};
+          for (const [id, entry] of Object.entries(keys)) {
+            hosts[id] = Object.assign({ origin: entry.origin, savedAt: entry.savedAt },
+              entry.tokenOrigin ? { tokenOrigin: entry.tokenOrigin } : {});
+          }
+          return { encrypted: JSON.stringify(keys), bindings: { metricsApiKeyHosts: hosts }, added, kept };
+        },
+      });
+    }
+
     // What a request to this connection needs: { origin, secret, savedAt } (and
     // tokenOrigin for OAuth) or { error }.
     async function signIn(settings, connection) {

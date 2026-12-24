@@ -32,6 +32,9 @@ function clean(raw) {
   if (!isPlainObject(raw) || raw.version !== VERSION) return null;
   const out = { version: VERSION };
   if (isPlainObject(raw.settings)) out.settings = raw.settings;
+  // API keys from an encrypted backup, encrypted again with this PC's
+  // protection (one string): a plain key is never written here.
+  if (typeof raw.protectedCredentials === "string" && raw.protectedCredentials) out.protectedCredentials = raw.protectedCredentials;
   const details = cleanPluginDetails(raw.pluginDetails);
   if (Object.keys(details).length) out.pluginDetails = details;
   const openTabs = cleanOpenTabs(raw.openTabs);
@@ -133,7 +136,8 @@ function mergeOpenTabs(saved, imported) {
 // Applies the waiting import. Returns null when there was none, otherwise
 // { lines, failed } to show the person, one line per thing that happened.
 // failed: nothing was restored (locked, stopped part-way or damaged).
-//   applySettings(settings)  → { ok, reset } (only for a first-run restore)
+//   applySettings(settings, protectedCredentials)
+//                            → { ok, reset, keyLines } (only for a first-run restore)
 //   addOpenTabs(tabs)        → { added, leftOut }
 //   importPluginData(dataById, { timeoutMs }) → pluginManager.importTransferData
 //   describe(results, pluginData) → settingsTransfer.describeDataImport
@@ -159,11 +163,12 @@ async function applyPendingImport({ store, applySettings, addOpenTabs, importPlu
   try {
     if (data.settings) {
       await step("your settings", async () => {
-        const result = await applySettings(data.settings);
+        const result = await applySettings(data.settings, data.protectedCredentials);
         if (!result.ok) lines.push("Couldn't restore your settings: " + result.error);
         else {
           lines.push("Settings restored.");
           if (result.reset.length) lines.push("These settings in the file weren't valid and are at their defaults: " + result.reset.join(", ") + ".");
+          lines.push(...(result.keyLines || []));
         }
       });
     }
@@ -187,7 +192,9 @@ async function applyPendingImport({ store, applySettings, addOpenTabs, importPlu
     if (data.settings && data.pluginDetails) {
       const names = missingKeys(data.pluginDetails);
       if (names.length) lines.push("Enter the API key again for: " + names.join(", ") + ".");
-      lines.push("API keys and sign-ins are never in a backup, so sign in to your sites again.");
+      lines.push(data.protectedCredentials
+        ? "Sign-ins are never in a backup, so sign in to your sites again."
+        : "This backup has no API keys or sign-ins, so sign in to your sites again.");
     }
   } finally {
     store.done();

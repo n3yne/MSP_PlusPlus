@@ -60,6 +60,9 @@ const MAX_SENSITIVE_SETTINGS = 10;
 // such as Note Backup's saved notes: pluginId → { label, exportData, importData }.
 // Only plugins that are on and loaded register, so only their data is offered.
 const _transferProviders = new Map();
+// Plugins whose stored credential only they can read (api.registerCredentialTransfer):
+// credential name → { pluginId, exportCredential, importCredential }.
+const _credentialTransfers = new Map();
 
 // Sites declared by loaded plugins in their manifests ("site": { ... }) — see docs/sites.md.
 // Core uses them for the things it has to do before any page loads: the home page
@@ -508,6 +511,24 @@ function buildPluginApi(pluginId, ipcMain) {
       });
     },
 
+    // Lets API keys go into an encrypted settings export when the stored value
+    // isn't a single key from encryptCredential. exportCredential(stored) returns
+    // JSON data with the plain secrets (and optionally leftOut: how many it
+    // couldn't read). importCredential(data, currentStored) checks everything,
+    // encrypts, keeps what this PC already has, and returns
+    // { encrypted, bindings, added, kept }. Only for the plugin's own manifest
+    // credentials.
+    registerCredentialTransfer(opts) {
+      const record = _discoveredPlugins.find((p) => p.id === pluginId);
+      const name = opts && opts.name;
+      if (!record || !record.credentials.includes(name) ||
+          typeof opts.exportCredential !== "function" || typeof opts.importCredential !== "function") {
+        console.warn(`[Plugin:${pluginId}] registerCredentialTransfer: needs one of its own credentials, exportCredential and importCredential`);
+        return;
+      }
+      _credentialTransfers.set(name, { pluginId, exportCredential: opts.exportCredential, importCredential: opts.importCredential });
+    },
+
     registerSettingsTransformer(fn) {
       if (typeof fn !== "function") {
         console.warn(`[Plugin:${pluginId}] registerSettingsTransformer: argument must be a function`);
@@ -798,6 +819,7 @@ async function initPlugins(userData, initialSettings, ipcMain, rebuildMenuFn) {
   _hostRedirectRequests.clear();
   _siteHostRequests.clear();
   _transferProviders.clear();
+  _credentialTransfers.clear();
 
   await loadPluginsConfig();
 
@@ -946,6 +968,10 @@ function getSensitiveSettings() {
   return _sensitiveSettings.map(x => Object.assign({}, x));
 }
 
+function getCredentialTransfers() {
+  return new Map(_credentialTransfers);
+}
+
 // [{ id, label, applyAtStart, onByDefault }]: the plugin data a settings export
 // can include (api.registerTransferData).
 function getTransferProviders() {
@@ -1057,6 +1083,7 @@ module.exports = {
   getCredentialFields,
   getSensitiveSettings,
   parseSensitiveSettings,
+  getCredentialTransfers,
   getTransferProviders,
   exportTransferData,
   importTransferData,

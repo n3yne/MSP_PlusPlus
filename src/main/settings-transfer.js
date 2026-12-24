@@ -3,11 +3,13 @@
 // Settings export and import: moves app and plugin settings (bookmarks, canned
 // responses, home page, theme and so on) to another PC as one JSON file.
 //
-// API keys are never written to the file. They are stored encrypted with the
-// OS (Windows DPAPI or the macOS keychain), which ties them to this user on
-// this computer, so an exported copy couldn't be decrypted anywhere else, and
-// writing them out in plain text would put them in a file people email and
-// leave in Downloads. On import, the keys already saved on the receiving PC
+// API keys are only written to a password-encrypted export, and only when the
+// person ticks them (credential-transfer.js, backup-crypto.js). "settings"
+// never holds one: keys are stored encrypted with the OS (Windows DPAPI or the
+// macOS keychain), which ties them to this user on this computer, and plain
+// text doesn't belong in a file people email and leave in Downloads. In an
+// encrypted export they sit under "credentials"; an unencrypted file's
+// "credentials" are ignored. On import, keys already saved on the receiving PC
 // are kept as they are.
 //
 // Plugin data (Note Backup's saved notes, say) is only in the file when the
@@ -20,11 +22,14 @@
 // optional, so the format version stays 1.
 
 const Profiles = require("../shared/profiles");
+const credentialTransfer = require("./credential-transfer");
 
 const EXPORT_KIND = "msp-pp-settings";
 const FORMAT_VERSION = 1;
 // Notes can make an export large; settings alone are a few hundred KB at most.
 const MAX_IMPORT_BYTES = 200 * 1024 * 1024;
+// An encrypted file is base64, a third larger than the export inside it.
+const MAX_ENCRYPTED_BYTES = 280 * 1024 * 1024;
 const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
 // Keys that describe this install rather than the person's preferences.
@@ -161,7 +166,8 @@ function cleanPluginStates(plugins) {
 
 // rawSettings: settings.json as saved. plugins: pluginManager.getPluginInfo().
 // pluginData (optional): { [pluginId]: { label, data } }, the plugin data to include.
-// extras (optional): { openTabs }, and settings as saved for pluginDetails.
+// extras (optional): { openTabs, credentials }; credentials only for an export
+// that will be encrypted.
 function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion, now, pluginData, extras = {}) {
   const settings = {};
   for (const [key, value] of Object.entries(isPlainObject(rawSettings) ? rawSettings : {})) {
@@ -185,12 +191,14 @@ function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion,
   if (openTabs.length) out.openTabs = openTabs;
   const data = cleanPluginData(pluginData);
   if (Object.keys(data).length) out.pluginData = data;
+  const credentials = credentialTransfer.clean(extras.credentials);
+  if (Object.keys(credentials).length) out.credentials = credentials;
   return out;
 }
 
 // Reads an export file's text. Returns { ok: true, data } with secrets and
 // unsafe keys already removed, or { ok: false, error } with a message to show.
-function parseSettingsExport(text, credentialFields) {
+function parseSettingsExport(text, credentialFields, { encrypted = false } = {}) {
   if (typeof text !== "string") return { ok: false, error: "The file couldn't be read." };
   if (Buffer.byteLength(text, "utf-8") > MAX_IMPORT_BYTES) {
     return { ok: false, error: "The file is too large to be an MSP++ settings export." };
@@ -221,6 +229,8 @@ function parseSettingsExport(text, credentialFields) {
       pluginDetails: cleanPluginDetails(parsed.pluginDetails),
       openTabs: cleanOpenTabs(parsed.openTabs),
       pluginData: cleanPluginData(parsed.pluginData),
+      // Only from a file that was encrypted: keys in a plain file are dropped.
+      credentials: encrypted ? credentialTransfer.clean(parsed.credentials) : {},
     },
   };
 }
@@ -295,10 +305,10 @@ function describeDataImport(results, pluginData) {
   return lines;
 }
 
-function defaultExportFileName(now) {
+function defaultExportFileName(now, encrypted = false) {
   const d = now || new Date();
   const pad = (n) => String(n).padStart(2, "0");
-  return `MSP++ settings ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
+  return `MSP++ settings ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}${encrypted ? " (encrypted)" : ""}.json`;
 }
 
 // A copy of settings without any plain-text credential (c.plain, such as
@@ -338,6 +348,7 @@ module.exports = {
   EXPORT_KIND,
   FORMAT_VERSION,
   MAX_IMPORT_BYTES,
+  MAX_ENCRYPTED_BYTES,
   isSecretKey,
   buildSettingsExport,
   parseSettingsExport,

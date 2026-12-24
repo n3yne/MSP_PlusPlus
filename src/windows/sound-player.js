@@ -11,6 +11,7 @@
 
   // How long after the last sound ends the audio stream is closed.
   const IDLE_MS = 500;
+  const MAX_SECONDS = 30;
 
   // readSound(id) resolves to an added sound's bytes; getVolume() is 0-100.
   function createPlayer({ readSound, getVolume, createContext }) {
@@ -51,7 +52,10 @@
       }
       const bytes = await readSound(soundId);
       if (!bytes) throw new Error("Sound not found");
-      return decode(bytes);
+      const buffer = await decode(bytes);
+      // Add Sound refuses these; one from a backup file hasn't been checked.
+      // null stays cached, so it isn't decoded again.
+      return buffer.duration > MAX_SECONDS ? null : buffer;
     }
 
     function bufferFor(soundId) {
@@ -70,6 +74,7 @@
       if (!soundId || soundId === Sounds.NONE) return;
       try {
         const buffer = await bufferFor(soundId);
+        if (!buffer) { idleSoon(); return; }
         const c = ctx();
         clearTimeout(idleTimer);
         playing++;

@@ -88,8 +88,6 @@ function createPendingImport(file, { rename = fs.renameSync } = {}) {
     const next = Object.assign({}, have, part, {
       version: VERSION,
       openTabs,
-      // A later import adds its sounds to the waiting ones.
-      sounds: (have.sounds || []).concat(part.sounds || []),
       pluginDetails: Object.assign({}, have.pluginDetails, part.pluginDetails),
       pluginData: Object.assign({}, have.pluginData, part.pluginData),
     });
@@ -208,7 +206,7 @@ async function applyPendingImport({ store, applySettings, addOpenTabs, addSounds
     store.done();
   }
   // A part that failed is enough not to call it restored.
-  const failed = lines.some((l) => l.startsWith("Couldn't restore"));
+  const failed = lines.some((l) => /^Couldn't (restore|add the sound)/.test(l));
   return lines.length ? { lines, failed } : null;
 }
 

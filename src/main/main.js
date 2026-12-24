@@ -2142,6 +2142,7 @@ function registerIpcHandlers() {
         keys = await credentialTransfer.collect(bound, pluginManager.getCredentialFields(),
           pluginManager.getCredentialTransfers(), { decrypt: keyCrypt.decrypt, owner: credentialOwner });
       }
+      const added = wantSounds ? await sounds().exportAll() : { sounds: [], unread: [] };
       const data = settingsTransfer.buildSettingsExport(
         saved,
         pluginManager.getPluginInfo(),
@@ -2149,14 +2150,14 @@ function registerIpcHandlers() {
         electron.app.getVersion(),
         undefined,
         pluginData,
-        { openTabs, credentials: keys.credentials, sounds: wantSounds ? await sounds().exportAll() : [] },
+        { openTabs, credentials: keys.credentials, sounds: added.sounds },
       );
       // Plugin data can be large, so no indenting once it's in.
       let text = Object.keys(pluginData).length || data.sounds || encrypt ? JSON.stringify(data) : JSON.stringify(data, null, 2);
+      if (Buffer.byteLength(text, "utf-8") > settingsTransfer.MAX_IMPORT_BYTES) {
+        return { success: false, error: "The backup would be too large to import again. Untick some data and try again." };
+      }
       if (encrypt) {
-        if (Buffer.byteLength(text, "utf-8") > settingsTransfer.MAX_IMPORT_BYTES) {
-          return { success: false, error: "The backup would be too large to import again. Untick some data and try again." };
-        }
         // Encrypted in memory: no plain copy is ever written.
         text = await backupCrypto.encryptBackup(text, password);
       }
@@ -2165,7 +2166,8 @@ function registerIpcHandlers() {
       if (data.openTabs) included.push("Open tabs");
       if (data.sounds) included.push("Added sounds");
       return {
-        success: true, filePath: result.filePath, included, failed: extra.failed, reasons: extra.reasons,
+        success: true, filePath: result.filePath, included, reasons: extra.reasons,
+        failed: extra.failed.concat(added.unread.map((name) => "the sound " + name)),
         encrypted: encrypt,
         keys: Object.keys(data.credentials || {}).map((name) => data.credentials[name].plugin || name),
         keysAsked: wantKeys,

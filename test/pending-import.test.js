@@ -127,13 +127,11 @@ test("a second import keeps the first one's tabs and names what it replaces", as
   expect(d.addOpenTabs.mock.calls[0][0]).toEqual([{ url: "https://a/", pinned: false }]);
 });
 
-test("added sounds from later imports wait together and are applied", async () => {
+test("added sounds wait for the restart, and one that fails isn't called restored", async () => {
   const sound = (n) => ({ id: "custom-000000000000000" + n, name: "s" + n, ext: "wav", data: "AAAA" });
-  const store = createPendingImport(file);
-  await store.stage({ sounds: [sound(1)] });
-  await store.stage({ sounds: [sound(1), sound(2), { id: "../x", ext: "wav", data: "AAAA" }] });
-  const d = deps();
-  const { lines } = await applyPendingImport(d);
+  await createPendingImport(file).stage({ sounds: [sound(1), sound(2), { id: "../x", ext: "wav", data: "AAAA" }] });
+  const d = deps({ addSounds: jest.fn(async () => ["Couldn't add the sound s2: no"]) });
+  const report = await applyPendingImport(d);
   expect(d.addSounds.mock.calls[0][0].map((s) => s.name)).toEqual(["s1", "s2"]);
-  expect(lines).toContain("Added 2 sounds.");
+  expect(report.failed).toBe(true);
 });

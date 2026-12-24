@@ -134,14 +134,17 @@ function createSoundLibrary(dir) {
     });
   }
 
-  // Every added sound for a backup, as [{ id, name, ext, data }] (base64).
+  // Every added sound for a backup, as [{ id, name, ext, data }] (base64), and
+  // the names of any that couldn't be read.
   async function exportAll() {
     const out = [];
-    for (const e of await list()) {
+    const unread = [];
+    for (const e of await readIndex()) {
       const bytes = await read(e.id);
       if (bytes) out.push({ id: e.id, name: e.name, ext: e.ext, data: bytes.toString("base64") });
+      else unread.push(e.name);
     }
-    return out;
+    return { sounds: out, unread };
   }
 
   // Adds a backup's sounds, keeping their ids so the choices still match. One
@@ -162,8 +165,8 @@ function createSoundLibrary(dir) {
           const sound = { id: entry.id, name, ext: entry.ext, size: bytes.length };
           try {
             await safeFile.writeFileAtomic(fileOf(sound), bytes);
+            await writeIndex(sounds.concat(sound));
             sounds = sounds.concat(sound);
-            await writeIndex(sounds);
             added++;
           } catch (e) {
             error = "It couldn’t be saved: " + e.message;

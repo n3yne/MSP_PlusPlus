@@ -1112,6 +1112,7 @@ document.addEventListener("DOMContentLoaded", function () {
     .then(function (options) {
       const list = (options && options.pluginData) || [];
       settingsTransferDataList.textContent = "";
+      soundsBox = null;
       transferCheckbox(OPEN_TABS, "Open tabs", true);
       list.forEach(function (p) { transferCheckbox(p.id, p.label, p.onByDefault === true); });
       showSoundsBox(options && options.sounds > 0);

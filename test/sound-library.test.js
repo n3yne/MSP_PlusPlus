@@ -91,13 +91,21 @@ describe("backups", () => {
     const from = L.createSoundLibrary(path.join(dir, "from"));
     const to = L.createSoundLibrary(path.join(dir, "to"));
     const { sound } = await from.add(WAV, "Door bell", "wav");
-    const backup = await from.exportAll();
+    const { sounds: backup, unread } = await from.exportAll();
+    expect(unread).toEqual([]);
     expect(await to.importAll(backup)).toEqual({ added: 1, failed: [] });
     expect(await to.list()).toEqual([sound]);
     expect(await to.read(sound.id)).toEqual(WAV);
     await to.rename(sound.id, "Mine");
     expect(await to.importAll(backup)).toEqual({ added: 0, failed: [] });
     expect((await to.list())[0].name).toBe("Mine");
+  });
+
+  test("a sound whose file is gone is named", async () => {
+    const library = L.createSoundLibrary(dir);
+    const { sound } = await library.add(WAV, "Lost", "wav");
+    fs.unlinkSync(path.join(dir, sound.id + ".wav"));
+    expect(await library.exportAll()).toEqual({ sounds: [], unread: ["Lost"] });
   });
 
   test("a bad entry is named and the rest still added", async () => {

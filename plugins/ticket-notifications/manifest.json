@@ -1,10 +1,10 @@
 {
   "id": "ticket-notifications",
   "name": "Ticket Notifications",
-  "version": "0.9.1.0",
+  "version": "0.9.2.1",
   "stage": "beta",
   "distribution": "directory",
-  "description": "Desktop notifications when a Freshservice ticket assigned to you gets a new reply, checked through the Freshservice API.",
+  "description": "Desktop notifications when a Freshservice ticket assigned to you, or one you watch, gets a new reply, checked through the Freshservice API.",
   "category": "Tickets",
   "requires": ["freshservice"],
   "main": "main.js",

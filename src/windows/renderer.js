@@ -1796,6 +1796,15 @@ document.addEventListener("DOMContentLoaded", function () {
             activateTab(tabId);
             return true;
           },
+          // Puts the unread dot on a background tab, for news the page itself
+          // doesn't show. Returns false for the active tab, an unknown id, or
+          // with Unread Badge on Tabs off. (0.9.3+)
+          markTabUnread: function (tabId) {
+            const tab = tabs.find(function (t) { return t.id === tabId; });
+            if (!tab || tab.id === activeTabId || !unreadBadgesEnabled()) return false;
+            setTabUnread(tab, true);
+            return true;
+          },
           // Closes the tab like its × button (pinned tabs stay open). Returns
           // false when no tab has that id or the tab is pinned.
           closeTab: function (tabId) {

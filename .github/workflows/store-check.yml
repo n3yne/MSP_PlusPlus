@@ -85,3 +85,28 @@ jobs:
             Write-Host "::error::STORE_BETA_FLIGHT_ID doesn't match a package flight of this app."
             exit 1
           }
+
+      # Read-only (GET calls only): which package versions everyone and each
+      # flight are on. Prints only the fields listed here, never the whole
+      # submission (it holds certification notes and an upload URL).
+      - name: Published packages per flight
+        shell: pwsh
+        run: |
+          $token = (Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/$env:PC_TENANT_ID/oauth2/token" -Body @{ grant_type = 'client_credentials'; client_id = $env:PC_CLIENT_ID; client_secret = $env:PC_CLIENT_SECRET; resource = 'https://manage.devcenter.microsoft.com' }).access_token
+          $base = "https://manage.devcenter.microsoft.com/v1.0/my/applications/$env:STORE_PRODUCT_ID"
+          function Get-Api($path) { Invoke-RestMethod -Headers @{ Authorization = "Bearer $token" } -Uri "$base$path" }
+          function Show-Submission($label, $s) {
+            Write-Host "$label submission $($s.id): status=$($s.status) publishMode=$($s.targetPublishMode) rollout=$($s.packageDeliveryOptions.packageRollout | ConvertTo-Json -Compress)"
+            $packages = if ($s.applicationPackages) { $s.applicationPackages } else { $s.flightPackages }
+            foreach ($p in $packages) {
+              Write-Host "  version=$($p.version) fileStatus=$($p.fileStatus) arch=$($p.architecture) families=$($p.targetDeviceFamilies -join '; ') minSystemRam=$($p.minimumSystemRam) minDirectX=$($p.minimumDirectXVersion)"
+            }
+          }
+          $app = Get-Api ""
+          Show-Submission "PUBLIC published" (Get-Api "/submissions/$($app.lastPublishedApplicationSubmission.id)")
+          if ($app.pendingApplicationSubmission) { Show-Submission "PUBLIC pending" (Get-Api "/submissions/$($app.pendingApplicationSubmission.id)") } else { Write-Host "PUBLIC pending: none" }
+          foreach ($f in (Get-Api "/listflights").value) {
+            Write-Host "FLIGHT $($f.friendlyName) id=$($f.flightId) groups=$($f.groupIds -join ',') rank=$($f.rankHigherThan)"
+            if ($f.lastPublishedFlightSubmission) { Show-Submission "  published" (Get-Api "/flights/$($f.flightId)/submissions/$($f.lastPublishedFlightSubmission.id)") } else { Write-Host "  published: none" }
+            if ($f.pendingFlightSubmission) { Show-Submission "  pending" (Get-Api "/flights/$($f.flightId)/submissions/$($f.pendingFlightSubmission.id)") } else { Write-Host "  pending: none" }
+          }

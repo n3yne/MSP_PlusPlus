@@ -117,6 +117,8 @@ Under **Settings → Backup & Help → Move Settings to Another PC**:
 | Password vault ([Password Vault](plugins/password-vault.md#moving-the-vault-to-another-pc)). It stays encrypted, the vault must be unlocked, and importing never replaces a vault already on the PC. | No |
 | Saved notes ([Note Backup](plugins/note-backup.md#moving-notes-to-another-pc)) | No |
 
+If a ticked item couldn't be put in the file, the line under the button names it, and from app 0.9.3 says why.
+
 **Select all** ticks everything. Notes and chats can hold customer details, so keep the file somewhere safe.
 
 Importing adds this data to what's on the PC and keeps the PC's own copy where both have one. The exception is size limits: the oldest unpinned recent tickets (past 200) and time log entries (past 5,000) make room. Timers, reminders, recent tickets, the tab tree, notifications, chats and open tabs are added when MSP++ restarts.

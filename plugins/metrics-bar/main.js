@@ -148,6 +148,8 @@ module.exports = {
     api.registerSettingsTransformer(async function (settings) {
       const current = api.getSettings();
       const keys = parseJson(settings.metricsApiKeyEncrypted) || {};
+      // Removing the last key: no token is kept without its secret.
+      if (settings.metricsApiKeyRemove) tokens.clear();
       if (settings.metricsApiKey) {
         const incoming = parseJson(settings.metricsApiKey);
         let complete = Boolean(incoming);
@@ -290,30 +292,42 @@ module.exports = {
         if (held.expiresAt > Date.now()) return { token: held.token };
       }
       const limit = limitedError(auth.tokenOrigin);
-      if (limit) return { error: limit, status: 429, stopAll: true };
+      if (limit) return { error: limit, status: 429, stopAll: true, notSent: true };
       const entry = { key };
       tokens.set(connection.id, entry);
       entry.pending = fetchToken(connection, auth).then(function (result) {
         if (tokens.get(connection.id) === entry) {
           if (result.error) tokens.delete(connection.id);
-          else Object.assign(entry, { token: result.token, expiresAt: Date.now() + (result.seconds - 60) * 1000, pending: null });
+          else {
+            // Renewed a minute early, or halfway through a very short life.
+            const life = result.seconds - Math.min(60, result.seconds / 2);
+            Object.assign(entry, { token: result.token, expiresAt: Date.now() + life * 1000, pending: null });
+          }
         }
         return result;
       });
       return entry.pending;
     }
 
-    // One GET, signed in. An OAuth token the API refuses is replaced once.
+    // Forgets a token the API refused, unless another read has replaced it.
+    function dropToken(id, token) {
+      const held = tokens.get(id);
+      if (held && held.token === token) tokens.delete(id);
+    }
+
+    // One GET, signed in. An OAuth token the API refuses is replaced once. After
+    // a 403 it is only dropped, so Refresh or Test gets one with any new scopes.
     async function request(connection, auth, url) {
       if (connection.auth.type !== "oauth") return get(connection, auth, url, auth.secret);
       let signedIn = await getToken(connection, auth);
       if (signedIn.error) return signedIn;
       const answer = await get(connection, auth, url, signedIn.token);
+      if (answer.status === 403) dropToken(connection.id, signedIn.token);
       if (answer.status !== 401) return answer;
-      const held = tokens.get(connection.id);
-      if (held && held.token === signedIn.token) tokens.delete(connection.id);
+      dropToken(connection.id, signedIn.token);
       signedIn = await getToken(connection, auth);
-      if (signedIn.error) return signedIn;
+      // The first GET was sent, whatever happens to the second token.
+      if (signedIn.error) return Object.assign({}, signedIn, { notSent: false });
       return get(connection, auth, url, signedIn.token);
     }
 
@@ -335,7 +349,7 @@ module.exports = {
         return { error: limitedError(auth.origin), status: 429 };
       }
       if (res.status === 403 && connection.auth.type === "oauth" && connection.auth.preset === "ninjaone") {
-        return { error: "NinjaOne refused this (403). The client app is missing the Monitoring scope", status: 403 };
+        return { error: "NinjaOne refused this (403). The client app may be missing the Monitoring scope", status: 403 };
       }
       if (res.status === 401 || res.status === 403) {
         return { error: "the server refused the sign-in (" + res.status + ")", status: res.status };
@@ -421,12 +435,16 @@ module.exports = {
           } else if (!manual && wait && wait.until > Date.now()) {
             answer = { error: waitingError(wait) };
           } else {
-            requested = true;
             answer = await request(connection, auth, built.url);
+            if (!answer.notSent) requested = true;
             if (!answer.error) {
               succeeded = true;
               addressWaits.delete(key);
-              answers.set(key, { at: Date.now(), data: answer.data, more: answer.more });
+              const kept = { at: Date.now(), data: answer.data, more: answer.more };
+              answers.set(key, kept);
+              // Answers can be several MB, so they aren't held once stale.
+              const expiry = setTimeout(function () { if (answers.get(key) === kept) answers.delete(key); }, CACHE_MS);
+              if (expiry && expiry.unref) expiry.unref();
               if (answers.size > 50) answers.delete(answers.keys().next().value);
             } else if (answer.status === 429) {
               stop = answer.error;

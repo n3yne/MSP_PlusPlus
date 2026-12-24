@@ -44,6 +44,7 @@ async function setup(over, saveSecret = true) {
     decryptCredential: async (s) => s.slice(4),
     fetch,
   });
+  // The saved secret is for the addresses in over.
   if (saveSecret) {
     settings = await transform(Object.assign({}, settings, { metricsApiKey: JSON.stringify({ "ac-1": SECRET }) }));
   }
@@ -138,7 +139,33 @@ test("a token server that fails or is busy is left alone", async () => {
 test("a 403 from NinjaOne names the missing scope", async () => {
   const t = await setup();
   t.server.api = async () => response(403, null);
-  expect((await t.read()).results.m1.error).toMatch(/Monitoring scope/);
+  expect((await t.read()).results.m1.error).toMatch(/may be missing the Monitoring scope/);
+  expect(t.posts()).toHaveLength(1);
+});
+
+test("after a 403, Refresh asks for a new token, which may have new scopes", async () => {
+  const t = await setup();
+  t.server.api = async (url, init) => response(init.headers.Authorization === "Bearer token-1" ? 403 : 200, [1]);
+  await t.read();
+  jest.advanceTimersByTime(5 * 60 * 1000);
+  expect((await t.read(true)).results.m1).toEqual({ value: "1" });
+  expect(t.posts()).toHaveLength(2);
+});
+
+test("a very short-lived token still serves one read", async () => {
+  const t = await setup();
+  t.server.token = async () => response(200, { access_token: "short", expires_in: 30 });
+  await t.read();
+  expect(t.posts()).toHaveLength(1);
+});
+
+test("a read that sends nothing because the token server is busy isn't counted as asked", async () => {
+  const other = "https://login.example/token";
+  const t = await setup({ auth: auth({ preset: "other", tokenUrl: other }) });
+  t.server.token = async () => response(429, null, { "retry-after": "600" });
+  expect((await t.read()).requested).toBe(true);
+  expect((await t.read(true)).requested).toBe(false);
+  expect(t.fetch).toHaveBeenCalledTimes(1);
 });
 
 test("the token is never returned, even in a network error", async () => {

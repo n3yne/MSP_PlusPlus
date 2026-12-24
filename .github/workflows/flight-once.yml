@@ -1,0 +1,36 @@
+name: One-off 0.9.2 to Beta flight
+
+on:
+  push:
+    branches: [claude/project-thread-kmwopw]
+    paths: [".github/workflows/flight-once.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  submit:
+    runs-on: windows-latest
+    environment: microsoft-store
+    env:
+      PC_TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+      PC_SELLER_ID: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+      PC_CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+      PC_CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-store
+          path: store/
+          run-id: 51490271719
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/store-submit
+        with:
+          package-dir: store
+          product-id: 9NVJX5HK84G2
+          flight-id: ${{ vars.STORE_BETA_FLIGHT_ID }}

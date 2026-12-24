@@ -1,10 +1,12 @@
 // Ticket Notifications: checks the Freshservice tickets assigned to you every
 // few minutes and shows a desktop notification (and a bell entry) when one
-// gets a new reply or note from someone else.
+// gets a new reply or note from someone else. Tickets the API key's agent is
+// watching are checked too.
 //
 // Freshservice has no "something changed" feed for an agent, so each check:
 //   1. asks the ticket filter API for your tickets updated since the day
 //      before the last check (the filter only compares dates),
+//   (plus one request for the watched tickets updated since the last check),
 //   2. keeps the ones whose updated_at is after the last check,
 //   3. reads each one's conversations and picks the entries created after the
 //      last check that you didn't write and haven't been seen before.
@@ -88,7 +90,7 @@
       return "#" + n.ticket.id + (n.ticket.subject ? " " + n.ticket.subject : "");
     });
     if (notifications.length > 5) lines.push("and " + (notifications.length - 5) + " more");
-    return { title: notifications.length + " of your tickets have new replies", body: lines.join("\n") };
+    return { title: notifications.length + " tickets have new replies", body: lines.join("\n") };
   }
 
   // Why a check can't run with these settings, or "" when it can.
@@ -97,6 +99,22 @@
     if (settings.fsApiEnabled === false) return "The Freshservice API is turned off in Settings → Freshservice.";
     if (!settings.fsApiDomain || !settings.fsApiKeySet) return "Set up the Freshservice API in Settings → Freshservice.";
     return "";
+  }
+
+  // The tickets you're watching that changed since sinceMs. Resolves
+  // { tickets } or { tickets: [], error, retry }; retry is false when asking
+  // again won't help (no permission, or a Freshservice plugin too old).
+  async function readWatched(invoke, sinceMs) {
+    let res;
+    try {
+      res = await invoke("freshservice", "watched-tickets", { since: new Date(sinceMs).toISOString() });
+    } catch {
+      return { tickets: [], error: "update the Freshservice plugin.", retry: false };
+    }
+    if (res && !res.error && Array.isArray(res.tickets)) return { tickets: res.tickets };
+    const error = (res && res.error) || "No answer from Freshservice.";
+    const status = res && res.status;
+    return { tickets: [], error, retry: !(status >= 400 && status < 500 && status !== 429) };
   }
 
   // One check. deps: { invoke(pluginId, action, data), settings, state, now }.
@@ -126,15 +144,23 @@
       return { state, notifications: [], error: (list && list.error) || "No answer from Freshservice.", skipped: !!(list && list.skipped) };
     }
 
+    const watched = settings.ticketNotifyWatched === false
+      ? { tickets: [] }
+      : await readWatched(deps.invoke, sinceMs);
+    // A ticket can be both assigned to you and watched.
+    const byId = new Map(list.tickets.concat(watched.tickets).map(function (t) { return [t.id, t]; }));
+
     // Oldest first, so a check that stops early can carry on from there next time.
-    const updated = list.tickets
+    const updated = Array.from(byId.values())
       .filter(function (t) { return Date.parse(t.updatedAt) > sinceMs; })
       .sort(function (a, b) { return Date.parse(a.updatedAt) - Date.parse(b.updatedAt); });
     const batch = updated.slice(0, MAX_TICKETS_PER_CHECK);
 
     const seen = new Set(state.seen || []);
     const notifications = [];
-    let failed = null;
+    // A watched list that may work next time keeps this stretch of time open.
+    let failed = watched.error && watched.retry ? watched.error : null;
+    const watchedError = watched.error ? "Couldn't check watched tickets: " + watched.error : null;
     for (const ticket of batch) {
       const res = await deps.invoke("freshservice", "get-conversations", { ticketId: ticket.id });
       if (!res || res.error || !Array.isArray(res.conversations)) {
@@ -166,7 +192,7 @@
       state: { agentId, lastCheck, seen: Array.from(seen).slice(-MAX_SEEN) },
       notifications,
       tickets: updated.length,
-      error: failed || undefined,
+      error: watchedError || failed || undefined,
     };
   }
 
@@ -385,7 +411,7 @@
   }
 
   // Re-check soon after the relevant settings change (a new agent, the API set up).
-  const WATCHED = ["ticketNotifyAgentId", "ticketNotifyInterval", "ticketNotifyOtherAgents", "fsApiEnabled", "fsApiDomain", "fsApiKeySet"];
+  const WATCHED = ["ticketNotifyAgentId", "ticketNotifyInterval", "ticketNotifyOtherAgents", "ticketNotifyWatched", "fsApiEnabled", "fsApiDomain", "fsApiKeySet"];
   let lastWatched = JSON.stringify(WATCHED.map(function (k) { return settings()[k]; }));
   pluginAPI.events.on("settings:changed", function (s) {
     const now = JSON.stringify(WATCHED.map(function (k) { return s ? s[k] : undefined; }));

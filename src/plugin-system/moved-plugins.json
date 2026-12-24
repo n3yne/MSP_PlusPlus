@@ -176,6 +176,7 @@
         "ticketNotifyAgentEmail": "",
         "ticketNotifyInterval": 2,
         "ticketNotifyOtherAgents": true,
+        "ticketNotifyWatched": true,
         "ticketNotifyDesktop": true,
         "ticketNotifySound": true
       }

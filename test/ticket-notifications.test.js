@@ -29,11 +29,12 @@ function conv(id, createdMs, extra) {
 }
 
 // invoke stub: tickets for filter-tickets, conversations by ticket ID.
-function makeInvoke({ tickets = [], conversations = {}, filterError, convErrors = {} }) {
+function makeInvoke({ watched = [], watchedResult, tickets = [], conversations = {}, filterError, convErrors = {} }) {
   const calls = [];
   const invoke = jest.fn(async (pluginId, action, data) => {
     calls.push({ pluginId, action, data });
     if (action === "filter-tickets") return filterError ? { error: filterError } : { tickets, total: tickets.length };
+    if (action === "watched-tickets") return watchedResult || { tickets: watched };
     if (action === "get-conversations") {
       if (convErrors[data.ticketId]) return { error: convErrors[data.ticketId] };
       return { ticketId: String(data.ticketId), conversations: conversations[data.ticketId] || [] };
@@ -53,6 +54,39 @@ describe("ticket-notifications check", () => {
     await tn.check({ invoke, settings: SETTINGS, state, now: () => NOW });
     expect(invoke.calls[0].pluginId).toBe("freshservice");
     expect(invoke.calls[0].data.query).toBe("agent_id:9001 AND updated_at:>'2026-11-10'");
+  });
+
+  test("checks watched tickets too, reading one that's also assigned only once", async () => {
+    const invoke = makeInvoke({
+      tickets: [ticket(1, NOW - MIN)],
+      watched: [ticket(1, NOW - MIN), ticket(3, NOW - MIN)],
+      conversations: { 3: [conv(12, NOW - MIN)] },
+    });
+    const res = await tn.check({ invoke, settings: SETTINGS, state, now: () => NOW });
+    expect(invoke.calls[1]).toMatchObject({ action: "watched-tickets", data: { since: iso(lastCheck - tn.OVERLAP_MS) } });
+    expect(invoke.calls.filter((c) => c.action === "get-conversations").map((c) => c.data.ticketId)).toEqual([1, 3]);
+    expect(res.notifications.map((n) => n.ticket.id)).toEqual([3]);
+
+    const off = makeInvoke({ watched: [ticket(3, NOW - MIN)] });
+    await tn.check({ invoke: off, settings: Object.assign({}, SETTINGS, { ticketNotifyWatched: false }), state, now: () => NOW });
+    expect(off.calls.map((c) => c.action)).toEqual(["filter-tickets"]);
+  });
+
+  test("a watched list that fails keeps assigned tickets working", async () => {
+    const run = (watchedResult) => tn.check({
+      invoke: makeInvoke({ watchedResult, tickets: [ticket(1, NOW - MIN)], conversations: { 1: [conv(13, NOW - MIN)] } }),
+      settings: SETTINGS,
+      state,
+      now: () => NOW,
+    });
+    const refused = await run({ error: "Freshservice refused (403).", status: 403 });
+    expect(refused.notifications).toHaveLength(1);
+    expect(refused.error).toMatch(/watched tickets.*403/);
+    expect(refused.state.lastCheck).toBe(NOW);
+
+    const down = await run({ error: "Freshservice API error 502.", status: 502 });
+    expect(down.notifications).toHaveLength(1);
+    expect(down.state.lastCheck).toBe(lastCheck);
   });
 
   test("notifies a new requester reply and remembers it so it isn't repeated", async () => {
@@ -171,7 +205,7 @@ describe("ticket-notifications describe", () => {
   test("summarises many tickets in one popup", () => {
     const list = [1, 2, 3, 4, 5, 6].map((id) => ({ ticket: { id, subject: "S" + id }, replies: [] }));
     const s = tn.describeSummary(list);
-    expect(s.title).toBe("6 of your tickets have new replies");
+    expect(s.title).toBe("6 tickets have new replies");
     expect(s.body.split("\n")).toEqual(["#1 S1", "#2 S2", "#3 S3", "#4 S4", "#5 S5", "and 1 more"]);
   });
 

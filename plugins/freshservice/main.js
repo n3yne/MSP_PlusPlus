@@ -19,6 +19,8 @@ const MAX_FILTER_QUERY_CHARS = 512;
 const DATE_VAR_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 // The filter endpoint returns 30 tickets a page.
 const FILTER_PAGE_SIZE = 30;
+const WATCHED_PER_PAGE = 100;
+const MAX_WATCHED_PAGES = 3;
 const MAX_FILTER_PAGES = 10;
 const MAX_CONVERSATION_SNIPPET_CHARS = 300;
 const EMAIL_PATTERN = /^[^\s@"<>]{1,64}@[^\s@"<>]{1,253}$/;
@@ -578,6 +580,44 @@ module.exports = {
       } catch (err) {
         api.log("filter-tickets failed:", err.message);
         return { error: err.message || String(err) };
+      }
+    });
+
+    // The tickets the API key's agent is watching, updated since data.since (an
+    // ISO time). There's no watcher field in the filter query, only this
+    // predefined view of the ticket list. workspace_id=0 covers every
+    // workspace (without it, only the primary one).
+    api.handle("watched-tickets", async function (data) {
+      const since = Date.parse(String((data && data.since) || ""));
+      if (!Number.isFinite(since)) return { error: "Invalid time." };
+      const conn = await connection();
+      if (conn.error) return conn;
+      const what = Object.assign({}, conn, { what: "Watched tickets" });
+      const full = "&workspace_id=0&updated_since=" +
+        encodeURIComponent(new Date(since).toISOString().replace(/\.\d{3}Z$/, "Z"));
+      let extra = full;
+      try {
+        const tickets = [];
+        for (let page = 1; page <= MAX_WATCHED_PAGES; page++) {
+          const path = () => "/tickets?filter=watching&per_page=" + WATCHED_PER_PAGE + "&page=" + page + extra;
+          let json;
+          try {
+            json = await apiGet(what, path());
+          } catch (err) {
+            // Freshservice doesn't document combining these with the view: if
+            // it refuses, ask for the view alone (the caller checks the times).
+            if (!err || err.status !== 400 || !extra) throw err;
+            extra = "";
+            json = await apiGet(what, path());
+          }
+          const batch = Array.isArray(json.tickets) ? json.tickets : [];
+          tickets.push(...batch.map(formatTicketSummary).filter(Boolean));
+          if (batch.length < WATCHED_PER_PAGE) break;
+        }
+        return { tickets };
+      } catch (err) {
+        api.log("watched-tickets failed:", err.message);
+        return { error: err.message || String(err), status: err.status };
       }
     });
 

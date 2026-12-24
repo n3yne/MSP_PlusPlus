@@ -4,7 +4,7 @@
 
 **Stage:** [Beta](../plugin-release-stages.md) · **Category:** Tickets · **Needs:** the [Freshservice](freshservice.md) plugin with [its API](freshservice.md#the-freshservice-api) set up
 
-A desktop notification when a Freshservice ticket assigned to you gets a new reply.
+A desktop notification when a Freshservice ticket assigned to you, or one you watch, gets a new reply.
 
 ## Setting it up
 
@@ -19,6 +19,7 @@ The first check runs about 15 seconds after MSP++ starts.
 
 ## Using it
 
+- **Which tickets** – Those assigned to you, and (Ticket Notifications 0.9.2.1+, Freshservice 0.9.2.0+) those you watch. Watched means watched by the agent your API key belongs to.
 - **What notifies** – Replies from the requester always. Replies and private notes from other agents unless you turn that off. Never your own replies.
 - **Unread dot** (app 0.9.3+, Ticket Notifications 0.9.2.0+) – A background tab showing the ticket gets the [unread dot](../browser.md) until you switch to it.
 - **Click a notification** to bring MSP++ forward and open the ticket in a new tab. Each one also stays under the bell, with an **Open ticket** button.
@@ -29,7 +30,8 @@ The first check runs about 15 seconds after MSP++ starts.
 
 | Setting | What it does | Default |
 |---|---|---|
-| Your Freshservice email / agent ID | Whose tickets to watch. | empty |
+| Your Freshservice email / agent ID | Whose assigned tickets to check. | empty |
+| Also tickets you watch | Off: only tickets assigned to you. | On |
 | Also replies and private notes from other agents | Off: requester replies only. | On |
 | Show desktop notifications | Off: new replies only show under the bell. | On |
 | Play the notification sound | Sound with the desktop notification. | On |
@@ -43,7 +45,8 @@ With app 0.9.2+ and Ticket Notifications 0.9.1.0+, [Export Settings](../settings
 
 ## Limits and known issues
 
-- Freshservice only. Tickets count as yours when you're the assigned agent, not when you're in the assigned group.
+- Freshservice only. Tickets count as yours when you're the assigned agent or a watcher, not when you're in the assigned group.
+- Watched tickets add one API call to each check.
 - Each check uses API calls, so a very short interval uses more of your Freshservice API rate limit.
 - No checks run while the screen is locked or the computer is asleep (app 0.8.20 and later). One check runs as soon as you unlock or wake it and catches up on everything since the last one.
 - If no desktop notification appears, check that notifications are on for MSP++ in Windows Settings → System → Notifications.

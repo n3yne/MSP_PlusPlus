@@ -8,10 +8,13 @@
 // clicks "Restart to update". Builds that can't replace themselves (the portable
 // .exe, the unsigned Mac app, and running from source) fall back to the GitHub
 // releases API and only tell the user a new version is out, with a link to it.
-// The Microsoft Store build (MSIX) never checks: the Store installs its updates,
-// and Store policy doesn't allow pointing users at other downloads.
+// The Microsoft Store build (MSIX) never checks GitHub: the Store installs its
+// updates, and Store policy doesn't allow pointing users at other downloads. It
+// asks the Store (checkStore, store-updates.js) on the same timers whether there
+// is a newer version, which gives no version number, so `version` stays empty.
+// "Check for Updates" opens MSP++'s page in the Store app, which offers any update.
 //
-// Both modes report the same status object to the windows ("app-update-status"):
+// All modes report the same status object to the windows ("app-update-status"):
 //   { mode: "auto"|"notify"|"store", reason, state, currentVersion, version, releaseUrl,
 //     autoDownload, percent, error }
 //   state: "idle" | "checking" | "none" | "available" | "downloading" | "downloaded" | "error"
@@ -23,8 +26,13 @@ const REPO = "n3yne/MSP_PlusPlus";
 const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
 
+// The product ID is MSP++'s Store ID (docs/microsoft-store.md).
+const STORE_PAGE_URL = "ms-windows-store://pdp/?ProductId=9NVJX5HK84G2";
+
 const FIRST_CHECK_DELAY_MS = 10 * 1000;
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+// Within 30 minutes of a real check Windows answers with the last result.
+const STORE_CACHE_MS = 31 * 60 * 1000;
 
 // Compares dotted versions ("0.7.0", "v0.7.1"). A pre-release suffix is ignored.
 // Anything that doesn't parse is never newer, so a malformed tag can't nag.
@@ -67,6 +75,10 @@ function createUpdater(opts) {
     currentVersion,
     getSettings,              // async () => settings (reads autoUpdate)
     broadcast,                // (status) => void, sends to the app's windows
+    openExternal,             // (url) => Promise, electron.shell.openExternal
+    checkStore,               // () => Promise<boolean>, true if the Store has a newer version
+    readStoreCheck = async () => null,   // () => Promise<{ version, time } | null>, the last Store check
+    writeStoreCheck = async () => {},    // ({ version, time }) => Promise
     loadAutoUpdater = () => require("electron-updater").autoUpdater,
     fetchImpl = (...args) => fetch(...args),
     logger = console,
@@ -80,6 +92,11 @@ function createUpdater(opts) {
   let autoUpdater = null;
   let inFlight = null;
   let timers = [];
+  let storeInFlight = null;
+  const storeFailures = new Set();
+  let storeFailed = false;
+  let storeAnswer = "idle"; // what the Store last said: "idle" (not yet), "none" or "available"
+  let generation = 0;       // bumped by stop(), so a pending start doesn't add timers
 
   function setStatus(patch) {
     status = Object.assign({}, status, patch);
@@ -149,10 +166,73 @@ function createUpdater(opts) {
     });
   }
 
+  async function openStorePage() {
+    try {
+      await openExternal(STORE_PAGE_URL);
+      // Only clear an earlier failure. "available" stays, and nothing is sent
+      // that would bring back a notification the user hid.
+      if (status.state === "error") setStatus({ state: storeAnswer, error: "" });
+    } catch (err) {
+      logger.error("[Updater] Couldn't open the Microsoft Store:", err);
+      setStatus({ state: "error", error: (err && err.message) || String(err) });
+    }
+    return getStatus();
+  }
+
+  // The Store build's background check. Overlapping calls share it. A failure
+  // (offline, or a company PC with the Store blocked) keeps the last answer and
+  // is only logged, once per message.
+  function checkStoreUpdate() {
+    if (storeInFlight) return storeInFlight;
+    storeInFlight = (async () => {
+      try {
+        storeAnswer = (await checkStore()) ? "available" : "none";
+        storeFailed = false;
+        setStatus({ state: storeAnswer, error: "" });
+        try {
+          await writeStoreCheck({ version: currentVersion, time: Date.now() });
+        } catch (err) {
+          logger.warn("[Updater] Couldn't save the Store check time:", (err && err.message) || String(err));
+        }
+      } catch (err) {
+        storeFailed = true;
+        const message = (err && err.message) || String(err);
+        if (!storeFailures.has(message)) {
+          storeFailures.add(message);
+          logger.warn("[Updater] Couldn't ask the Microsoft Store about updates:", message);
+        }
+      } finally {
+        storeInFlight = null;
+      }
+      return getStatus();
+    })();
+    return storeInFlight;
+  }
+
+  // The Store build's first check after starting. Just after an update Windows
+  // may still answer "there's a newer version" from the check the old version
+  // made, so wait that out. A failure (such as no network yet when MSP++ starts
+  // with Windows) gets one more try.
+  async function startStoreCheck() {
+    const started = generation;
+    let last = null;
+    try { last = await readStoreCheck(); } catch { /* treat as never checked */ }
+    if (started !== generation) return;
+    const updated = last && last.version !== currentVersion;
+    const wait = updated ? Math.min(Number(last.time) + STORE_CACHE_MS - Date.now(), STORE_CACHE_MS) : 0;
+    const run = async () => {
+      await checkStoreUpdate();
+      if (storeFailed && started === generation) timers.push(setTimeout(checkStoreUpdate, STORE_CACHE_MS));
+    };
+    if (wait > 0) timers.push(setTimeout(run, wait));
+    else await run();
+  }
+
   // Runs one check. Overlapping calls share it. Once an update is downloaded
   // there is nothing more to check until the app restarts.
+  // The Store build opens its Store page instead of checking.
   function check() {
-    if (mode === "store") return Promise.resolve(getStatus());
+    if (mode === "store") return openStorePage();
     if (status.state === "downloaded" || status.state === "downloading") return Promise.resolve(getStatus());
     if (inFlight) return inFlight;
     inFlight = (async () => {
@@ -205,17 +285,18 @@ function createUpdater(opts) {
 
   function start() {
     stop();
-    if (mode === "store") return;
-    timers.push(setTimeout(check, FIRST_CHECK_DELAY_MS));
-    timers.push(setInterval(check, CHECK_INTERVAL_MS));
+    if (mode === "store" && !checkStore) return;
+    timers.push(setTimeout(mode === "store" ? startStoreCheck : check, FIRST_CHECK_DELAY_MS));
+    timers.push(setInterval(mode === "store" ? checkStoreUpdate : check, CHECK_INTERVAL_MS));
   }
 
   function stop() {
+    generation++;
     for (const t of timers) { clearTimeout(t); clearInterval(t); }
     timers = [];
   }
 
-  return { start, stop, check, download, install, getStatus };
+  return { start, stop, check, checkStoreUpdate, download, install, getStatus };
 }
 
 module.exports = {
@@ -223,6 +304,8 @@ module.exports = {
   detectUpdateMode,
   isNewerVersion,
   RELEASES_PAGE,
+  STORE_PAGE_URL,
   FIRST_CHECK_DELAY_MS,
   CHECK_INTERVAL_MS,
+  STORE_CACHE_MS,
 };

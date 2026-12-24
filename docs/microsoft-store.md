@@ -27,7 +27,11 @@ MSP++ is reserved in Partner Center as `Esscey.MSP` (publisher `Esscey`, Store I
 
 ### Updates
 
-The Store installs updates. The Store copy never checks GitHub and never downloads an installer (`src/main/updater.js`, mode `"store"`, detected with Electron's `process.windowsStore`). **Settings → Updates** says "Installed from the Microsoft Store" and hides **Check for Updates**. Plugins still update from the plugin directory as usual.
+The Store installs updates. The Store copy never checks GitHub and never downloads an installer (`src/main/updater.js`, mode `"store"`, detected with Electron's `process.windowsStore`).
+
+At startup and every 6 hours it asks the Store whether there is a newer version, with `StoreContext.GetAppAndOptionalStorePackageUpdatesAsync` (`native/windows-store`, `src/main/store-updates.js`). If there is, it shows **Update Available** with an **Open Microsoft Store** button. The API answers only yes or no, not which version. Windows makes at most one real check per 30 minutes and ten per day. Beta testers should be told about newer flight versions. A failed check (offline, or the Store blocked) is only logged, and the first check after starting is retried once after 31 minutes. Right after an app update the first check waits until 31 minutes after the old version's last one, so Windows' saved answer isn't mistaken for a newer version. **Not tested in a package yet.**
+
+**Settings → Updates** says "Installed from the Microsoft Store", and its **Check in Microsoft Store** button (like **Check for Updates** in the command palette) opens MSP++'s page in the Store app, which shows **Update** when there is a newer version. Plugins still update from the plugin directory as usual.
 
 ### Install folder
 

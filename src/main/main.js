@@ -15,6 +15,7 @@ const { watchPower } = require("./power-events");
 const { chromeUserAgent, userAgentHosts } = require("./user-agent");
 const WindowsSso = require("./windows-sso");
 const { createUpdater } = require("./updater");
+const { createStoreUpdates } = require("./store-updates");
 const { zoomActionForKey } = require("../shared/page-zoom");
 const { isCtrlMiddleClick, isRecentClick, createCtrlTracker } = require("../shared/link-click");
 const ipcSenders = require("./ipc-senders");
@@ -3017,7 +3018,16 @@ electron.app.whenReady().then(async () => {
     installPermissionHandlers(session, permissionPolicy);
   });
 
+  const storeUpdates = createStoreUpdates({
+    getWindowHandle: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null),
+  });
+
+  const storeCheckFile = path.join(electron.app.getPath("userData"), "store-check.json");
+
   updater = createUpdater({
+    checkStore: storeUpdates.hasUpdate,
+    readStoreCheck: async () => (await safeFile.readJsonFile(storeCheckFile)).value,
+    writeStoreCheck: (last) => safeFile.writeFileAtomic(storeCheckFile, JSON.stringify(last)),
     currentVersion: electron.app.getVersion(),
     isPackaged: electron.app.isPackaged,
     platform: process.platform,
@@ -3026,6 +3036,7 @@ electron.app.whenReady().then(async () => {
     exists: fs.existsSync,
     windowsStore: process.windowsStore === true,
     getSettings: loadSettings,
+    openExternal: (url) => electron.shell.openExternal(url),
     broadcast: (status) => {
       for (const win of [mainWindow, settingsWindow]) {
         if (win && !win.isDestroyed()) win.webContents.send("app-update-status", status);

@@ -88,7 +88,7 @@ describe("metrics bar API keys", () => {
   });
 
   test("a sign-in type from a newer version makes no call", async () => {
-    const t = setup({ metricsApiConnections: [connection({ auth: { type: "oauth" } })] });
+    const t = setup({ metricsApiConnections: [connection({ auth: { type: "something-newer" } })] });
     expect((await t.read(true)).error).toBe("Needs a newer Metrics Bar");
     expect(t.fetch).not.toHaveBeenCalled();
   });

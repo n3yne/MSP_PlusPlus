@@ -6,6 +6,9 @@ const CACHE_MS = 60 * 1000;
 const TEST_GAP_MS = 2 * 1000;
 const MAX_BACKOFF_MS = 4 * 60 * 60 * 1000;
 const REQUEST_LIMITS = { timeoutMs: 20000, maxBytes: 2 * 1024 * 1024 };
+// Lists such as NinjaOne's alerts are long.
+const OAUTH_MAX_BYTES = 5 * 1024 * 1024;
+const TOKEN_LIMITS = { timeoutMs: 20000, maxBytes: 64 * 1024 };
 
 function parseJson(value) {
   try {
@@ -17,6 +20,7 @@ function parseJson(value) {
 }
 
 // The stored keys: { connectionId: { secret (encrypted), origin, savedAt } }.
+// An OAuth client secret also has tokenOrigin, the only server it is sent to.
 function storedKeys(settings) {
   return parseJson(settings.metricsApiKeyEncrypted) || {};
 }
@@ -134,7 +138,8 @@ module.exports = {
     const limited = new Map();   // origin -> time a 429 pause ends
     const waits = new Map();     // connection id -> { signature, failures, until, error }
     const addressWaits = new Map(); // address + key -> { failures, until, error }
-    const refused = new Map();   // connection id -> signature that got a 401 or 403
+    const refused = new Map();   // connection id -> { signature, error } after a refused sign-in
+    const tokens = new Map();    // connection id -> OAuth access token, in memory only
     const answers = new Map();   // address + key -> { at, data, more }
     let lastTest = 0;
 
@@ -147,13 +152,15 @@ module.exports = {
         const incoming = parseJson(settings.metricsApiKey);
         let complete = Boolean(incoming);
         for (const [id, secret] of Object.entries(incoming || {})) {
-          if (secret === null) { delete keys[id]; continue; }
+          if (secret === null) { delete keys[id]; tokens.delete(id); continue; }
           const connection = findConnection(current, id);
           const origin = connection ? rest.originOf(connection.baseUrl) : "";
+          const oauth = Boolean(connection && connection.auth && connection.auth.type === "oauth");
+          const tokenOrigin = oauth ? rest.originOf(connection.auth.tokenUrl) : "";
           // A key is only ever stored for an https server.
-          const encrypted = origin.startsWith("https:") && typeof secret === "string" && secret.trim()
-            ? await api.encryptCredential(secret.trim()) : null;
-          if (encrypted) keys[id] = { secret: encrypted, origin, savedAt: Date.now() };
+          const encrypted = origin.startsWith("https:") && (!oauth || tokenOrigin.startsWith("https:")) &&
+            typeof secret === "string" && secret.trim() ? await api.encryptCredential(secret.trim()) : null;
+          if (encrypted) keys[id] = Object.assign({ secret: encrypted, origin, savedAt: Date.now() }, oauth ? { tokenOrigin } : {});
           else complete = false;
         }
         // Left in place when something couldn't be encrypted: the app then
@@ -161,7 +168,10 @@ module.exports = {
         if (complete) delete settings.metricsApiKey;
       }
       const hosts = {};
-      for (const [id, entry] of Object.entries(keys)) hosts[id] = { origin: entry.origin, savedAt: entry.savedAt };
+      for (const [id, entry] of Object.entries(keys)) {
+        hosts[id] = Object.assign({ origin: entry.origin, savedAt: entry.savedAt },
+          entry.tokenOrigin ? { tokenOrigin: entry.tokenOrigin } : {});
+      }
       if (Object.keys(keys).length) {
         settings.metricsApiKeyEncrypted = JSON.stringify(keys);
         settings.metricsApiKeyHosts = hosts;
@@ -172,7 +182,8 @@ module.exports = {
       return settings;
     });
 
-    // What a request to this connection needs: { origin, secret, savedAt } or { error }.
+    // What a request to this connection needs: { origin, secret, savedAt } (and
+    // tokenOrigin for OAuth) or { error }.
     async function signIn(settings, connection) {
       const origin = rest.originOf(connection.baseUrl);
       if (!origin) return { error: "Enter the base address in Settings" };
@@ -180,15 +191,23 @@ module.exports = {
       if (invalid) return { error: invalid };
       if (rest.needsNewerVersion(connection)) return { error: "Needs a newer Metrics Bar" };
       if (connection.auth.type === "none") return { origin, secret: "", savedAt: 0 };
+      const oauth = connection.auth.type === "oauth";
+      if (oauth && !connection.auth.tokenUrl) return { error: "Enter the token address in Settings" };
+      if (oauth && !connection.auth.clientId) return { error: "Enter the client ID in Settings" };
+      const what = oauth ? "client secret" : "API key";
       const keys = storedKeys(settings);
       const entry = Object.prototype.hasOwnProperty.call(keys, connection.id) ? keys[connection.id] : null;
-      if (!entry) return { error: "Enter the API key in Settings" };
+      if (!entry) return { error: "Enter the " + what + " in Settings" };
       if (entry.origin !== origin) {
-        return { error: "The saved key was entered for " + hostOf(entry.origin) + ". Enter the API key again in Settings" };
+        return { error: "The saved key was entered for " + hostOf(entry.origin) + ". Enter the " + what + " again in Settings" };
       }
+      // A client secret only goes to the token server it was entered for, and is
+      // never sent as another kind of key (nor the other way round).
+      const tokenOrigin = oauth ? rest.originOf(connection.auth.tokenUrl) : "";
+      if ((entry.tokenOrigin || "") !== tokenOrigin) return { error: "Enter the " + what + " again in Settings" };
       const secret = await api.decryptCredential(entry.secret);
-      if (!secret) return { error: "Enter the API key again in Settings" };
-      return { origin, secret, savedAt: entry.savedAt };
+      if (!secret) return { error: "Enter the " + what + " again in Settings" };
+      return { origin, secret, savedAt: entry.savedAt, tokenOrigin };
     }
 
     function limitedError(origin) {
@@ -204,23 +223,119 @@ module.exports = {
         !(secret && err.message.includes(secret)) ? err.message.slice(0, 150) : fallback;
     }
 
+    function failedFetch(err, secret, fallback) {
+      return {
+        error: plainError(err, secret, fallback), status: 0,
+        unreachable: Boolean(err && err.code), timedOut: Boolean(err && err.name === "TimeoutError"),
+      };
+    }
+
+    // What to say when the token address turns the sign-in down. Only the OAuth
+    // error code is shown, never anything else from the answer.
+    function tokenRefusal(connection, auth, status, body) {
+      const code = body && typeof body.error === "string" && /^[\w .-]+$/.test(body.error) &&
+        !body.error.includes(auth.secret) ? body.error.slice(0, 60) : "";
+      const said = JSON.stringify(body || {});
+      if (connection.auth.preset === "ninjaone" && /not[ _-]?exist/i.test(said)) {
+        return "NinjaOne doesn't know this client app. Check the region: an app exists only in the region it was made in";
+      }
+      return "the sign-in was refused (" + (code || status) + "). Check the client ID and secret, " +
+        "and that the app allows Client credentials";
+    }
+
+    // Trades the client ID and secret for a token. Returns { token, seconds } or
+    // an error like request's; stopAll ends the whole read, as nothing can be
+    // asked without a token. The token and its answer are never logged.
+    async function fetchToken(connection, auth) {
+      const form = new URLSearchParams({
+        grant_type: "client_credentials", client_id: connection.auth.clientId, client_secret: auth.secret,
+      });
+      if (connection.auth.scope) form.set("scope", connection.auth.scope);
+      let res;
+      try {
+        res = await api.fetch(connection.auth.tokenUrl, Object.assign({
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+          body: form.toString(),
+          redirect: "error",
+        }, TOKEN_LIMITS));
+      } catch (err) {
+        return Object.assign(failedFetch(err, auth.secret, "the sign-in request failed"), { stopAll: true });
+      }
+      if (res.status === 429) {
+        limited.set(auth.tokenOrigin, Date.now() + rest.retryAfterMs(res.headers.get("retry-after"), Date.now()));
+        return { error: limitedError(auth.tokenOrigin), status: 429, stopAll: true };
+      }
+      let body = null;
+      try { body = await res.json(); } catch { /* reported below */ }
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        return { error: tokenRefusal(connection, auth, res.status, body), status: 401, stopAll: true };
+      }
+      if (!res.ok) return { error: "the sign-in server answered " + res.status, status: res.status, stopAll: true };
+      if (!body || typeof body.access_token !== "string" || !body.access_token) {
+        return { error: "the sign-in answer held no token", status: 0, stopAll: true };
+      }
+      const seconds = Number(body.expires_in);
+      return { token: body.access_token, seconds: seconds > 0 ? seconds : 3600 };
+    }
+
+    // A token for this connection: the one in memory while it has more than a
+    // minute left, otherwise a new one. Reads that need one together share it.
+    async function getToken(connection, auth) {
+      const a = connection.auth;
+      const key = JSON.stringify([a.tokenUrl, a.clientId, a.scope, auth.origin, auth.savedAt]);
+      const held = tokens.get(connection.id);
+      if (held && held.key === key) {
+        if (held.pending) return held.pending;
+        if (held.expiresAt > Date.now()) return { token: held.token };
+      }
+      const limit = limitedError(auth.tokenOrigin);
+      if (limit) return { error: limit, status: 429, stopAll: true };
+      const entry = { key };
+      tokens.set(connection.id, entry);
+      entry.pending = fetchToken(connection, auth).then(function (result) {
+        if (tokens.get(connection.id) === entry) {
+          if (result.error) tokens.delete(connection.id);
+          else Object.assign(entry, { token: result.token, expiresAt: Date.now() + (result.seconds - 60) * 1000, pending: null });
+        }
+        return result;
+      });
+      return entry.pending;
+    }
+
+    // One GET, signed in. An OAuth token the API refuses is replaced once.
+    async function request(connection, auth, url) {
+      if (connection.auth.type !== "oauth") return get(connection, auth, url, auth.secret);
+      let signedIn = await getToken(connection, auth);
+      if (signedIn.error) return signedIn;
+      const answer = await get(connection, auth, url, signedIn.token);
+      if (answer.status !== 401) return answer;
+      const held = tokens.get(connection.id);
+      if (held && held.token === signedIn.token) tokens.delete(connection.id);
+      signedIn = await getToken(connection, auth);
+      if (signedIn.error) return signedIn;
+      return get(connection, auth, url, signedIn.token);
+    }
+
     // One GET. Returns { data, more } or { error, status }; status 0 means there
     // was no whole answer. unreachable marks a connection that couldn't be made
     // (Chromium gives those a code), as opposed to a problem with one address.
-    async function request(connection, auth, url) {
-      const signed = rest.signRequest(url, connection.auth, auth.secret);
+    async function get(connection, auth, url, secret) {
+      const signed = rest.signRequest(url, connection.auth, secret);
+      const limits = connection.auth.type === "oauth"
+        ? Object.assign({}, REQUEST_LIMITS, { maxBytes: OAUTH_MAX_BYTES }) : REQUEST_LIMITS;
       let res;
       try {
-        res = await api.fetch(signed.url, Object.assign({ method: "GET", headers: signed.headers }, REQUEST_LIMITS));
+        res = await api.fetch(signed.url, Object.assign({ method: "GET", headers: signed.headers }, limits));
       } catch (err) {
-        return {
-          error: plainError(err, auth.secret, "the request failed"), status: 0,
-          unreachable: Boolean(err && err.code), timedOut: Boolean(err && err.name === "TimeoutError"),
-        };
+        return failedFetch(err, secret, "the request failed");
       }
       if (res.status === 429) {
         limited.set(auth.origin, Date.now() + rest.retryAfterMs(res.headers.get("retry-after"), Date.now()));
         return { error: limitedError(auth.origin), status: 429 };
+      }
+      if (res.status === 403 && connection.auth.type === "oauth" && connection.auth.preset === "ninjaone") {
+        return { error: "NinjaOne refused this (403). The client app is missing the Monitoring scope", status: 403 };
       }
       if (res.status === 401 || res.status === 403) {
         return { error: "the server refused the sign-in (" + res.status + ")", status: res.status };
@@ -230,7 +345,7 @@ module.exports = {
         return { data: await res.json(), more: rest.hasNextPage(res.headers.get("link")), status: res.status };
       } catch (err) {
         if (err && err.name === "SyntaxError") return { error: "the answer wasn't JSON", status: res.status };
-        const error = plainError(err, auth.secret, "the answer couldn't be read");
+        const error = plainError(err, secret, "the answer couldn't be read");
         // Too large is about this address, not about the server being down.
         return {
           error, status: /too large/.test(error) ? res.status : 0,
@@ -265,8 +380,9 @@ module.exports = {
       // An edit to the connection or its key ends both kinds of pause.
       const signature = JSON.stringify([connection, auth.savedAt]);
       if (!manual) {
-        if (refused.get(connection.id) === signature) {
-          return { requested: false, error: "the server refused the sign-in. Check the key, then click Refresh", results: {} };
+        const no = refused.get(connection.id);
+        if (no && no.signature === signature) {
+          return { requested: false, error: no.error + ". After fixing it, click Refresh", results: {} };
         }
         const wait = waits.get(connection.id);
         if (wait && wait.signature === signature && wait.until > Date.now()) {
@@ -315,7 +431,7 @@ module.exports = {
             } else if (answer.status === 429) {
               stop = answer.error;
             } else if (answer.status === 401 || answer.status === 403) {
-              refused.set(connection.id, signature);
+              refused.set(connection.id, { signature, error: answer.error });
               stop = answer.error;
             } else if (answer.status === 0 || answer.status >= 500) {
               failed.set(key, answer.error);
@@ -325,10 +441,11 @@ module.exports = {
               if (answer.timedOut) timeouts++;
               if (answer.unreachable || timeouts >= 2) stop = answer.error;
             }
+            if (answer.stopAll) stop = answer.error;
           }
           read.set(built.url, answer);
         }
-        results[metric.id] = answer.error ? { error: answer.error } : rest.metricValue(answer.data, metric, answer.more);
+        results[metric.id] = answer.error ? { error: answer.error } : rest.metricValue(answer.data, metric, answer.more, rest.pageSize(built.url));
       }
       // Only the addresses that failed wait, unless nothing at all worked.
       if (succeeded) {
@@ -365,7 +482,9 @@ module.exports = {
       refused.delete(connection.id);
       waits.delete(connection.id);
       addressWaits.delete(JSON.stringify([built.url, connection.auth, auth.savedAt]));
-      return Object.assign({ more: answer.more }, rest.listValues(answer.data));
+      const size = rest.pageSize(built.url);
+      const full = size > 0 && Array.isArray(answer.data) && answer.data.length >= size;
+      return Object.assign({ more: answer.more || full }, rest.listValues(answer.data));
     });
 
     // Why a list of connections can't be saved, so Settings can say it.

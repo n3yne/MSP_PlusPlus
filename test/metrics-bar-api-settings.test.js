@@ -111,3 +111,52 @@ test("add a connection, save its key, add a metric and pick a tested value", asy
   expect(byPlaceholder("https://api.example.com").value).toBe("https://api.example.com/v1");
   expect(all().some((n) => String(n.textContent).includes("only sent over https"))).toBe(true);
 });
+
+test("choosing NinjaOne and a region fills in the addresses, and saves the secret for them", async () => {
+  const saved = [];
+  let panel;
+  global.document = {
+    body: makeElement("body"),
+    getElementById: () => makeElement("div"),
+    createElement: makeElement,
+    createTextNode: (text) => ({ textContent: text }),
+    querySelectorAll: () => [],
+  };
+  global.window = {
+    pluginSettingsAPI: {
+      getSettings: () => ({ metricsApiConnections: [] }),
+      saveSettings: async (patch) => { saved.push(patch); return { success: true }; },
+      addPanel: (id, label, setup) => { panel = makeElement("div"); setup(panel); },
+      onSettingsChanged: () => {},
+    },
+    backupAPI: {
+      saveSettings: async () => ({ success: true }),
+      pluginInvoke: async (channel, data) => ({ error: rest.connectionsError(data.connections) }),
+    },
+  };
+  new Function(SOURCE)();
+  const list = panel.querySelector("#plugin-metrics-api-list");
+  const last = () => saved[saved.length - 1].metricsApiConnections[0];
+  const all = () => walk(list);
+  const select = (value) => all().find((n) => n.tagName === "select" && n.children.some((o) => o.value === value));
+  const choose = async (key, value) => {
+    const node = select(key);
+    node.value = value;
+    await node.fire("change");
+    for (let i = 0; i < 3; i++) await flush();
+  };
+
+  await panel.querySelector("#plugin-btn-metrics-add-api").fire("click");
+  await choose("oauth", "oauth");
+  await choose("ninjaone", "ninjaone");
+  await choose("us2", "eu");
+  expect(last()).toMatchObject({
+    baseUrl: rest.ninjaOne("eu").baseUrl,
+    auth: { type: "oauth", preset: "ninjaone", region: "eu", tokenUrl: rest.ninjaOne("eu").tokenUrl, scope: "monitoring" },
+  });
+  expect(all().find((n) => String(n.placeholder).startsWith("https://api.example.com/v1")).value).toBe(last().baseUrl);
+
+  all().find((n) => n.placeholder === "Paste the client secret").value = "test-secret-not-real";
+  await all().find((n) => n.textContent === "Save key").fire("click");
+  expect(all().some((n) => n.textContent === "Secret saved.")).toBe(true);
+});

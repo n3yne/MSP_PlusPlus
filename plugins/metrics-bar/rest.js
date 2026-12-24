@@ -4,7 +4,11 @@
 // building a request, reading a value out of a JSON answer. No network and no
 // Electron here, so it is easy to test. main.js does the requests.
 
-const AUTH_TYPES = ["none", "bearer", "header", "basic", "query"];
+const AUTH_TYPES = ["none", "bearer", "header", "basic", "query", "oauth"];
+// NinjaOne's own addresses for a region ("app" is the US one).
+const NINJAONE_REGIONS = ["app", "us2", "eu", "ca", "oc"];
+// Parameters that ask for one page of so many items.
+const PAGE_PARAMS = ["pageSize", "per_page", "limit"];
 const INTERVALS = [15, 30, 60, 240];
 const DEFAULT_INTERVAL = 30;
 const MODES = ["value", "count", "sum"];
@@ -96,6 +100,41 @@ function metricError(m) {
   return null;
 }
 
+// The plain (not secret) settings of an OAuth client sign-in. Any may still be empty.
+function oauthError(auth) {
+  for (const [value, max, what] of [
+    [auth.preset, 20, "service"], [auth.region, 10, "region"], [auth.tokenUrl, 500, "token address"],
+    [auth.clientId, 200, "client ID"], [auth.scope, 300, "scope"],
+  ]) {
+    if (value !== undefined && !text(value, max)) return "The " + what + " is at most " + max + " characters.";
+  }
+  if (auth.tokenUrl) {
+    const u = parseWebAddress(auth.tokenUrl);
+    if (!u || u.protocol !== "https:") return "The token address must start with https://.";
+    if (u.username || u.password || auth.tokenUrl.includes("?") || auth.tokenUrl.includes("#")) {
+      return "The token address can't contain a user name, password, “?” or “#”.";
+    }
+  }
+  return null;
+}
+
+// What choosing NinjaOne fills in.
+function ninjaOne(region) {
+  const host = "https://" + (NINJAONE_REGIONS.includes(region) ? region : "app") + ".ninjarmm.com";
+  return { baseUrl: host + "/v2", tokenUrl: host + "/ws/oauth/token", scope: "monitoring" };
+}
+
+// The page size an address asks for, or 0.
+function pageSize(url) {
+  const u = parseWebAddress(url);
+  if (!u) return 0;
+  for (const name of PAGE_PARAMS) {
+    const n = Number(u.searchParams.get(name));
+    if (Number.isInteger(n) && n > 0) return n;
+  }
+  return 0;
+}
+
 // Why this connection can't be saved, or null.
 function connectionError(c) {
   if (!isObject(c) || typeof c.id !== "string" || !ID_PATTERN.test(c.id)) return "A connection is damaged.";
@@ -122,6 +161,10 @@ function connectionError(c) {
   if (auth.type === "query" && auth.name && !QUERY_NAME.test(auth.name)) return "That parameter name can't be used.";
   if (known && auth.username !== undefined && (!text(auth.username, 200) || auth.username.includes(":"))) {
     return "The user name is at most 200 characters and can't contain “:”.";
+  }
+  if (auth.type === "oauth") {
+    const error = oauthError(auth);
+    if (error) return error;
   }
   if (!INTERVALS.includes(c.intervalMinutes)) return "Choose how often the API is called.";
   if (!Array.isArray(c.metrics) || c.metrics.length > MAX_METRICS) return "A connection has at most " + MAX_METRICS + " metrics.";
@@ -195,10 +238,11 @@ function buildUrl(baseUrl, path, vars) {
   return { url: url.href };
 }
 
-// The address and headers with the sign-in added. secret is unused for "none".
+// The address and headers with the sign-in added. secret is unused for "none",
+// and is the access token for "oauth".
 function signRequest(url, auth, secret) {
   const headers = { Accept: "application/json" };
-  if (auth.type === "bearer") headers.Authorization = "Bearer " + secret;
+  if (auth.type === "bearer" || auth.type === "oauth") headers.Authorization = "Bearer " + secret;
   else if (auth.type === "header") headers[auth.name || "X-API-Key"] = secret;
   else if (auth.type === "basic") {
     headers.Authorization = "Basic " + Buffer.from((auth.username || "") + ":" + secret, "utf8").toString("base64");
@@ -282,11 +326,13 @@ function roundTo(number, decimals) {
   return number.toFixed(Number.isInteger(decimals) ? decimals : 0);
 }
 
-// What a metric shows for this answer: { value } (a string) or { error }.
-function metricValue(data, metric, more) {
+// What a metric shows for this answer: { value } (a string) or { error }. A list
+// as long as the page size asked for (size) may have more after it.
+function metricValue(data, metric, more, size) {
   const target = readPath(data, metric.pick);
   if (target === undefined) return { error: metric.pick ? "“" + metric.pick + "” wasn't in the answer" : "the answer was empty" };
   let shown;
+  if (size && Array.isArray(target) && target.length >= size) more = true;
   if (metric.mode === "count") {
     if (!Array.isArray(target)) return { error: "that value isn't a list, so it can't be counted" };
     shown = String(target.length) + (more ? "+" : "");
@@ -341,6 +387,9 @@ function listValues(data) {
 
 module.exports = {
   AUTH_TYPES,
+  NINJAONE_REGIONS,
+  ninjaOne,
+  pageSize,
   INTERVALS,
   DEFAULT_INTERVAL,
   MAX_CONNECTIONS,

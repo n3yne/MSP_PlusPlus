@@ -125,7 +125,7 @@ describe("metrics bar REST: checking settings", () => {
   });
 
   test("keeps a sign-in type from a newer version, so going back doesn't reset the list", () => {
-    const newer = connection({ auth: { type: "oauth", clientId: "abc", tokenUrl: "https://x" } });
+    const newer = connection({ auth: { type: "something-newer", clientId: "abc", tokenUrl: "https://x" } });
     expect(rest.connectionsError([newer])).toBeNull();
     expect(rest.needsNewerVersion(newer)).toBe(true);
     expect(rest.needsNewerVersion(connection())).toBe(false);

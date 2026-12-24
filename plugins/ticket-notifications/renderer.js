@@ -195,7 +195,28 @@
     return gate;
   }
 
-  const exported = { check, pickNewReplies, describe, describeSummary, buildQuery, ticketUrl, setupProblem, OVERLAP_MS, createAwayGate };
+  // The ticket ID in a page address, or null. onAccount says whether a
+  // hostname belongs to the configured Freshservice account.
+  function ticketIdFromUrl(address, onAccount) {
+    let url;
+    try { url = new URL(address); } catch { return null; }
+    if (!onAccount(url.hostname)) return null;
+    const m = url.pathname.match(/\/(?:a|helpdesk)\/tickets\/(\d+)/);
+    return m ? Number(m[1]) : null;
+  }
+
+  // Puts the unread dot on background tabs showing a ticket with a new reply:
+  // Freshservice's own page title doesn't say. Needs app 0.9.3; older apps
+  // have no markTabUnread.
+  function markTabs(browser, notifications, onAccount) {
+    if (!browser || typeof browser.markTabUnread !== "function") return;
+    const replied = new Set(notifications.map(function (n) { return Number(n.ticket.id); }));
+    for (const tab of browser.getTabs()) {
+      if (replied.has(ticketIdFromUrl(tab.url, onAccount))) browser.markTabUnread(tab.tabId);
+    }
+  }
+
+  const exported = { ticketIdFromUrl, markTabs, check, pickNewReplies, describe, describeSummary, buildQuery, ticketUrl, setupProblem, OVERLAP_MS, createAwayGate };
   if (typeof module === "object" && module.exports) {
     module.exports = exported;
     return;
@@ -247,11 +268,9 @@
   function activeTicketId() {
     const tab = pluginAPI.browser.getActiveTab();
     if (!tab || !tab.webview) return null;
-    let url;
-    try { url = new URL(tab.webview.getURL()); } catch { return null; }
-    if (!onAccount(url.hostname)) return null;
-    const m = url.pathname.match(/\/(?:a|helpdesk)\/tickets\/(\d+)/);
-    return m ? Number(m[1]) : null;
+    let address;
+    try { address = tab.webview.getURL(); } catch { return null; }
+    return ticketIdFromUrl(address, onAccount);
   }
 
   function openTicket(id) {
@@ -349,6 +368,7 @@
         lastNotifiedAt = Date.now();
         await refreshAccountHosts();
         show(result.notifications);
+        markTabs(pluginAPI.browser, result.notifications, onAccount);
       }
       if (result.error && /\(429\)/.test(result.error)) {
         pauseUntil = Date.now() + RATE_LIMIT_PAUSE_MS;

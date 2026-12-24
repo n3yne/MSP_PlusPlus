@@ -11,6 +11,7 @@ The Freshservice site plugin is what makes MSP++ understand Freshservice pages. 
 - **Ticket detection** – Reads the record number from the address (`/a/tickets/1234`). Changes, problems and releases are tracked too, as `CHN-45`, `PRB-12` and `RL-3`, so they never collide with ticket numbers.
 - **Note sync** – Lets [Note Backup](note-backup.md#live-sync) keep the Notes tab and the open **Add note** / **Reply** editor (or a note box such as the time-entry form) in step as you type. With several editors open, the one you last clicked into is used. With an API key set, your signature is also cut off the notes Note Backup reads (see [Header and footer](note-backup.md#header-and-footer)). From 0.8.12.1 the editor's formatting and pictures come along too, so notes keep them and your signature is put back as Freshservice wrote it (see [Formatting and pictures](note-backup.md#formatting-and-pictures)).
 - **Reply box** – Lets [Canned Responses](canned-responses.md) insert replies at the cursor.
+- **Ticket list** – From 0.9.2.1, lets Canned Responses [send a reply or note to the tickets ticked in the list](canned-responses.md#send-from-the-ticket-list) (needs the API).
 - **Ticket details** – Gives [AI Features](ai-features.md) the subject, status, requester, description and every reply and note, through the API when it's set up and from the page otherwise.
 - **Hover preview** – Rest the mouse on a ticket in the [Recent](recent-tickets.md) or [Search](ticket-search.md) tab to see its status, requester, agent and latest reply (needs the API).
 - **Hosts** – Covers `*.freshservice.com`, `*.freshworks.com` and `*.myfreshworks.com`, plus your [alias host](#alias-host) and the Home URL's host. Those get a Chrome user agent and sign-in popups in real windows.
@@ -31,6 +32,7 @@ Everything done through the API is done as the agent the key belongs to. That ag
 | [AI Features](ai-features.md) Summarize and Suggest | View tickets |
 | [Ticket Search](ticket-search.md) | View tickets and requesters |
 | [Quick Actions](quick-actions.md) | Edit tickets, list agents and groups |
+| [Canned Responses](canned-responses.md#send-from-the-ticket-list) from the ticket list | View, reply to and add notes on tickets |
 | [Time Tracker](time-tracker.md) logging and [timer sync](time-tracker.md#sync-with-freshservice-timers) | Add and edit time entries |
 | [SLA Countdown](sla-countdown.md), [Ticket Notifications](ticket-notifications.md) | View tickets |
 | [AI Assistant](ai-assistant.md) | View tickets, requesters, agents, groups, assets, problems, changes and Solutions articles (whatever it is asked about) |
@@ -44,7 +46,7 @@ Everything done through the API is done as the agent the key belongs to. That ag
 
 ## Writes need the page host
 
-Calls that change something (ticket updates in Quick Actions, time entries and timers from the Time Tracker) are refused, with a message, when MSP++ doesn't know which instance the ticket is on (for example a timer saved without a ticket link), from 0.8.14.4. Open the ticket in its tab and try again. Reads are unchanged.
+Calls that change something (ticket updates in Quick Actions, replies and notes from Canned Responses, time entries and timers from the Time Tracker) are refused, with a message, when MSP++ doesn't know which instance the ticket is on (for example a timer saved without a ticket link), from 0.8.14.4. Open the ticket in its tab and try again. Reads are unchanged.
 
 ## Alias host
 

@@ -23,6 +23,9 @@ const WATCHED_PER_PAGE = 100;
 const MAX_WATCHED_PAGES = 3;
 const MAX_FILTER_PAGES = 10;
 const MAX_CONVERSATION_SNIPPET_CHARS = 300;
+// Longest reply or note add-conversation sends.
+const MAX_CONVERSATION_CHARS = 20000;
+const CONVERSATION_KINDS = ["reply", "public", "private"];
 const EMAIL_PATTERN = /^[^\s@"<>]{1,64}@[^\s@"<>]{1,253}$/;
 // Ticket search. The API has no full-text ticket search, so subjects are
 // matched against a scan of recently updated tickets (cached for a couple of
@@ -221,12 +224,16 @@ module.exports = {
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         };
         if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+        // A followed redirect turns a write into a GET, whose 200 would read as done.
+        if (init.method !== "GET") init.redirect = "error";
         resp = await httpFetch("https://" + conn.domain + "/api/v2" + pathAndQuery, init);
       } catch (err) {
-        if (err && (err.name === "TimeoutError" || err.name === "AbortError")) {
-          throw new Error(`Freshservice did not respond within ${REQUEST_TIMEOUT_MS / 1000} seconds`, { cause: err });
-        }
-        throw new Error("Could not reach Freshservice: " + (err && err.message ? err.message : String(err)), { cause: err });
+        // noAnswer: the request may or may not have arrived.
+        const lost = err && (err.name === "TimeoutError" || err.name === "AbortError")
+          ? new Error(`Freshservice did not respond within ${REQUEST_TIMEOUT_MS / 1000} seconds`, { cause: err })
+          : new Error("Could not reach Freshservice: " + (err && err.message ? err.message : String(err)), { cause: err });
+        lost.noAnswer = true;
+        throw lost;
       }
       if (!resp.ok) {
         let detail = "";
@@ -240,9 +247,20 @@ module.exports = {
         }
         const httpErr = new Error(describeHttpError(resp, conn.what) + (detail ? " " + detail : ""));
         httpErr.status = resp.status;
+        if (resp.status === 429) {
+          const retry = resp.headers && typeof resp.headers.get === "function" ? resp.headers.get("retry-after") : null;
+          if (/^\d{1,6}$/.test(String(retry || "").trim())) httpErr.retryAfter = Number(retry);
+        }
         throw httpErr;
       }
-      return resp.json();
+      try {
+        return await resp.json();
+      } catch (err) {
+        // "201 Created" means it was done: for a caller that must never send
+        // twice, an unreadable body isn't a failure then.
+        if (opts.createdIsEnough && resp.status === 201) return {};
+        throw err;
+      }
     }
 
     // Caches of what depends on whose API key it is (the agent, the choices
@@ -367,6 +385,91 @@ module.exports = {
       } catch (err) {
         api.log("get-ticket-fields failed:", err.message);
         return { error: err.message || String(err) };
+      }
+    });
+
+    // ---- Replies and notes sent from the ticket list (Canned Responses) ----
+
+    // What a failed call means for a reply or note: "not-sent" when Freshservice
+    // refused it, "unknown" when it may have gone through (no answer, or a server
+    // error). stop: the other tickets would fail the same way.
+    function sendFailure(err) {
+      const status = err && err.status;
+      const out = { error: (err && err.message) || String(err), outcome: "not-sent" };
+      if (!status || status >= 500 || status === 408) { out.outcome = "unknown"; out.stop = true; }
+      if (status === 401) out.stop = true;
+      if (status === 429) {
+        // Without Retry-After there's no telling how long to wait.
+        if (err.retryAfter !== undefined) out.retryAfter = err.retryAfter;
+        else out.stop = true;
+      }
+      return out;
+    }
+
+    // What the box shows and fills placeholders with for one ticked ticket.
+    api.handle("get-reply-target", async function (data) {
+      const ticketId = String((data && data.ticketId) || "");
+      if (!/^\d{1,12}$/.test(ticketId)) return { error: "Only tickets can be replied to." };
+      const conn = await connection();
+      if (conn.error) return Object.assign({ stop: true }, conn);
+      const wrongHost = checkHost(data, conn, true);
+      if (wrongHost) return Object.assign({ stop: true }, wrongHost);
+      try {
+        const json = await apiGet(Object.assign({}, conn, { what: "Ticket" }), `/tickets/${ticketId}?include=requester`);
+        const ticket = (json && json.ticket) || {};
+        const requester = ticket.requester || {};
+        const email = String(requester.email || requester.primary_email || "").trim();
+        return Object.assign({ ticketId }, ticketFields(ticket), {
+          requesterEmail: EMAIL_PATTERN.test(email) ? email : "",
+          ccCount: Array.isArray(ticket.cc_emails) ? ticket.cc_emails.length : 0,
+          gone: ticket.deleted === true || ticket.spam === true,
+        });
+      } catch (err) {
+        api.log("get-reply-target failed:", err.message);
+        const failure = sendFailure(err);
+        delete failure.outcome;
+        // A read that got no answer can be tried again, ticket by ticket.
+        if (err.status !== 401 && !(err.status === 429 && err.retryAfter === undefined)) delete failure.stop;
+        return failure;
+      }
+    });
+
+    // Sends a reply, public note or private note to one ticket.
+    // data: { ticketId, host, kind, text, signature }. → { ok } or
+    // { error, outcome, stop?, retryAfter? }. Nothing about it is logged but the
+    // error.
+    api.handle("add-conversation", async function (data) {
+      const refuse = (error, stop) => Object.assign({ error, outcome: "not-sent" }, stop ? { stop: true } : {});
+      const ticketId = String((data && data.ticketId) || "");
+      if (!/^\d{1,12}$/.test(ticketId)) return refuse("Only tickets can be replied to.");
+      const kind = data && data.kind;
+      const text = data && typeof data.text === "string" ? data.text : "";
+      if (!CONVERSATION_KINDS.includes(kind)) return refuse("Unknown kind of message.", true);
+      if (!text.trim()) return refuse("The message is empty.", true);
+      if (text.length > MAX_CONVERSATION_CHARS) return refuse(`The message is over ${MAX_CONVERSATION_CHARS} characters.`, true);
+      const conn = await connection();
+      if (conn.error) return refuse(conn.error, true);
+      const wrongHost = checkHost(data, conn, true);
+      if (wrongHost) return refuse(wrongHost.error, true);
+      let signature = "";
+      if (kind === "reply" && data.signature === true) {
+        try {
+          signature = await agentSignature(conn);
+        } catch (err) {
+          api.log("add-conversation: signature failed:", err.message);
+          // Nothing was sent, whatever happened to this read.
+          const failure = sendFailure(err);
+          return Object.assign(failure, { error: "Couldn't read your signature. " + failure.error, outcome: "not-sent" });
+        }
+      }
+      const built = buildConversation(kind, text, signature);
+      const what = kind === "reply" ? "Reply" : "Note";
+      try {
+        await apiRequest(Object.assign({}, conn, { what }), `/tickets/${ticketId}${built.path}`, { method: "POST", body: built.body, createdIsEnough: true });
+        return { ok: true };
+      } catch (err) {
+        api.log("add-conversation failed:", err.message);
+        return sendFailure(err);
       }
     });
 
@@ -963,18 +1066,21 @@ module.exports = {
     // and key for a while; { signature: "" } when the agent has none.
     const signatureCache = new Map(); // keyCacheId → { at, signature }
     const SIGNATURE_TTL = 10 * 60 * 1000;
+    async function agentSignature(conn) {
+      const cacheId = keyCacheId(conn);
+      const hit = signatureCache.get(cacheId);
+      if (hit && Date.now() - hit.at < SIGNATURE_TTL) return hit.signature;
+      const json = await apiGet(Object.assign({}, conn, { what: "Agent" }), "/agents/me");
+      const raw = json && json.agent && json.agent.signature;
+      const signature = typeof raw === "string" ? raw.slice(0, 50000) : "";
+      signatureCache.set(cacheId, { at: Date.now(), signature });
+      return signature;
+    }
     api.handle("agent-signature", async function () {
       const conn = await connection();
       if (conn.error) return { signature: "", error: conn.error };
-      const cacheId = keyCacheId(conn);
-      const hit = signatureCache.get(cacheId);
-      if (hit && Date.now() - hit.at < SIGNATURE_TTL) return { signature: hit.signature };
       try {
-        const json = await apiGet(Object.assign({}, conn, { what: "Agent" }), "/agents/me");
-        const raw = json && json.agent && json.agent.signature;
-        const signature = typeof raw === "string" ? raw.slice(0, 50000) : "";
-        signatureCache.set(cacheId, { at: Date.now(), signature });
-        return { signature };
+        return { signature: await agentSignature(conn) };
       } catch (err) {
         api.log("agent-signature failed:", err.message);
         return { signature: "", error: err.message || String(err) };
@@ -1272,6 +1378,8 @@ module.exports = {
   latestConversation,
   formatTicketPreview,
   ticketFields,
+  textToHtml,
+  buildConversation,
   parseTicketSearch,
   subjectMatches,
   personMatches,
@@ -1365,6 +1473,31 @@ function mergeTicketResults(groups, max) {
     if (an !== bn) return an - bn;
     return String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt));
   }).slice(0, max || MAX_TICKET_SEARCH_RESULTS);
+}
+
+// Plain text as the HTML Freshservice takes: escaped first, then blank lines
+// into paragraphs and single line breaks into <br>.
+function textToHtml(text) {
+  return String(text)
+    .replace(/\r\n?/g, "\n")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .trim()
+    .split(/\n\s*\n/)
+    .map((p) => "<p>" + p.replace(/\n/g, "<br>") + "</p>")
+    .join("");
+}
+
+// The call for one reply or note. kind: "reply", "public" or "private".
+// signatureHtml (the agent's own, from Freshservice) goes on replies only.
+function buildConversation(kind, text, signatureHtml) {
+  const html = textToHtml(text);
+  if (kind === "reply") return { path: "/reply", body: { body: html + (signatureHtml || "") } };
+  // Always say which: a note is only public when private is false.
+  return { path: "/notes", body: { body: html, private: kind !== "public" } };
 }
 
 // The bits of a ticket that reply placeholders use.
@@ -1716,11 +1849,15 @@ function describeHttpError(resp, what) {
       if (what === "Ticket filter") return "Freshservice didn't accept the filter query (400). Check the field names and quotes.";
       if (what === "Time entry") return "Freshservice didn't accept the time entry (400).";
       if (what === "Ticket update") return "Freshservice didn't accept the change (400). A field the form requires may be empty.";
+      if (what === "Reply") return "Freshservice didn't accept the reply (400).";
+      if (what === "Note") return "Freshservice didn't accept the note (400).";
       return "Freshservice rejected the request (400).";
     case 401: return "Freshservice rejected the API key (401). Check it in Settings → Freshservice.";
     case 403:
       if (what === "Time entry") return "This API key's agent isn't allowed to add time entries to that record (403).";
       if (what === "Ticket update") return "This API key's agent isn't allowed to change that ticket (403).";
+      if (what === "Reply") return "This API key's agent isn't allowed to reply on that ticket (403).";
+      if (what === "Note") return "This API key's agent isn't allowed to add notes to that ticket (403).";
       return `This API key isn't allowed to view that ${noun.toLowerCase()} (403).`;
     case 404: return `${noun} not found in Freshservice (404).`;
     case 429: {

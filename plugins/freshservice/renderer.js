@@ -470,6 +470,133 @@
     return out;
   }
 
+  // ==================== Ticked tickets in the list ====================
+  //
+  // Which tickets are ticked in the ticket list, for Canned Responses' "send
+  // from the list". Read once when a response is clicked; nothing watches the
+  // page. A ticket number only ever comes from a ticket link next to the tick:
+  // data- attributes, ids and input values can be internal database ids, which
+  // would send to the wrong ticket. A tick that can't be tied to exactly one
+  // ticket is counted in `unreadable`, so nothing is sent.
+  const TICKET_SELECTION_SCRIPT = `(function() {
+    ${FS_FIELD_HELPERS}
+    var path = window.location.pathname;
+    var onList = /^\\/(?:a|helpdesk)\\/tickets(?:\\/|$)/i.test(path) &&
+      !/^\\/(?:a|helpdesk)\\/tickets\\/\\d+(?:\\/|$)/i.test(path);
+    var out = { onList: onList, editorOpen: !!fsFindField(), tickets: [], unreadable: 0 };
+    if (!onList) return out;
+
+    var ROWS = 'tr, [role="row"]';
+    var CHECKS = 'input[type="checkbox"], [role="checkbox"]';
+    function links(node) {
+      var found = [];
+      var all = node.querySelectorAll('a[href]');
+      for (var i = 0; i < all.length; i++) {
+        var u;
+        try { u = new URL(all[i].getAttribute('href'), window.location.href); } catch (e) { continue; }
+        var m = u.origin === window.location.origin &&
+          /^\\/(?:a|helpdesk)\\/tickets\\/(\\d{1,12})(?:\\/|$)/i.exec(u.pathname);
+        if (m) found.push({ id: String(Number(m[1])), text: String(all[i].textContent || '').replace(/\\s+/g, ' ').trim() });
+      }
+      return found;
+    }
+    function ids(list) {
+      var seen = [];
+      list.forEach(function (l) { if (seen.indexOf(l.id) < 0) seen.push(l.id); });
+      return seen;
+    }
+    function headerRow(row) {
+      if (row.closest('thead')) return true;
+      return !!row.querySelector('th, [role="columnheader"]') && !row.querySelector('th[scope="row"]') &&
+        !row.querySelector('td, [role="cell"], [role="gridcell"]');
+    }
+    // The row a tick is in: a table or grid row, else an item of a list of tickets.
+    function rowOf(c) {
+      var row = c.closest(ROWS);
+      if (row) return row;
+      var item = c.closest('li');
+      return item && item.parentElement && links(item.parentElement).length ? item : null;
+    }
+    // The box that ticks every row: not a ticket's own.
+    function selectsAll(c) {
+      var hint = [c.getAttribute('aria-label'), c.getAttribute('title'), c.getAttribute('name'), c.getAttribute('id')].join(' ');
+      return /(?:select|check)[-_ ]?all/i.test(hint);
+    }
+
+    var controls = document.querySelectorAll(CHECKS);
+    // Whether the list is made of rows: then a box outside them isn't a ticket's.
+    var hasListRows = Array.prototype.some.call(document.querySelectorAll(ROWS), function (row) {
+      return !headerRow(row) && !!row.querySelector(CHECKS) && links(row).length > 0;
+    });
+    var byId = {};
+    var bad = [];
+    for (var i = 0; i < controls.length; i++) {
+      var c = controls[i];
+      var ticked = c.tagName === 'INPUT' ? c.checked === true : c.getAttribute('aria-checked') === 'true';
+      if (!ticked) continue;
+      var row = rowOf(c);
+      // The box is often hidden behind a styled label, and a row can have no
+      // box of its own (display: contents): either being on screen will do.
+      if (!(row && fsIsVisible(row)) && !fsIsVisible(c.parentElement)) continue;
+      var node = row;
+      if (row) {
+        if (headerRow(row)) continue;
+      } else {
+        if (hasListRows || selectsAll(c)) continue;
+        node = c.parentElement;
+        while (node && node !== document.body && !links(node).length) node = node.parentElement;
+      }
+      var found = node && node !== document.body ? links(node) : [];
+      var own = ids(found).length === 1;
+      // Without a row, a wrapper with other check boxes in it isn't this tick's own.
+      if (own && !row) {
+        own = Array.prototype.every.call(node.querySelectorAll(CHECKS), function (other) {
+          return other === c || c.contains(other) || other.contains(c);
+        });
+      }
+      if (!own) {
+        var at = row || c;
+        if (bad.indexOf(at) < 0) bad.push(at);
+        continue;
+      }
+      var id = found[0].id;
+      var subject = found.reduce(function (best, l) { return l.text.length > best.length ? l.text : best; }, '').substring(0, 200);
+      if (!byId[id]) { byId[id] = { id: id, subject: subject }; out.tickets.push(byId[id]); }
+      else if (subject.length > byId[id].subject.length) byId[id].subject = subject;
+    }
+    out.unreadable = bad.length;
+    return out;
+  })()`;
+
+  function listTicket(ctx) {
+    return { ticketId: String(ctx.id), host: hostOf(ctx.url) };
+  }
+
+  async function listPrepare(ctx) {
+    const res = await api.invoke(PLUGIN_ID, "get-reply-target", listTicket(ctx));
+    if (!res || res.error) {
+      return {
+        error: (res && res.error) || "Freshservice didn't send the ticket.",
+        stop: !!(res && res.stop), retryAfter: res ? res.retryAfter : undefined,
+      };
+    }
+    return { ticket: Object.assign({}, res, { id: String(ctx.id) }) };
+  }
+
+  function listSend(ctx) {
+    return api.invoke(PLUGIN_ID, "add-conversation",
+      Object.assign(listTicket(ctx), { kind: ctx.kind, text: ctx.text, signature: ctx.signature === true }));
+  }
+
+  // Whose name replies and notes go out under: the API key's agent.
+  async function listSender() {
+    const res = await api.invoke(PLUGIN_ID, "current-agent");
+    if (!res || res.error || !res.agent) {
+      return { error: (res && res.error) || "Freshservice didn't say who the API key belongs to.", skipped: !!(res && res.skipped) };
+    }
+    return { name: res.agent.name || res.agent.email };
+  }
+
   // ==================== Record detection ====================
   //
   // Freshservice is a single-page app whose record URLs carry the numeric ID:
@@ -837,6 +964,12 @@
       billable: true,
       log: logTimeEntry,
       timer: siteTimer,
+    },
+    ticketList: {
+      selectionScript: TICKET_SELECTION_SCRIPT,
+      prepare: listPrepare,
+      send: listSend,
+      sender: listSender,
     },
     reply: {
       label: "reply or note editor",

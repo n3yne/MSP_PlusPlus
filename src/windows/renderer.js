@@ -517,7 +517,11 @@ document.addEventListener("DOMContentLoaded", function () {
         window.backupAPI.installAppUpdate().catch(() => {});
       } else if (notif?.action?.kind === "open-store") {
         // In the Store app a manual check opens MSP++'s Store page.
-        window.backupAPI.checkForUpdates().catch(() => {});
+        window.backupAPI.checkForUpdates().then((st) => {
+          if (!st || st.state !== "error") return;
+          notif.desc = `Couldn't open the Microsoft Store: ${st.error || "unknown error"}`;
+          renderNotifications();
+        }).catch(() => {});
       }
     }
 

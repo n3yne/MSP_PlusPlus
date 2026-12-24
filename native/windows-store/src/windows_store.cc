@@ -10,8 +10,9 @@
 //
 // The Store requires the call to be made on the UI thread and, for a desktop
 // app, with an owner window (else error 0x80070578). So unlike the other MSP++
-// addons this starts the call on the JS thread (Electron's UI thread), without
-// ever blocking it, and passes the answer back with a threadsafe function.
+// addons this starts the call on the JS thread (Electron's UI thread). Starting
+// it is a short synchronous step there; the wait for the answer isn't, and the
+// answer comes back through a threadsafe function.
 //
 // Uses only the Node-API C interface, so one build works with every Electron
 // that has the same Node-API version.
@@ -84,7 +85,12 @@ void Start(Work* w, HWND hwnd) {
   // Runs on another thread, so it only reads the answer and hands it over.
   operation.Completed([w](auto const& op, AsyncStatus /*status*/) {
     try {
-      w->hasUpdate = op.GetResults().Size() > 0;
+      auto updates = op.GetResults();
+      if (updates) {
+        w->hasUpdate = updates.Size() > 0;
+      } else {
+        w->error = std::string(kCall) + " returned nothing";
+      }
     } catch (winrt::hresult_error const& e) {
       w->error = HresultMessage(kCall, e.code());
     } catch (...) {

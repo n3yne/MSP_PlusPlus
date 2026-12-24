@@ -3022,8 +3022,12 @@ electron.app.whenReady().then(async () => {
     getWindowHandle: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null),
   });
 
+  const storeCheckFile = path.join(electron.app.getPath("userData"), "store-check.json");
+
   updater = createUpdater({
     checkStore: storeUpdates.hasUpdate,
+    readStoreCheck: async () => (await safeFile.readJsonFile(storeCheckFile)).value,
+    writeStoreCheck: (last) => safeFile.writeFileAtomic(storeCheckFile, JSON.stringify(last)),
     currentVersion: electron.app.getVersion(),
     isPackaged: electron.app.isPackaged,
     platform: process.platform,

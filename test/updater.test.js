@@ -2,7 +2,7 @@
 
 const { EventEmitter } = require("events");
 const {
-  createUpdater, detectUpdateMode, isNewerVersion, STORE_PAGE_URL, FIRST_CHECK_DELAY_MS, CHECK_INTERVAL_MS,
+  createUpdater, detectUpdateMode, isNewerVersion, STORE_PAGE_URL, FIRST_CHECK_DELAY_MS, CHECK_INTERVAL_MS, STORE_CACHE_MS,
 } = require("../src/main/updater");
 
 describe("isNewerVersion", () => {
@@ -244,6 +244,48 @@ describe("createUpdater (Microsoft Store)", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test("just after an app update, waits out Windows' saved answer", async () => {
+    jest.useFakeTimers();
+    try {
+      const checkStore = jest.fn(async () => false);
+      const writeStoreCheck = jest.fn(async () => {});
+      const readStoreCheck = async () => ({ version: "0.9.1", time: Date.now() - 60 * 1000 });
+      const updater = createUpdater(storeOpts({ checkStore, readStoreCheck, writeStoreCheck }).opts);
+      updater.start();
+      await jest.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 25 * 60 * 1000);
+      expect(checkStore).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(6 * 60 * 1000);
+      expect(checkStore).toHaveBeenCalledTimes(1);
+      expect(writeStoreCheck).toHaveBeenCalledWith({ version: "0.9.2", time: expect.any(Number) });
+      updater.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("a failed first check is tried once more", async () => {
+    jest.useFakeTimers();
+    try {
+      const checkStore = jest.fn(async () => { throw new Error("offline"); });
+      const updater = createUpdater(storeOpts({ checkStore }).opts);
+      updater.start();
+      await jest.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 3 * STORE_CACHE_MS);
+      expect(checkStore).toHaveBeenCalledTimes(2);
+      updater.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("a Store page that won't open doesn't lose the answer", async () => {
+    const openExternal = jest.fn(async () => { throw new Error("no handler"); });
+    const updater = createUpdater(storeOpts({ checkStore: async () => true, openExternal }).opts);
+    await updater.checkStoreUpdate();
+    expect((await updater.check()).state).toBe("error");
+    openExternal.mockResolvedValue();
+    expect((await updater.check()).state).toBe("available");
   });
 
   test("a failed check keeps the last answer and is logged once", async () => {

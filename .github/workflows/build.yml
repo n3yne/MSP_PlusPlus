@@ -335,8 +335,9 @@ jobs:
           echo "::notice::$STABLE now has $BETA_TAG's files and notes."
 
   # Sends the Store package to Partner Center after the GitHub release is
-  # made. A full release (v0.8.11) goes to everyone; a beta (v0.8.11-beta) goes
-  # to the Beta package flight, so only the testers in its flight group get it.
+  # made. A full release (v0.8.11) goes to everyone (and to the Beta flight if
+  # that is on an older version); a beta (v0.8.11-beta) goes to the Beta
+  # package flight, so only the testers in its flight group get it.
   # A tested beta is released to everyone with the Promote beta workflow
   # (promote.yml), which reuses this build. Microsoft certifies each submission
   # (usually 1-3 days). Setup is in docs/microsoft-store.md. Without the
@@ -406,10 +407,39 @@ jobs:
           run-id: ${{ needs.promoted.outputs.beta_run }}
           github-token: ${{ github.token }}
 
+      # Re-running this job (say, after only the flight step failed) mustn't
+      # send everyone the same version again. If this check fails, submit
+      # anyway, so it can't hold up a release.
+      - name: Does everyone already have this version?
+        id: public
+        if: steps.creds.outputs.ok == 'true' && env.IS_BETA != 'true'
+        continue-on-error: true
+        shell: pwsh
+        run: ./.github/scripts/store-behind.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v')
+
       - name: Submit to the Microsoft Store
-        if: steps.creds.outputs.ok == 'true'
+        if: steps.creds.outputs.ok == 'true' && (env.IS_BETA == 'true' || steps.public.outputs.behind != 'false')
         uses: ./.github/actions/store-submit
         with:
           package-dir: store
           product-id: ${{ env.STORE_PRODUCT_ID }}
           flight-id: ${{ steps.creds.outputs.flight }}
+
+      # Flight testers never get the package sent to everyone, even when its
+      # version is higher. So a full release that's newer than the Beta flight
+      # (one that wasn't promoted from a beta) goes to the flight too.
+      # Runs even if the step above failed, so re-running the job still
+      # updates the flight after everyone's submission already went in.
+      - name: Is the Beta flight behind this release?
+        id: flight
+        if: ${{ !cancelled() && steps.creds.outputs.ok == 'true' && env.IS_BETA != 'true' && env.BETA_FLIGHT_ID != '' }}
+        shell: pwsh
+        run: ./.github/scripts/store-behind.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v') -FlightId $env:BETA_FLIGHT_ID
+
+      - name: Submit to the Beta flight too
+        if: ${{ !cancelled() && steps.flight.outputs.behind == 'true' }}
+        uses: ./.github/actions/store-submit
+        with:
+          package-dir: store
+          product-id: ${{ env.STORE_PRODUCT_ID }}
+          flight-id: ${{ env.BETA_FLIGHT_ID }}

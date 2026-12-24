@@ -1122,6 +1122,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const parts = ["Exported. API keys weren't included."];
       if (result.included && result.included.length) parts.push("Included: " + result.included.join(", ") + ".");
       if (result.failed && result.failed.length) parts.push("Couldn't include: " + result.failed.join(", ") + ".");
+      parts.push.apply(parts, result.reasons || []);
       settingsTransferStatus.textContent = parts.join(" ");
     });
   });

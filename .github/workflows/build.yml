@@ -100,8 +100,9 @@ jobs:
       # latest.yml and the installer's .blockmap. The installed app reads latest.yml
       # from the release to find updates, so both must be attached to the release.
       # Native addons: Windows Hello (native/windows-hello, api.windowsHello) and
-      # Windows device sign-on (native/windows-sso, api.windowsSso), and the
-      # private clipboard (native/windows-clipboard, api.clipboard).
+      # Windows device sign-on (native/windows-sso, api.windowsSso), the
+      # private clipboard (native/windows-clipboard, api.clipboard) and the
+      # Store update check (native/windows-store).
       - name: Build the native addons
         run: node scripts/build-native.js
 

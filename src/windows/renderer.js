@@ -419,7 +419,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // ==================== Notifications ====================
   // Notification shape: { id, type, title, desc, action?: { label, kind, url? } }
   //   action.kind: "open-url" | "callback" (plugin notifications, via pluginAPI.ui.notify)
-  //                | "download-update" | "install-update" (app updates)
+  //                | "download-update" | "install-update" | "open-store" (app updates)
   //   type === "update" also has a `version` field for "don't remind me" persistence,
   //   and `ready: true` once the update is downloaded (no "don't remind me" then,
   //   since it installs when the app closes anyway)
@@ -515,6 +515,9 @@ document.addEventListener("DOMContentLoaded", function () {
         window.backupAPI.downloadAppUpdate().catch(() => {});
       } else if (notif?.action?.kind === "install-update") {
         window.backupAPI.installAppUpdate().catch(() => {});
+      } else if (notif?.action?.kind === "open-store") {
+        // In the Store app a manual check opens MSP++'s Store page.
+        window.backupAPI.checkForUpdates().catch(() => {});
       }
     }
 
@@ -556,7 +559,8 @@ document.addEventListener("DOMContentLoaded", function () {
   // ==================== App Updates ====================
   // main.js (updater.js) checks for updates on startup and every few hours and
   // sends its status here. The installed Windows build downloads and installs
-  // updates itself; other builds only get a link to the release.
+  // updates itself; the Store app asks the Store and links to its Store page;
+  // other builds only get a link to the release.
 
   function removeUpdateNotification() {
     const idx = pendingNotifications.findIndex((n) => n.type === "update");
@@ -571,7 +575,25 @@ document.addEventListener("DOMContentLoaded", function () {
     mac: "Download the new .dmg from the release page and drag it to Applications.",
   };
 
+  // The Store only says whether there is a newer version, not its number, so
+  // "Don't remind me" lasts until the installed version changes.
+  function showStoreUpdateStatus(st) {
+    if (st.state === "none") removeUpdateNotification();
+    if (st.state !== "available") return;
+    const version = "store:" + st.currentVersion;
+    if (appSettings.dismissedReleaseVersion === version) return;
+    addUniqueNotification({
+      id: notifNextId++,
+      type: "update",
+      version,
+      title: "Update Available",
+      desc: `A new version is available in the Microsoft Store. You have v${st.currentVersion}.`,
+      action: { label: "Open Microsoft Store", kind: "open-store" },
+    });
+  }
+
   function showUpdateStatus(st) {
+    if (st && st.mode === "store") return showStoreUpdateStatus(st);
     if (!st || !st.version) return;
     if (st.state === "downloaded") {
       const existing = pendingNotifications.find((n) => n.type === "update");

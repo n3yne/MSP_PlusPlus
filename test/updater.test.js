@@ -1,7 +1,9 @@
 "use strict";
 
 const { EventEmitter } = require("events");
-const { createUpdater, detectUpdateMode, isNewerVersion, STORE_PAGE_URL } = require("../src/main/updater");
+const {
+  createUpdater, detectUpdateMode, isNewerVersion, STORE_PAGE_URL, FIRST_CHECK_DELAY_MS, CHECK_INTERVAL_MS,
+} = require("../src/main/updater");
 
 describe("isNewerVersion", () => {
   test("compares each part numerically", () => {
@@ -194,14 +196,14 @@ describe("createUpdater (portable / Mac / source)", () => {
 });
 
 describe("createUpdater (Microsoft Store)", () => {
-  test("never checks by itself, downloads or installs", async () => {
-    jest.useFakeTimers();
-    try {
-      const fetchImpl = jest.fn();
-      const openExternal = jest.fn(async () => {});
-      const updater = createUpdater({
-        openExternal,
-        currentVersion: "0.8.9",
+  function storeOpts(extra) {
+    const sent = [];
+    const warnings = [];
+    return {
+      sent,
+      warnings,
+      opts: {
+        currentVersion: "0.9.2",
         isPackaged: true,
         platform: "win32",
         env: {},
@@ -209,22 +211,68 @@ describe("createUpdater (Microsoft Store)", () => {
         exists: () => true,
         windowsStore: true,
         getSettings: async () => ({}),
-        broadcast: () => {},
+        openExternal: jest.fn(async () => {}),
+        broadcast: (s) => sent.push(s),
         loadAutoUpdater: () => { throw new Error("must not load electron-updater"); },
-        fetchImpl,
-      });
+        fetchImpl: jest.fn(),
+        logger: { error() {}, warn: (...args) => warnings.push(args.join(" ")) },
+        ...extra,
+      },
+    };
+  }
+
+  test("asks the Store at startup and every 6 hours, never GitHub", async () => {
+    jest.useFakeTimers();
+    try {
+      const checkStore = jest.fn(async () => false);
+      const { opts, sent } = storeOpts({ checkStore });
+      const updater = createUpdater(opts);
       updater.start();
-      jest.advanceTimersByTime(24 * 60 * 60 * 1000);
-      expect(openExternal).not.toHaveBeenCalled();
-      expect(await updater.check()).toMatchObject({ mode: "store", reason: "store", state: "idle" });
-      expect(openExternal).toHaveBeenCalledWith(STORE_PAGE_URL);
-      expect(fetchImpl).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS);
+      expect(checkStore).toHaveBeenCalledTimes(1);
+      expect(updater.getStatus()).toMatchObject({ mode: "store", state: "none", version: "" });
+      checkStore.mockResolvedValue(true);
+      await jest.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
+      expect(checkStore).toHaveBeenCalledTimes(2);
+      expect(updater.getStatus().state).toBe("available");
+      expect(sent.map((s) => s.state)).toEqual(["none", "available"]);
+      expect(opts.fetchImpl).not.toHaveBeenCalled();
+      expect(opts.openExternal).not.toHaveBeenCalled();
       expect(await updater.download()).toHaveProperty("error");
       expect(updater.install()).toHaveProperty("error");
       updater.stop();
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test("a failed check keeps the last answer and is logged once", async () => {
+    const checkStore = jest.fn(async () => true);
+    const { opts, warnings, sent } = storeOpts({ checkStore });
+    const updater = createUpdater(opts);
+    await updater.checkStoreUpdate();
+    checkStore.mockRejectedValue(new Error("offline"));
+    await updater.checkStoreUpdate();
+    expect((await updater.checkStoreUpdate()).state).toBe("available");
+    expect(sent).toHaveLength(1);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("offline");
+  });
+
+  test("overlapping checks share one", async () => {
+    const checkStore = jest.fn(async () => true);
+    const updater = createUpdater(storeOpts({ checkStore }).opts);
+    await Promise.all([updater.checkStoreUpdate(), updater.checkStoreUpdate()]);
+    expect(checkStore).toHaveBeenCalledTimes(1);
+  });
+
+  test("Check for Updates opens the Store page without losing the answer", async () => {
+    const { opts, sent } = storeOpts({ checkStore: async () => true });
+    const updater = createUpdater(opts);
+    await updater.checkStoreUpdate();
+    expect((await updater.check()).state).toBe("available");
+    expect(opts.openExternal).toHaveBeenCalledWith(STORE_PAGE_URL);
+    expect(sent).toHaveLength(1);
   });
 
   test("reports a Store page that won't open", async () => {

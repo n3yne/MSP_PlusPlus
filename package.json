@@ -40,7 +40,8 @@
     "asarUnpack": [
       "native/windows-hello/build/Release/*.node",
       "native/windows-sso/build/Release/*.node",
-      "native/windows-clipboard/build/Release/*.node"
+      "native/windows-clipboard/build/Release/*.node",
+      "native/windows-store/build/Release/*.node"
     ],
     "files": [
       "src/**/*",
@@ -53,7 +54,10 @@
       "native/windows-sso/build/Release/*.node",
       "native/windows-clipboard/index.js",
       "native/windows-clipboard/package.json",
-      "native/windows-clipboard/build/Release/*.node"
+      "native/windows-clipboard/build/Release/*.node",
+      "native/windows-store/index.js",
+      "native/windows-store/package.json",
+      "native/windows-store/build/Release/*.node"
     ],
     "win": {
       "target": [

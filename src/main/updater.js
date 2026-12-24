@@ -8,11 +8,13 @@
 // clicks "Restart to update". Builds that can't replace themselves (the portable
 // .exe, the unsigned Mac app, and running from source) fall back to the GitHub
 // releases API and only tell the user a new version is out, with a link to it.
-// The Microsoft Store build (MSIX) never checks by itself: the Store installs its
-// updates, and Store policy doesn't allow pointing users at other downloads.
+// The Microsoft Store build (MSIX) never checks GitHub: the Store installs its
+// updates, and Store policy doesn't allow pointing users at other downloads. It
+// asks the Store (checkStore, store-updates.js) on the same timers whether there
+// is a newer version, which gives no version number, so `version` stays empty.
 // "Check for Updates" opens MSP++'s page in the Store app, which offers any update.
 //
-// Both modes report the same status object to the windows ("app-update-status"):
+// All modes report the same status object to the windows ("app-update-status"):
 //   { mode: "auto"|"notify"|"store", reason, state, currentVersion, version, releaseUrl,
 //     autoDownload, percent, error }
 //   state: "idle" | "checking" | "none" | "available" | "downloading" | "downloaded" | "error"
@@ -72,6 +74,7 @@ function createUpdater(opts) {
     getSettings,              // async () => settings (reads autoUpdate)
     broadcast,                // (status) => void, sends to the app's windows
     openExternal,             // (url) => Promise, electron.shell.openExternal
+    checkStore,               // () => Promise<boolean>, true if the Store has a newer version
     loadAutoUpdater = () => require("electron-updater").autoUpdater,
     fetchImpl = (...args) => fetch(...args),
     logger = console,
@@ -85,6 +88,8 @@ function createUpdater(opts) {
   let autoUpdater = null;
   let inFlight = null;
   let timers = [];
+  let storeInFlight = null;
+  const storeFailures = new Set();
 
   function setStatus(patch) {
     status = Object.assign({}, status, patch);
@@ -157,12 +162,37 @@ function createUpdater(opts) {
   async function openStorePage() {
     try {
       await openExternal(STORE_PAGE_URL);
-      setStatus({ state: "idle", error: "" });
+      // Only clear an earlier failure. "available" stays, and nothing is sent
+      // that would bring back a notification the user hid.
+      if (status.state === "error") setStatus({ state: "idle", error: "" });
     } catch (err) {
       logger.error("[Updater] Couldn't open the Microsoft Store:", err);
       setStatus({ state: "error", error: (err && err.message) || String(err) });
     }
     return getStatus();
+  }
+
+  // The Store build's background check. Overlapping calls share it. A failure
+  // (offline, or a company PC with the Store blocked) keeps the last answer and
+  // is only logged, once per message.
+  function checkStoreUpdate() {
+    if (storeInFlight) return storeInFlight;
+    storeInFlight = (async () => {
+      try {
+        const available = await checkStore();
+        setStatus({ state: available ? "available" : "none", error: "" });
+      } catch (err) {
+        const message = (err && err.message) || String(err);
+        if (!storeFailures.has(message)) {
+          storeFailures.add(message);
+          logger.warn("[Updater] Couldn't ask the Microsoft Store about updates:", message);
+        }
+      } finally {
+        storeInFlight = null;
+      }
+      return getStatus();
+    })();
+    return storeInFlight;
   }
 
   // Runs one check. Overlapping calls share it. Once an update is downloaded
@@ -222,9 +252,10 @@ function createUpdater(opts) {
 
   function start() {
     stop();
-    if (mode === "store") return;
-    timers.push(setTimeout(check, FIRST_CHECK_DELAY_MS));
-    timers.push(setInterval(check, CHECK_INTERVAL_MS));
+    if (mode === "store" && !checkStore) return;
+    const run = mode === "store" ? checkStoreUpdate : check;
+    timers.push(setTimeout(run, FIRST_CHECK_DELAY_MS));
+    timers.push(setInterval(run, CHECK_INTERVAL_MS));
   }
 
   function stop() {
@@ -232,7 +263,7 @@ function createUpdater(opts) {
     timers = [];
   }
 
-  return { start, stop, check, download, install, getStatus };
+  return { start, stop, check, checkStoreUpdate, download, install, getStatus };
 }
 
 module.exports = {

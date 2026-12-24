@@ -15,6 +15,7 @@ const { watchPower } = require("./power-events");
 const { chromeUserAgent, userAgentHosts } = require("./user-agent");
 const WindowsSso = require("./windows-sso");
 const { createUpdater } = require("./updater");
+const { createStoreUpdates } = require("./store-updates");
 const { zoomActionForKey } = require("../shared/page-zoom");
 const { isCtrlMiddleClick, isRecentClick, createCtrlTracker } = require("../shared/link-click");
 const ipcSenders = require("./ipc-senders");
@@ -3017,7 +3018,12 @@ electron.app.whenReady().then(async () => {
     installPermissionHandlers(session, permissionPolicy);
   });
 
+  const storeUpdates = createStoreUpdates({
+    getWindowHandle: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null),
+  });
+
   updater = createUpdater({
+    checkStore: storeUpdates.hasUpdate,
     currentVersion: electron.app.getVersion(),
     isPackaged: electron.app.isPackaged,
     platform: process.platform,

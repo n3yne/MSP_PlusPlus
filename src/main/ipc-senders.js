@@ -18,6 +18,12 @@ const SENDERS = Object.freeze({
   "download-app-update": ["main", "settings"],
   "install-app-update": ["main", "settings"],
   "open-in-new-window": ["main"],
+  "sounds-list": ["main", "settings"],
+  "sounds-read": ["main", "settings"],
+  "sounds-pick": ["settings"],
+  "sounds-add": ["settings"],
+  "sounds-rename": ["settings"],
+  "sounds-remove": ["settings"],
 });
 
 // kind: "main", "settings" or null (any other sender).

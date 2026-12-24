@@ -11,6 +11,7 @@ const SiteColors = require("../shared/site-colors");
 const PluginDirectory = require("./plugin-directory");
 const PluginCategories = require("../shared/plugin-categories");
 const PluginStages = require("../shared/plugin-stages");
+const NotificationSounds = require("../shared/notification-sounds");
 const safeFile = require("../main/safe-file");
 const WindowsHello = require("../main/windows-hello");
 const WindowsPasskey = require("../main/windows-passkey");
@@ -55,6 +56,7 @@ const MAX_CREDENTIAL_BINDINGS = 5;
 // such as one that sends page loads to another host. { key, label, pluginId }.
 const _sensitiveSettings = [];
 const MAX_SENSITIVE_SETTINGS = 10;
+const MAX_NOTIFICATION_SOUNDS = 10;
 
 // Plugin data that can ride along in a settings export (api.registerTransferData),
 // such as Note Backup's saved notes: pluginId → { label, exportData, importData }.
@@ -596,6 +598,7 @@ async function loadPlugin(pluginDir, source, ipcMain) {
     loadError: null,
     credentials: [],
     hasSettings: typeof manifest.settings === "string" && manifest.settings.length > 0,
+    notificationSounds: parseNotificationSounds(manifest, id),
     site: null,
     replacesBundled: "",
   };
@@ -889,6 +892,7 @@ function getPluginInfo() {
     credentials: p.credentials.slice(),
     credentialBindings: Object.fromEntries(p.credentials.map(n => [n, (() => { const f = _credentialFields.find(c => c.plain === n); return f ? bindingsOf(f) : []; })()])),
     hasSettings: p.hasSettings,
+    notificationSounds: p.notificationSounds.map(t => Object.assign({}, t)),
     site: p.site ? Object.assign({}, p.site, { hosts: p.site.hosts.slice() }) : null,
     replacesBundled: p.replacesBundled || "",
   }));
@@ -956,6 +960,26 @@ function bindingsOf(field) {
 
 function getCredentialFields() {
   return _credentialFields.map(c => Object.assign({}, c, { bindings: bindingsOf(c) }));
+}
+
+// A manifest's "notificationSounds" ([{ id, label, default, offSetting }]) as
+// notification types keyed "<plugin id>:<id>", checked. "app" is the app's own
+// prefix (shared/notification-sounds.js).
+function parseNotificationSounds(manifest, pluginId) {
+  const declared = manifest && manifest.notificationSounds;
+  if (!Array.isArray(declared) || pluginId === "app" || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(pluginId)) return [];
+  const out = [];
+  for (const entry of declared.slice(0, MAX_NOTIFICATION_SOUNDS)) {
+    const { id, label, offSetting } = entry || {};
+    if (typeof id !== "string" || !/^[a-z0-9-]{1,40}$/.test(id) || typeof label !== "string" || !label.trim()) continue;
+    const key = pluginId + ":" + id;
+    if (out.some(t => t.key === key)) continue;
+    const type = { key, label: label.trim().slice(0, 60), default: NotificationSounds.builtIn(entry.default) ? entry.default : "chime" };
+    // A boolean setting of the plugin's own that used to turn its sound off.
+    if (typeof offSetting === "string" && /^[a-z][A-Za-z0-9]{0,60}$/.test(offSetting)) type.offSetting = offSetting;
+    out.push(type);
+  }
+  return out;
 }
 
 // A manifest's "sensitiveSettings" as [{ key, label }], checked.
@@ -1091,6 +1115,7 @@ module.exports = {
   getSensitiveSettings,
   parseSensitiveSettings,
   getCredentialTransfers,
+  parseNotificationSounds,
   getTransferProviders,
   exportTransferData,
   importTransferData,

@@ -269,3 +269,14 @@ describe("tabsToRestore", () => {
     expect(validateSettings(Object.assign({}, base, { siteTabColorOverrides: ["#112233"] }))).toBe(false);
   });
 });
+
+describe("validateSettings: notification sounds", () => {
+  test.each([
+    ["a volume over 100", { notificationSoundVolume: 101 }],
+    ["a fractional volume", { notificationSoundVolume: 1.5 }],
+    ["a switch that isn't a boolean", { notificationSoundsOn: "yes" }],
+    ["a bad choice", { notificationSounds: { "a:b": "../x" } }],
+  ])("refuses %s", (_, patch) => {
+    expect(validateSettings(Object.assign({}, DEFAULT_SETTINGS, patch))).toBe(false);
+  });
+});

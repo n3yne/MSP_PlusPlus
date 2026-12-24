@@ -670,4 +670,20 @@ describe("plugin data applied at the next start", () => {
     expect(pluginManager.parseSensitiveSettings({ sensitiveSettings: { fsAliasHost: "Alias Host", "bad key": "x" } }))
       .toEqual([{ key: "fsAliasHost", label: "Alias Host" }]);
   });
+
+  test("notification sound types are read from a manifest and checked", () => {
+    const manifest = { notificationSounds: [
+      { id: "due", label: "Due", default: "bell", offSetting: "followUpSound" },
+      { id: "late", label: "L".repeat(80), default: "nope", offSetting: "bad key" },
+      { id: "Bad Id", label: "x" },
+      { id: "due", label: "Twice" },
+      null,
+    ] };
+    expect(pluginManager.parseNotificationSounds(manifest, "follow-ups")).toEqual([
+      { key: "follow-ups:due", label: "Due", default: "bell", offSetting: "followUpSound" },
+      { key: "follow-ups:late", label: "L".repeat(60), default: "chime" },
+    ]);
+    expect(pluginManager.parseNotificationSounds(manifest, "app")).toEqual([]);
+    expect(pluginManager.parseNotificationSounds({}, "x")).toEqual([]);
+  });
 });

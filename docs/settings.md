@@ -4,9 +4,9 @@
 
 Open Settings with `Ctrl+,` or **Edit → Settings**. It opens in its own window, so the main window stays usable. Pressing the shortcut again brings the existing window forward.
 
-The left-hand list has two groups. **App** holds six pages: [General](#general), [Tabs & Windows](#tabs--windows), [Side Panel](#side-panel), [Sign-In & Permissions](#sign-in--permissions), [Updates](#updates) and [Backup & Help](#backup--help). **Plugins** holds [Manage Plugins](#plugins) and a tab for every installed plugin, grouped by category. Plugins that are turned off stay in the list, dimmed. Click a category heading (such as **Tickets**) to hide or show its plugin tabs; MSP++ 0.8.11+ remembers which ones you've collapsed. The tab you're on stays visible even when its category is collapsed. Each plugin's own settings are described on its page (see [All plugins](plugins/README.md)). Changes are saved straight away and applied to the main window.
+The left-hand list has two groups. **App** holds seven pages: [General](#general), [Tabs & Windows](#tabs--windows), [Side Panel](#side-panel), [Notifications](#notifications) (app 0.9.3+), [Sign-In & Permissions](#sign-in--permissions), [Updates](#updates) and [Backup & Help](#backup--help). **Plugins** holds [Manage Plugins](#plugins) and a tab for every installed plugin, grouped by category. Plugins that are turned off stay in the list, dimmed. Click a category heading (such as **Tickets**) to hide or show its plugin tabs; MSP++ 0.8.11+ remembers which ones you've collapsed. The tab you're on stays visible even when its category is collapsed. Each plugin's own settings are described on its page (see [All plugins](plugins/README.md)). Changes are saved straight away and applied to the main window.
 
-*Before MSP++ 0.8.18, the six App pages were one long General page, and Manage Plugins was called Plugins.*
+*Before MSP++ 0.8.18, the App pages were one long General page, and Manage Plugins was called Plugins.*
 
 ### Finding a setting
 
@@ -61,6 +61,28 @@ Each site plugin brings a colour (Freshservice green, ConnectWise Manage orange)
 | **Side Panel Position** | Puts the main side panel on the right (default) or the left of the window. A second side panel, opened from a tab's right-click menu, is on the other side. |
 | **Scroll Side Panel Tabs** | Keeps side panel tabs on one scrolling row instead of wrapping. |
 | **Customize Layout…** | Starts [Customize Layout](side-panel.md#customize-layout) in the main window: move side panel tabs between panels and reorder the bar above the tabs. |
+
+## Notifications
+
+*MSP++ 0.9.3 and later.* A sound plays when something new appears under the [bell](updates-and-notifications.md#notification-sounds).
+
+| Setting | What it does |
+|---|---|
+| **Notification Sounds** | On by default. Off: no notification sounds. Windows Do Not Disturb hides pop-ups but doesn't mute these sounds, so use this switch. |
+| **Volume** | One volume for all of them (default 70%). |
+| A menu for each kind of notification | **None**, a built-in sound (Chime, Bell, Two-tone, Alert, Knock, Ping, Soft, Rise) or one you added. **Play** tries it. Kinds from a plugin that is off aren't listed; your choice is kept. |
+| **Add Sound…** (under Your Sounds) | Adds a WAV, MP3 or M4A file, up to 30 seconds and 5 MB (50 sounds, 50 MB in total). MSP++ keeps its own copy. **Rename** and **Remove** change it; removing one puts the kinds that used it back on their default settings. |
+
+The kinds, and what each plays at first:
+
+| Kind | Default |
+|---|---|
+| A tab stopped working | Knock |
+| MSP++ update | Rise |
+| Plugin updates and changes | Soft |
+| Other plugin messages (including save errors) | Ping |
+
+M4A files must be AAC: Apple Lossless ones, and compressed (ADPCM) WAV files, can't be played and are refused. Added sound files aren't in Export Settings yet; your choices are, and a choice whose file isn't on the other PC plays that kind's default.
 
 ## Sign-In & Permissions
 

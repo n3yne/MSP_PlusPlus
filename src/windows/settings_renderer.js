@@ -309,7 +309,22 @@ document.addEventListener("DOMContentLoaded", function () {
     closeToTray: false,
     startWithWindows: false,
     startHiddenInTray: false,
+    notificationSoundsOn: true,
+    notificationSoundVolume: 70,
+    notificationSounds: {},
   };
+
+  // Settings > Notifications (sound-settings.js).
+  const soundSettings = window.SoundSettings.init({
+    document,
+    api: window.backupAPI,
+    getSettings: function () { return appSettings; },
+    save: function (patch) {
+      appSettings = Object.assign({}, appSettings, patch);
+      soundSettings.render();
+      return saveSettings(patch);
+    },
+  });
 
   // ==================== Element References ====================
   const settingSidePanel      = document.getElementById("setting-side-panel");
@@ -428,6 +443,7 @@ document.addEventListener("DOMContentLoaded", function () {
     settingSiteColors.checked = settings.siteTabColors !== false;
     renderSiteColorList();
     renderProfileList();
+    soundSettings.render();
     const collapsedKey = JSON.stringify(settings.pluginCategoriesCollapsed || null);
     if (collapsedKey !== lastCollapsedKey) {
       lastCollapsedKey = collapsedKey;
@@ -2394,6 +2410,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   window.backupAPI.loadSettings().then(function (settings) {
     applySettingsForm(settings);
+    soundSettings.reload();
 
     // Plaintext keys and remove requests for plugin credentials (see "credentials"
     // in plugin manifests); filled in before plugin settings scripts run.
@@ -2441,6 +2458,10 @@ document.addEventListener("DOMContentLoaded", function () {
       onSettingsChanged: function (fn) {
         window.backupAPI.onSettingsChanged(fn);
       },
+      // Opens Settings at another part, e.g. { panel: "notifications" }.
+      openPage: showSettingsTarget,
+      // Plays the sound a notification of this type ("<plugin id>:<id>") would.
+      playNotificationSound: function (typeKey) { return soundSettings.playType(typeKey); },
     });
 
     // Inject plugin settings scripts, then give every other plugin a default tab.

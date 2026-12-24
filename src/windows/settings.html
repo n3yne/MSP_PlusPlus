@@ -18,6 +18,7 @@
         <button type="button" class="settings-nav-item active" data-panel="general">General</button>
         <button type="button" class="settings-nav-item" data-panel="tabs">Tabs &amp; Windows</button>
         <button type="button" class="settings-nav-item" data-panel="side-panel">Side Panel</button>
+        <button type="button" class="settings-nav-item" data-panel="notifications">Notifications</button>
         <button type="button" class="settings-nav-item" data-panel="sign-in">Sign-In &amp; Permissions</button>
         <button type="button" class="settings-nav-item" data-panel="updates">Updates</button>
         <button type="button" class="settings-nav-item" data-panel="backup">Backup &amp; Help</button>
@@ -232,6 +233,50 @@
           </div>
 
         </div><!-- #panel-side-panel -->
+
+        <!-- Notifications: sounds -->
+        <div class="settings-panel" id="panel-notifications">
+
+          <div class="settings-section" id="section-notification-sounds">
+            <h3 class="settings-section-title">Notification Sounds</h3>
+
+            <label class="settings-toggle">
+              <input type="checkbox" id="setting-notification-sounds" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Notification Sounds</span>
+            </label>
+            <p class="settings-description">
+              Play a sound when something new appears under the bell. Windows Do Not Disturb hides
+              pop-ups but doesn&#39;t mute these sounds; this switch does.
+            </p>
+
+            <div class="settings-field">
+              <label class="settings-field-label" for="setting-notification-volume">Volume</label>
+              <span class="settings-field-row">
+                <input type="range" id="setting-notification-volume" min="0" max="100" step="5" />
+                <span id="notification-volume-value" class="settings-field-suffix"></span>
+              </span>
+            </div>
+
+            <div id="sound-type-list" class="sound-type-list"></div>
+          </div>
+
+          <div class="settings-section" id="section-your-sounds">
+            <h3 class="settings-section-title">Your Sounds</h3>
+            <p class="settings-description settings-description-field settings-description-field-spaced">
+              Add your own WAV, MP3 or M4A files, up to 30 seconds and 5 MB each. MSP++ keeps its own
+              copy, then lists them in the menus above.
+            </p>
+
+            <div id="sound-list" class="sound-list"></div>
+
+            <div class="plugin-import-row settings-update-row">
+              <button type="button" id="btn-add-sound" class="btn btn-small btn-secondary">Add Sound&hellip;</button>
+              <span id="sound-status" class="plugin-import-status" role="status"></span>
+            </div>
+          </div>
+
+        </div><!-- #panel-notifications -->
 
         <!-- Sign-In &amp; Permissions: profiles, Microsoft sign-in, site permissions -->
         <div class="settings-panel" id="panel-sign-in">
@@ -540,6 +585,9 @@
     <script src="../shared/settings-pages.js"></script>
     <script src="../shared/settings-search.js"></script>
     <script src="../shared/password-strength.js"></script>
+    <script src="../shared/notification-sounds.js"></script>
+    <script src="sound-player.js"></script>
+    <script src="sound-settings.js"></script>
     <script src="settings_renderer.js"></script>
   </body>
 </html>

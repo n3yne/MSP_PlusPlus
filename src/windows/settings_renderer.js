@@ -1073,6 +1073,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const settingsTransferDataList = document.getElementById("settings-transfer-data-list");
   const OPEN_TABS = ":open-tabs"; // not a plugin id
   const API_KEYS = ":api-keys"; // nor this
+  const SOUNDS = ":sounds"; // nor this
   const encryptBox = document.getElementById("transfer-encrypt");
   const passwordFields = document.getElementById("transfer-password-fields");
   const passwordInput = document.getElementById("transfer-password");
@@ -1113,17 +1114,34 @@ document.addEventListener("DOMContentLoaded", function () {
       settingsTransferDataList.textContent = "";
       transferCheckbox(OPEN_TABS, "Open tabs", true);
       list.forEach(function (p) { transferCheckbox(p.id, p.label, p.onByDefault === true); });
+      showSoundsBox(options && options.sounds > 0);
       apiKeysBox = transferCheckbox(API_KEYS, "API keys (encrypted backups only)", false);
       updateTransferState();
       settingsTransferData.hidden = false;
     })
     .catch(function () { settingsTransferData.hidden = true; });
 
+  // "Added sounds" is offered only while there are some.
+  let soundsBox = null;
+  function showSoundsBox(any) {
+    if (any && !soundsBox) {
+      soundsBox = transferCheckbox(SOUNDS, "Added sounds", true);
+      if (apiKeysBox) settingsTransferDataList.appendChild(apiKeysBox.parentElement);
+    } else if (!any && soundsBox) {
+      soundsBox.parentElement.remove();
+      soundsBox = null;
+    }
+  }
+  window.backupAPI.onSoundsChanged(function () {
+    window.backupAPI.listSounds().then(function (list) { showSoundsBox(list.length > 0); }).catch(function () {});
+  });
+
   function chosenTransferData() {
     const values = Array.from(settingsTransferDataList.querySelectorAll("input:checked")).map(function (box) { return box.value; });
     return {
-      pluginData: values.filter(function (v) { return v !== OPEN_TABS && v !== API_KEYS; }),
+      pluginData: values.filter(function (v) { return v !== OPEN_TABS && v !== API_KEYS && v !== SOUNDS; }),
       openTabs: values.includes(OPEN_TABS),
+      sounds: values.includes(SOUNDS),
       apiKeys: values.includes(API_KEYS),
       encrypt: encryptBox.checked,
       password: encryptBox.checked ? passwordInput.value : "",

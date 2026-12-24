@@ -85,3 +85,32 @@ describe("the library", () => {
     expect((await many.add(WAV, "more", "wav")).error).toBe(L.MESSAGES.count);
   });
 });
+
+describe("backups", () => {
+  test("sounds move to another PC with their ids, and one already there is left alone", async () => {
+    const from = L.createSoundLibrary(path.join(dir, "from"));
+    const to = L.createSoundLibrary(path.join(dir, "to"));
+    const { sound } = await from.add(WAV, "Door bell", "wav");
+    const backup = await from.exportAll();
+    expect(await to.importAll(backup)).toEqual({ added: 1, failed: [] });
+    expect(await to.list()).toEqual([sound]);
+    expect(await to.read(sound.id)).toEqual(WAV);
+    await to.rename(sound.id, "Mine");
+    expect(await to.importAll(backup)).toEqual({ added: 0, failed: [] });
+    expect((await to.list())[0].name).toBe("Mine");
+  });
+
+  test("a bad entry is named and the rest still added", async () => {
+    const library = L.createSoundLibrary(dir);
+    const result = await library.importAll([
+      { id: "custom-0000000000000001", name: "junk", ext: "wav", data: Buffer.from("not a sound at all").toString("base64") },
+      { id: "../../x", name: "path", ext: "wav", data: WAV.toString("base64") },
+      { id: "custom-0000000000000002", name: "ok", ext: "wav", data: WAV.toString("base64") },
+    ]);
+    expect(result).toEqual({ added: 1, failed: [{ name: "junk", error: L.MESSAGES.unplayable }] });
+    expect(L.describeImport(result)).toEqual([
+      "Added 1 notification sound.",
+      "Couldn't add the sound junk: " + L.MESSAGES.unplayable,
+    ]);
+  });
+});

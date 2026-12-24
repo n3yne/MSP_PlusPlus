@@ -345,6 +345,26 @@ function credentialOwner(name) {
 
 const credentialPluginName = (name) => credentialOwner(name).plugin;
 
+// The notification sounds the person added. One instance, so changes queue.
+let soundLibrary = null;
+function sounds() {
+  if (!soundLibrary) soundLibrary = SoundLibrary.createSoundLibrary(path.join(electron.app.getPath("userData"), "sounds"));
+  return soundLibrary;
+}
+
+function soundsChanged() {
+  for (const win of [mainWindow, settingsWindow]) {
+    if (win && !win.isDestroyed()) win.webContents.send("sounds-changed");
+  }
+}
+
+// Adds a backup's sounds and returns the lines that say so.
+async function addBackupSounds(entries) {
+  const result = await sounds().importAll(entries);
+  if (result.added) soundsChanged();
+  return SoundLibrary.describeImport(result);
+}
+
 function pendingImportStore() {
   return createPendingImport(path.join(DATA_DIR, "pending-import.json"));
 }
@@ -387,6 +407,7 @@ async function applyStagedImport(initialSettings) {
       if (merged.added) await safeFile.writeFileAtomic(TABS_FILE, JSON.stringify(merged.tabs, null, 2));
       return { added: merged.added, leftOut: tabs.length - opening.length };
     },
+    addSounds: addBackupSounds,
     importPluginData: (byId, options) => pluginManager.importTransferData(byId, options),
     describe: settingsTransfer.describeDataImport,
     missingKeys: (details) => SetupRestore.missingKeys(
@@ -2073,7 +2094,10 @@ function registerIpcHandlers() {
   }
 
   // The plugin data Export Settings can include, for the checkboxes next to it.
-  electron.ipcMain.handle("settings-transfer-options", () => ({ pluginData: pluginManager.getTransferProviders() }));
+  electron.ipcMain.handle("settings-transfer-options", async () => ({
+    pluginData: pluginManager.getTransferProviders(),
+    sounds: (await sounds().list()).length,
+  }));
 
   // Settings export: writes app and plugin settings to a JSON file the user picks.
   // options.pluginData lists the plugins whose data (saved notes, say) the person
@@ -2084,6 +2108,7 @@ function registerIpcHandlers() {
     const wanted = options && Array.isArray(options.pluginData)
       ? options.pluginData.filter((id) => typeof id === "string").slice(0, 50) : [];
     const wantTabs = Boolean(options && options.openTabs === true);
+    const wantSounds = Boolean(options && options.sounds === true);
     const encrypt = Boolean(options && options.encrypt === true);
     const password = encrypt && typeof options.password === "string" ? options.password : "";
     const wantKeys = Boolean(options && options.apiKeys === true);
@@ -2124,10 +2149,10 @@ function registerIpcHandlers() {
         electron.app.getVersion(),
         undefined,
         pluginData,
-        { openTabs, credentials: keys.credentials },
+        { openTabs, credentials: keys.credentials, sounds: wantSounds ? await sounds().exportAll() : [] },
       );
       // Plugin data can be large, so no indenting once it's in.
-      let text = Object.keys(pluginData).length || encrypt ? JSON.stringify(data) : JSON.stringify(data, null, 2);
+      let text = Object.keys(pluginData).length || data.sounds || encrypt ? JSON.stringify(data) : JSON.stringify(data, null, 2);
       if (encrypt) {
         if (Buffer.byteLength(text, "utf-8") > settingsTransfer.MAX_IMPORT_BYTES) {
           return { success: false, error: "The backup would be too large to import again. Untick some data and try again." };
@@ -2138,6 +2163,7 @@ function registerIpcHandlers() {
       await fsp.writeFile(result.filePath, text, "utf-8");
       const included = Object.keys(pluginData).map((id) => pluginData[id].label);
       if (data.openTabs) included.push("Open tabs");
+      if (data.sounds) included.push("Added sounds");
       return {
         success: true, filePath: result.filePath, included, failed: extra.failed, reasons: extra.reasons,
         encrypted: encrypt,
@@ -2252,6 +2278,7 @@ function registerIpcHandlers() {
     // replacing it; a checkbox in the prompt can leave it out.
     const dataLabels = Object.values(imported.pluginData).map((p) => p.label);
     if (imported.openTabs.length) dataLabels.push("Open tabs");
+    if (imported.sounds.length) dataLabels.push("Added sounds");
     const keyList = credentialTransfer.describe(imported.credentials, credentialPluginName, pluginManager.getCredentialFields());
     const extras = keyList.length ? dataLabels.concat("API keys") : dataLabels;
     const from = [
@@ -2311,6 +2338,14 @@ function registerIpcHandlers() {
           else byId[id] = part.data;
         }
         dataMessages = settingsTransfer.describeDataImport(await pluginManager.importTransferData(byId), imported.pluginData);
+        if (imported.sounds.length) {
+          try {
+            dataMessages.push(...await addBackupSounds(imported.sounds));
+          } catch (err) {
+            console.error("[Import] Couldn't add the sounds:", err);
+            dataMessages.push("Couldn't import added sounds.");
+          }
+        }
         const labels = Object.values(waiting).map((p) => p.label);
         if (imported.openTabs.length) labels.push("Open tabs");
         if (labels.length) {
@@ -2573,6 +2608,7 @@ function registerIpcHandlers() {
       plugins: restore.plan,
       data,
       openTabs: restore.data.openTabs.length,
+      sounds: restore.data.sounds.length,
       apiKeys: credentialTransfer.serverLines(
         credentialTransfer.describe(restore.data.credentials, credentialPluginName, pluginManager.getCredentialFields())),
     };
@@ -2692,6 +2728,7 @@ function registerIpcHandlers() {
       protectedCredentials,
       pluginDetails: restore.data.pluginDetails,
       openTabs: payload.openTabs === true ? restore.data.openTabs : [],
+      sounds: payload.sounds === true ? restore.data.sounds : [],
       pluginData,
     }, { replace: true });
     // If what follows fails, nothing must be left to apply at the next start.
@@ -2878,14 +2915,10 @@ function registerIpcHandlers() {
 // Sound files the person added (sound-library.js). A picked file is held here
 // until the Settings window has checked that it decodes, then saved by token.
 function setupSoundHandlers() {
-  const library = SoundLibrary.createSoundLibrary(path.join(electron.app.getPath("userData"), "sounds"));
+  const library = sounds();
   let picked = null; // { token, bytes, name, ext }
 
-  function changed() {
-    for (const win of [mainWindow, settingsWindow]) {
-      if (win && !win.isDestroyed()) win.webContents.send("sounds-changed");
-    }
-  }
+  const changed = soundsChanged;
   const refused = { error: "Not available" };
   function handle(channel, fallback, task) {
     electron.ipcMain.handle(channel, async (event, arg) => {

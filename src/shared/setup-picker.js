@@ -397,6 +397,8 @@
     if (restore.data.length) {
       const wrap = el("section", "plugin-setup-section");
       wrap.appendChild(el("h3", "plugin-setup-heading", "Data in the backup"));
+      wrap.appendChild(el("p", "plugin-setup-intro",
+        "Only what was ticked and could be read when the backup was made is listed."));
       for (const d of restore.data) {
         const label = checkRow(restore.wanted.has(d.id), busy, function (on) {
           if (on) restore.wanted.add(d.id); else restore.wanted.delete(d.id);

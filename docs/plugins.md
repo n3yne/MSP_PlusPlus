@@ -330,7 +330,7 @@ Only `http:` and `https:` addresses are allowed, without a user name or password
 
 #### `api.registerTransferData(opts)`
 
-*App 0.8.13 and later.* Offers your plugin's own data as an optional part of **Settings → Backup & Help → Export Settings**: a checkbox named after `label` appears there, and the data is only in the file when it's ticked. Note Backup uses it for its saved notes (`plugins/note-backup/transfer.js`).
+*App 0.8.13 and later.* Offers your plugin's own data as an optional part of **Settings → Backup & Help → Export Settings**: a checkbox named after `label` appears there, and the data is only in the file when it's ticked. If `exportData` throws, the rest is still exported and, from app 0.9.3, the error's message is shown to the user, so write it for them. Note Backup uses it for its saved notes (`plugins/note-backup/transfer.js`).
 
 ```js
 if (typeof api.registerTransferData === "function") {

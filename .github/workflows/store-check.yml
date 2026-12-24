@@ -11,6 +11,7 @@ on:
     paths:
       - ".github/workflows/store-check.yml"
       - ".github/actions/store-submit/**"
+      - ".github/scripts/**"
 
 permissions:
   contents: read
@@ -29,6 +30,12 @@ jobs:
       BETA_FLIGHT_ID: ${{ vars.STORE_BETA_FLIGHT_ID }}
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+
       # Prints only the names of missing secrets, never values.
       - name: All four secrets are set
         shell: bash
@@ -109,4 +116,14 @@ jobs:
             Write-Host "FLIGHT $($f.friendlyName) id=$($f.flightId) groups=$($f.groupIds -join ',') rank=$($f.rankHigherThan)"
             if ($f.lastPublishedFlightSubmission) { Show-Submission "  published" (Get-Api "/flights/$($f.flightId)/submissions/$($f.lastPublishedFlightSubmission.id)") } else { Write-Host "  published: none" }
             if ($f.pendingFlightSubmission) { Show-Submission "  pending" (Get-Api "/flights/$($f.flightId)/submissions/$($f.pendingFlightSubmission.id)") } else { Write-Host "  pending: none" }
+          }
+
+      # The same check a release makes before submitting (build.yml), for the
+      # version in package.json and for one that's certainly newer.
+      - name: Version check used by releases
+        shell: pwsh
+        run: |
+          foreach ($v in @((Get-Content package.json | ConvertFrom-Json).version, '99.0.0')) {
+            ./.github/scripts/store-behind.ps1 -Version $v
+            if ($env:BETA_FLIGHT_ID) { ./.github/scripts/store-behind.ps1 -Version $v -FlightId $env:BETA_FLIGHT_ID }
           }

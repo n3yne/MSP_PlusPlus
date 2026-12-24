@@ -407,8 +407,18 @@ jobs:
           run-id: ${{ needs.promoted.outputs.beta_run }}
           github-token: ${{ github.token }}
 
+      # Re-running this job (say, after only the flight step failed) mustn't
+      # send everyone the same version again. If this check fails, submit
+      # anyway, so it can't hold up a release.
+      - name: Does everyone already have this version?
+        id: public
+        if: steps.creds.outputs.ok == 'true' && env.IS_BETA != 'true'
+        continue-on-error: true
+        shell: pwsh
+        run: ./.github/scripts/store-behind.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v')
+
       - name: Submit to the Microsoft Store
-        if: steps.creds.outputs.ok == 'true'
+        if: steps.creds.outputs.ok == 'true' && (env.IS_BETA == 'true' || steps.public.outputs.behind != 'false')
         uses: ./.github/actions/store-submit
         with:
           package-dir: store
@@ -424,24 +434,7 @@ jobs:
         id: flight
         if: ${{ !cancelled() && steps.creds.outputs.ok == 'true' && env.IS_BETA != 'true' && env.BETA_FLIGHT_ID != '' }}
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $token = (Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/$env:PC_TENANT_ID/oauth2/token" -Body @{ grant_type = 'client_credentials'; client_id = $env:PC_CLIENT_ID; client_secret = $env:PC_CLIENT_SECRET; resource = 'https://manage.devcenter.microsoft.com' }).access_token
-          $base = "https://manage.devcenter.microsoft.com/v1.0/my/applications/$env:STORE_PRODUCT_ID/flights/$env:BETA_FLIGHT_ID"
-          $headers = @{ Authorization = "Bearer $token" }
-          $flight = Invoke-RestMethod -Headers $headers -Uri $base
-          # Highest version the flight has, published or in certification.
-          $highest = [version]'0.0.0.0'
-          foreach ($s in @($flight.lastPublishedFlightSubmission, $flight.pendingFlightSubmission)) {
-            if (-not $s) { continue }
-            foreach ($p in (Invoke-RestMethod -Headers $headers -Uri "$base/submissions/$($s.id)").flightPackages) {
-              if ($p.version -and [version]$p.version -gt $highest) { $highest = [version]$p.version }
-            }
-          }
-          $release = [version]"$($env:GITHUB_REF_NAME.TrimStart('v')).0"
-          $behind = $release -gt $highest
-          Write-Host "::notice::This release is $release and the Beta flight has $highest, so it $(if ($behind) { 'is' } else { "isn't" }) sent to the flight."
-          "behind=$($behind.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+        run: ./.github/scripts/store-behind.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v') -FlightId $env:BETA_FLIGHT_ID
 
       - name: Submit to the Beta flight too
         if: ${{ !cancelled() && steps.flight.outputs.behind == 'true' }}

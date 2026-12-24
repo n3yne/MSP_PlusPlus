@@ -138,7 +138,7 @@ Without the variable, betas are still built and released on GitHub, but not sent
 
 ### Full releases and the flight
 
-People in the flight group only ever get the flight's package, never the one sent to everyone, even when that one has a higher version. So after sending a full release to everyone, `store-submit` compares it with the highest version the flight has (published or in certification) and, if the release is higher, sends the same package to the flight too. A promoted beta is already on the flight, so it isn't sent again. Each of the two submissions is certified on its own.
+People in the flight group only ever get the flight's package, never the one sent to everyone, even when that one has a higher version. So after sending a full release to everyone, `store-submit` compares it with the highest version the flight has (published or in certification) and, if the release is higher, sends the same package to the flight too. A promoted beta is already on the flight, so it isn't sent again. Each of the two submissions is certified on its own. Both checks skip a version that's already published or in certification, so **Re-run failed jobs** only sends what's still missing. A submission that failed, was canceled or was never committed doesn't count. The same check runs in **Check Store credentials**.
 
 ### Releasing a beta
 

@@ -16,7 +16,7 @@ const { chromeUserAgent, userAgentHosts } = require("./user-agent");
 const WindowsSso = require("./windows-sso");
 const { createUpdater } = require("./updater");
 const { zoomActionForKey } = require("../shared/page-zoom");
-const { isCtrlMiddleClick, isRecentClick } = require("../shared/link-click");
+const { isCtrlMiddleClick, isRecentClick, createCtrlTracker } = require("../shared/link-click");
 const ipcSenders = require("./ipc-senders");
 const { createPermissionPolicy, installPermissionHandlers } = require("./permissions");
 const settingsTransfer = require("./settings-transfer");
@@ -30,6 +30,9 @@ const SettingsPages = require("../shared/settings-pages");
 const { createProfileSessions } = require("./profile-sessions");
 const { createTabHistory } = require("./tab-history");
 const TrayStartup = require("./tray-startup");
+
+// Whether Ctrl is held, followed from key events (see link-click.js).
+const ctrlKey = createCtrlTracker();
 
 // The log file (logger.js): everything the main process writes to the console
 // also goes to <userData>/logs, redacted. Started before anything else so early
@@ -462,7 +465,7 @@ function setupGuestContents(hostWin, webviewContents) {
     if (input.type !== "mouseDown" && input.type !== "mouseUp") return;
     lastMouse = {
       button: input.button,
-      control: Array.isArray(input.modifiers) && input.modifiers.includes("control"),
+      control: ctrlKey.isDown(),
       time: Date.now(),
     };
   });
@@ -2677,6 +2680,12 @@ electron.app.whenReady().then(async () => {
     },
   );
   installPermissionHandlers(electron.session.defaultSession, permissionPolicy);
+  // Ctrl+middle-click needs to know whether Ctrl is held; see link-click.js.
+  // Before any window exists, so none is missed.
+  electron.app.on("web-contents-created", (_event, contents) => {
+    contents.on("before-input-event", (_e, input) => ctrlKey.key(input));
+  });
+  electron.app.on("browser-window-blur", () => ctrlKey.reset());
   electron.app.on("session-created", (session) => {
     installPermissionHandlers(session, permissionPolicy);
   });

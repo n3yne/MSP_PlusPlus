@@ -6,6 +6,8 @@
   // Electron reports Ctrl+click and middle-click alike as a "background-tab" popup
   // and says nothing about the button. So the main process remembers the last mouse
   // button press on the page and asks here whether it was a Ctrl+middle-click.
+  // Its mouse events don't say whether Ctrl was held either (no "modifiers", as of
+  // Electron 45), so Ctrl is followed from key events.
   const CLICK_WINDOW_MS = 1500;
 
   // lastMouse: { button, control, time } from the page's last mouse press or release.
@@ -21,6 +23,22 @@
     return typeof now === "number" && now - lastMouse.time >= 0 && now - lastMouse.time <= CLICK_WINDOW_MS;
   }
 
+  // Follows whether Ctrl is held, from the before-input-event key events of every
+  // window and page (whichever has keyboard focus gets them). reset() when the app
+  // loses focus, because the release then goes elsewhere.
+  function createCtrlTracker() {
+    let down = false;
+    return {
+      key(input) {
+        if (!input || (input.type !== "keyDown" && input.type !== "keyUp")) return;
+        // On the release of Ctrl itself, input.control can still be true.
+        down = input.key === "Control" ? input.type === "keyDown" : input.control === true;
+      },
+      reset() { down = false; },
+      isDown: () => down,
+    };
+  }
+
   // Whether a new tab from a link stays behind the current tab.
   // background: the link was middle-clicked or Ctrl+clicked.
   // invert: it was Ctrl+middle-clicked, which does the opposite of the setting.
@@ -30,7 +48,7 @@
     return (setting === true) !== (invert === true);
   }
 
-  const api = { CLICK_WINDOW_MS, isCtrlMiddleClick, isRecentClick, opensInBackground };
+  const api = { CLICK_WINDOW_MS, isCtrlMiddleClick, isRecentClick, createCtrlTracker, opensInBackground };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.LinkClick = api;
 })(typeof window !== "undefined" ? window : globalThis);

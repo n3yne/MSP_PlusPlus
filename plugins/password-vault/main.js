@@ -390,13 +390,8 @@ module.exports = {
           try {
             return { version: 1, vault: await session.exportText() };
           } catch (err) {
-            // The settings window can only say it was left out, so say why here.
-            if (err.code === "locked") {
-              const why = session.state === "none"
-                ? "There's no vault on this PC, so none was put in the export."
-                : "The vault wasn't included in the export because it's locked. Unlock it in the 🔑 Vault tab and export again.";
-              tell(why);
-              throw new Error(why, { cause: err });
+            if (err.code === "no-vault") {
+              throw new Error("There's no vault on this PC, so none was put in the export.", { cause: err });
             }
             throw err;
           }

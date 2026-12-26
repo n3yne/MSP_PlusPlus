@@ -46,18 +46,18 @@ You can install a plugin at any stage. **Update Plugins To** only decides which 
 
 ## Each plugin's stage
 
-Set with plugin versions 0.8.10.1 (November 2026). These versions need MSP++ 0.8.7 or later, because they have four-part version numbers. A stage changes when a plugin is tested enough to move up.
+Set with plugin versions 0.8.10.1 (November 2026). These versions need MSP++ 0.8.7 or later, because they have four-part version numbers. A stage changes when a plugin is tested enough to move up, or goes back to testing after a larger change. In December 2026, with the 0.9.2 plugin versions, Freshservice and Metrics Bar moved from Stable to Beta, ConnectWise Manage from Beta to Alpha, and AI Features and Password Vault from Alpha to Beta.
 
 | Stage | Plugins |
 |---|---|
-| Stable | [Freshservice](plugins/freshservice.md), [Metrics Bar](plugins/metrics-bar.md), [Bookmarks Bar](plugins/bookmarks-bar.md) |
-| Beta | [ConnectWise Manage](plugins/connectwise-manage.md), [Note Backup](plugins/note-backup.md), [Recent Tickets](plugins/recent-tickets.md), [Ticket Search](plugins/ticket-search.md), [Quick Actions](plugins/quick-actions.md), [SLA Countdown](plugins/sla-countdown.md), [Ticket Notifications](plugins/ticket-notifications.md), [Canned Responses](plugins/canned-responses.md), [Time Tracker](plugins/time-tracker.md), [Follow-up Reminders](plugins/follow-ups.md), [Tree Style Tabs](plugins/tree-tabs.md) |
-| Alpha | [AI Features](plugins/ai-features.md), [AI Assistant](plugins/ai-assistant.md), [Password Vault](plugins/password-vault.md) |
+| Stable | [Bookmarks Bar](plugins/bookmarks-bar.md) |
+| Beta | [Freshservice](plugins/freshservice.md), [Metrics Bar](plugins/metrics-bar.md), [Note Backup](plugins/note-backup.md), [Recent Tickets](plugins/recent-tickets.md), [Ticket Search](plugins/ticket-search.md), [Quick Actions](plugins/quick-actions.md), [SLA Countdown](plugins/sla-countdown.md), [Ticket Notifications](plugins/ticket-notifications.md), [Canned Responses](plugins/canned-responses.md), [Time Tracker](plugins/time-tracker.md), [Follow-up Reminders](plugins/follow-ups.md), [Tree Style Tabs](plugins/tree-tabs.md), [AI Features](plugins/ai-features.md), [Password Vault](plugins/password-vault.md) |
+| Alpha | [ConnectWise Manage](plugins/connectwise-manage.md), [AI Assistant](plugins/ai-assistant.md) |
 | Deprecated | None at the moment (Solutions Chat was the first, replaced by AI Assistant; its source is gone) |
 
 With the default **Beta or better**, the alpha plugins don't update automatically. Install their updates from Browse, or set them to **Alpha or better** in their settings tabs.
 
-**On MSP++ 0.8.10** the default is still **Stable only**, so only Freshservice, Metrics Bar and Bookmarks Bar update automatically there. To keep getting updates for the others, set **Settings → Plugins → Browse → Update Plugins To** (under **Advanced settings** from 0.8.13) to **Beta or better**, or to **Alpha or better** if you want the alpha plugins too. MSP++ 0.8.9 and earlier ignore stages and update everything.
+**On MSP++ 0.8.10** the default is still **Stable only**, so only the plugins marked Stable (now just Bookmarks Bar) update automatically there. To keep getting updates for the others, set **Settings → Plugins → Browse → Update Plugins To** (under **Advanced settings** from 0.8.13) to **Beta or better**, or to **Alpha or better** if you want the alpha plugins too. MSP++ 0.8.9 and earlier ignore stages and update everything.
 
 ## Deprecated plugins
 

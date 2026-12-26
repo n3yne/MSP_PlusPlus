@@ -82,7 +82,7 @@ The kinds, and what each plays at first:
 | Plugin updates and changes | Soft |
 | Other plugin messages (including save errors) | Ping |
 
-M4A files must be AAC: Apple Lossless ones, and compressed (ADPCM) WAV files, can't be played and are refused. Added sound files aren't in Export Settings yet; your choices are, and a choice whose file isn't on the other PC plays that kind's default.
+M4A files must be AAC: Apple Lossless ones, and compressed (ADPCM) WAV files, can't be played and are refused. Export Settings carries your choices and, with **Include added sounds** ticked, the files ([Move settings to another PC](#move-settings-to-another-pc)). A choice whose file isn't on the other PC plays that kind's default.
 
 ## Sign-In & Permissions
 
@@ -125,11 +125,12 @@ Under **Settings → Backup & Help → Move Settings to Another PC**:
 - **Export Settings…** saves your app and plugin settings, bookmarks, canned responses, which plugins you have and whether they're on, and whatever is ticked above the button, to a `.json` file.
 - **Import Settings…** on the other PC loads it. It doesn't install plugins; for that use the first-start screen (below).
 
-**What you can tick** (app 0.9.2+ for all but saved notes and the password vault). Each box appears when its plugin is installed and on; the plugin has to be 0.9.1.0 or later (Note Backup 0.8.12.0).
+**What you can tick** (app 0.9.2+ for all but saved notes and the password vault). Apart from open tabs and sounds, each box appears when its plugin is installed and on; the plugin has to be 0.9.1.0 or later (Note Backup 0.8.12.0).
 
 | Box | Ticked at first |
 |---|---|
 | Open tabs (full address, pinned, sign-in profile; not Back/Forward history). Passwords and sign-in tokens in an address are removed. | Yes |
+| Added notification sounds (app 0.9.3+; shown when you have some). Importing adds them straight away and never replaces one already there. | Yes |
 | Timers and time log ([Time Tracker](plugins/time-tracker.md)) | Yes |
 | Follow-up reminders | Yes |
 | Recent tickets | Yes |

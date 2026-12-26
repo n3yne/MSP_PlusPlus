@@ -9,10 +9,10 @@ Start with the page that matches what you want to do.
 | Page | What's in it |
 |---|---|
 | [Getting started](getting-started.md) | Installing on Windows, the first-start plugin picker, signing in |
-| [The browser](browser.md) | Tabs, sign-in profiles, the address bar, the command palette, zoom, find, downloads, passkeys |
+| [The browser](browser.md) | Tabs, sign-in profiles, the address bar, the command palette, zoom, find, downloads, passkeys, links from other apps |
 | [The side panel](side-panel.md) | The panel beside the page: its tabs, split view, a second panel and Customize Layout |
-| [Settings](settings.md) | The Settings pages (General, Tabs & Windows, Side Panel, Sign-In & Permissions, Updates, Backup & Help), sign-in profiles, themes, tab colours, moving settings to another PC |
-| [Updates and notifications](updates-and-notifications.md) | The bell, automatic updates, alerts |
+| [Settings](settings.md) | The Settings pages (General, Tabs & Windows, Side Panel, Sign-In & Permissions, Updates, Backup & Help), sign-in profiles, themes, tab colours, notification sounds, links from other apps, moving settings to another PC (with an encrypted backup) |
+| [Updates and notifications](updates-and-notifications.md) | The bell, notification sounds, automatic updates, alerts |
 | [Keyboard shortcuts](keyboard-shortcuts.md) | Every shortcut in one table |
 | [Troubleshooting](troubleshooting.md) | Common problems and fixes |
 

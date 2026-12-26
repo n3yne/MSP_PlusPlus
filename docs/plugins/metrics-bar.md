@@ -2,7 +2,7 @@
 
 [Docs home](../README.md) › [All plugins](README.md) › Metrics Bar
 
-**Stage:** [Stable](../plugin-release-stages.md) · **Category:** Tabs & Toolbars · **Needs:** a dashboard (such as BrightGauge), [the Freshservice API](freshservice.md#the-freshservice-api) for ticket counts, or a [REST API](metrics-bar-rest-api.md)
+**Stage:** [Beta](../plugin-release-stages.md) · **Category:** Tabs & Toolbars · **Needs:** a dashboard (such as BrightGauge), [the Freshservice API](freshservice.md#the-freshservice-api) for ticket counts, or a [REST API](metrics-bar-rest-api.md)
 
 A bar above the tab strip showing live numbers, such as tickets closed this week, read from dashboards, counted through the Freshservice API or fetched from a REST API. Each number can show in the bar, in a **Metrics** side panel tab, or both (Metrics Bar 0.9.2.3 and later).
 

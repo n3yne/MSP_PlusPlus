@@ -14,8 +14,8 @@ A site plugin teaches MSP++ about a ticketing site: how to find the ticket numbe
 
 | Plugin | Stage | What it does | Needs |
 |---|---|---|---|
-| [Freshservice](freshservice.md) | Stable | Ticket detection, note sync and the Freshservice API that many plugins use | – |
-| [ConnectWise Manage](connectwise-manage.md) | Beta | Ticket detection and note sync for ConnectWise Manage, including your own server; optional API keys for search, previews, quick actions and time entries | – |
+| [Freshservice](freshservice.md) | Beta | Ticket detection, note sync and the Freshservice API that many plugins use | – |
+| [ConnectWise Manage](connectwise-manage.md) | Alpha | Ticket detection and note sync for ConnectWise Manage, including your own server; optional API keys for search, previews, quick actions and time entries | – |
 
 ### Tickets
 
@@ -45,7 +45,7 @@ A site plugin teaches MSP++ about a ticketing site: how to find the ticket numbe
 
 | Plugin | Stage | What it does | Needs |
 |---|---|---|---|
-| [AI Features](ai-features.md) | Alpha | ✨ Suggest and 📋 Summarize buttons in the Notes tab | an AI provider, Note Backup |
+| [AI Features](ai-features.md) | Beta | ✨ Suggest and 📋 Summarize buttons in the Notes tab | an AI provider, Note Backup |
 | [AI Assistant](ai-assistant.md) | Alpha | 🤖 Assistant tab: a general AI chat that looks up tickets, people and assets in Freshservice to answer questions (read-only) | AI Features, Freshservice API |
 
 ### Tabs & Toolbars
@@ -53,14 +53,14 @@ A site plugin teaches MSP++ about a ticketing site: how to find the ticket numbe
 | Plugin | Stage | What it does | Needs |
 |---|---|---|---|
 | [Bookmarks Bar](bookmarks-bar.md) | Stable | A row of bookmarks and folders under the address bar, with import from Chrome or Edge | – |
-| [Metrics Bar](metrics-bar.md) | Stable | Live numbers from dashboards, Freshservice counts or [REST APIs](metrics-bar-rest-api.md) above the tab bar or in a side panel tab | – |
+| [Metrics Bar](metrics-bar.md) | Beta | Live numbers from dashboards, Freshservice counts or [REST APIs](metrics-bar-rest-api.md) above the tab bar or in a side panel tab | – |
 | [Tree Style Tabs](tree-tabs.md) | Beta | 🌲 Tree tab: your tabs as a tree with groups | – |
 
 ### Security
 
 | Plugin | Stage | What it does | Needs |
 |---|---|---|---|
-| [Password Vault](password-vault.md) | Alpha | 🔑 Vault tab: your passwords, encrypted with a master password, with Windows Hello, auto-fill and CSV import | – |
+| [Password Vault](password-vault.md) | Beta | 🔑 Vault tab: your passwords, encrypted with a master password, with Windows Hello, auto-fill and CSV import | – |
 
 ## Installing and managing plugins
 

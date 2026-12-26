@@ -438,7 +438,9 @@
   function popup(text, tag, onClick) {
     if (typeof Notification !== "function") return;
     try {
-      const n = new Notification(text.title, { body: text.body, tag: tag, silent: settings.followUpSound === false });
+      // With app sounds (0.9.3+) the app plays the sound, so the alert is silent.
+      const silent = Boolean(api.ui.notificationSounds) || settings.followUpSound === false;
+      const n = new Notification(text.title, { body: text.body, tag: tag, silent: silent });
       n.onclick = function () {
         focusWindow();
         if (onClick) onClick();
@@ -464,6 +466,7 @@
         title: text.title,
         desc: text.body,
         action: { label: "Open ticket", onClick: function () { open(r, false); } },
+        sound: PLUGIN_ID + ":due",
       });
     });
     if (settings.followUpDesktop !== false) {

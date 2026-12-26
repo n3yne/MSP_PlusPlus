@@ -49,6 +49,26 @@ A hidden window's pages are slowed down by Chromium the same way a minimized one
 | **Unread Badge on Tabs** | Shows a dot on a background tab whose page changed on its own. |
 | **Colour Tabs by Site** | A coloured stripe on tabs that belong to a site plugin. See [Tab colours](#tab-colours). |
 
+### Links from other apps
+
+*App 0.9.3 and later, installed or Microsoft Store app on Windows.* Off by default. Turn on **Open Links from Teams, Outlook and Other Apps** to have ticket links clicked elsewhere open in a new MSP++ tab. Windows can't send MSP++ only those links, so MSP++ has to be your **default browser**: click **Choose MSP++ in Windows Settings** and pick it there. It then receives every web link, opens your listed sites in a new tab and passes the rest to your other browser without opening a window.
+
+| Setting | What it does |
+|---|---|
+| **Open These Sites in MSP++** | One address per line, such as `yourcompany.freshservice.com` (add `:port` if the site uses one). Filled in from your Home URL, open tabs and site plugins the first time. Only an exact match opens here. |
+| **Open Other Links In** | **My other browser** (default), or **MSP++** for everything. MSP++ has no phishing-site protection. |
+| **Other Browser** | Starts as your default browser at the time you turn the setting on, or Edge. |
+
+A ticket link opens in front, in the [sign-in profile](browser.md#sign-in-profiles) of the last tab you used on that site (never Temporary). `http:` links to a listed site are opened as `https:`. Links wrapped by Microsoft Safe Links (from Outlook and Teams) are sorted by the address inside and still go through Microsoft's check. Other vendors' wrappers (Proofpoint, Mimecast, Barracuda) go to your other browser.
+
+Teams and Outlook use Edge until you tell them to use the Windows default browser:
+
+- **Teams**: Settings → Files and links → Link open preference
+- **New Outlook**: Settings → General → Files and links → Open hyperlinks from Outlook in
+- **Classic Outlook**: File → Options → Advanced → File and browser preferences
+
+Choosing MSP++ directly in Windows also turns the setting on at the first link. To stop, turn the setting off and pick another default browser in Windows; until you do, MSP++ passes every link straight on. While it's on, MSP++'s own **Open in …** menu items name your other browser. Turn on [Keep Running in the Tray and Start with Windows](#tray-and-startup) so links open quickly. A company policy can set the default browser and put it back at sign-in.
+
 ### Tab colours
 
 Each site plugin brings a colour (Freshservice green, ConnectWise Manage orange). Under **Colour Tabs by Site** you can pick another colour for each site, turn the stripe off for one site, or reset it to the site's own colour. Turning the setting off removes every stripe.

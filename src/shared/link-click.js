@@ -48,7 +48,24 @@
     return (setting === true) !== (invert === true);
   }
 
-  const api = { CLICK_WINDOW_MS, isCtrlMiddleClick, isRecentClick, createCtrlTracker, opensInBackground };
+  // The sign-in profile for a link from another app: that of the most recently
+  // used open tab on the same host, skipping Temporary ("default" otherwise).
+  // tabs: [{ url, profile, lastUsed }]; host: "name" or "name:port".
+  function profileForHost(tabs, host, temporaryId) {
+    let best = null;
+    for (const tab of tabs || []) {
+      if (tab.profile === temporaryId) continue;
+      let tabHost;
+      try {
+        const u = new URL(tab.url);
+        tabHost = u.hostname.toLowerCase().replace(/\.+$/, "") + (u.port ? ":" + u.port : "");
+      } catch { continue; }
+      if (tabHost === host && (!best || tab.lastUsed > best.lastUsed)) best = tab;
+    }
+    return best ? best.profile : "default";
+  }
+
+  const api = { CLICK_WINDOW_MS, isCtrlMiddleClick, isRecentClick, createCtrlTracker, opensInBackground, profileForHost };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.LinkClick = api;
 })(typeof window !== "undefined" ? window : globalThis);

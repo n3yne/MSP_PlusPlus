@@ -1,0 +1,16 @@
+
+        <desktop:Extension Category="windows.startupTask" Executable="app\MSP++.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="MSPPlusPlusStartup" Enabled="false" DisplayName="MSP++" />
+        </desktop:Extension>
+        <!-- MSP++ as a choice for the default browser (Settings > Tabs & Windows >
+             Links from Other Apps). The link is last on the command line. -->
+        <uap3:Extension xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3" Category="windows.protocol">
+          <uap3:Protocol Name="http" Parameters="--msp-link &quot;%1&quot;">
+            <uap:DisplayName>MSP++</uap:DisplayName>
+          </uap3:Protocol>
+        </uap3:Extension>
+        <uap3:Extension xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3" Category="windows.protocol">
+          <uap3:Protocol Name="https" Parameters="--msp-link &quot;%1&quot;">
+            <uap:DisplayName>MSP++</uap:DisplayName>
+          </uap3:Protocol>
+        </uap3:Extension>

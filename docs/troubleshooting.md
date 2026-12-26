@@ -33,6 +33,13 @@ Problems with one plugin are also covered on that plugin's page, under **Limits 
 - **Shows `—` or `(not found)`** – Click **Test selectors** next to the dashboard. If a field still isn't found, use **Re-pick** on it. See [Metrics Bar](plugins/metrics-bar.md#limits-and-known-issues).
 - **Shows `⚠` on a card** – The last refresh for that field failed; the value is the last one that worked. Hover the `⚠` to see when that was. It retries at the next refresh.
 
+## Links from other apps
+
+- **Links from Teams or Outlook still open in Edge** – Set them to use the default browser ([where](settings.md#links-from-other-apps)). Your IT department may control this with the **Choose which browser opens web links** policy.
+- **A ticket link opened in the other browser** – The site isn't in **Open These Sites in MSP++**, or an email security product other than Microsoft Safe Links rewrote the link.
+- **MSP++ isn't offered as a default browser** – Only the installed and Microsoft Store apps can be. With the installed app, turn the setting on first.
+- **A site asks you to sign in again after a Safe Links check** – Some sites do this when you arrive through another site. Sign in once, or ask IT to exclude the ticketing site from Safe Links rewriting.
+
 ## Updates and plugins
 
 - **No automatic update** – Only the installed Windows app updates itself. The portable .exe and the Mac app show **Update Available** with a link. Installed copies on 0.7.0 or earlier need one manual install first. See [Updates](updates-and-notifications.md#updates).

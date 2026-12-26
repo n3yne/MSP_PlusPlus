@@ -27,6 +27,8 @@ You can delete this data at any time by deleting the data folder or uninstalling
 
 If you use **Import** in the [Bookmarks Bar](plugins/bookmarks-bar.md#import-from-chrome-or-edge) plugin, MSP++ reads the bookmarks list and profile names that Google Chrome and Microsoft Edge keep on your PC (their `Bookmarks` and `Local State` files), so it can list your profiles and copy the bookmarks you choose. It does this only when the Settings window opens and when you click **Import**. It never changes those files and never opens anything else in those folders, such as saved passwords, history or cookies. The bookmarks you import are stored in your MSP++ settings like any other bookmark and aren't sent anywhere. A bookmarks file you pick with **Import from a file…** is read once and not kept.
 
+If you make MSP++ your default browser ([Links from Other Apps](settings.md#links-from-other-apps)), it receives every web link you open from other apps. It decides on your PC whether to open it or pass it to your other browser, and doesn't save or send the link. The log file notes only the site's host name. To find your other browser it reads Windows' list of installed browsers.
+
 ## Information sent to other services
 
 MSP++ only connects to:

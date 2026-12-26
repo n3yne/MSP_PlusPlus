@@ -48,7 +48,9 @@ The Store copy runs with Windows' AppData redirection (Windows 10 1903 and later
 
 ### Start with Windows
 
-Store apps can't add themselves to the Windows startup list (`HKCU\...\Run`), so the package declares a startup task, `MSPPlusPlusStartup`, from `build/appx-startup-task.xml` (`appx.customExtensionsPath` in `package.json`). It's declared `Enabled="false"`, so nothing starts with Windows until the user ticks **Start with Windows**; MSP++ then turns it on or off with `Windows.ApplicationModel.StartupTask` through PowerShell (`src/main/tray-startup.js`). If the user turned it off in Windows' Startup apps, only they can turn it back on there. See [Tray and startup](settings.md#tray-and-startup). **Not tested in a package yet.**
+Store apps can't add themselves to the Windows startup list (`HKCU\...\Run`), so the package declares a startup task, `MSPPlusPlusStartup`, from `build/appx-extensions.xml` (`appx.customExtensionsPath` in `package.json`). It's declared `Enabled="false"`, so nothing starts with Windows until the user ticks **Start with Windows**; MSP++ then turns it on or off with `Windows.ApplicationModel.StartupTask` through PowerShell (`src/main/tray-startup.js`). If the user turned it off in Windows' Startup apps, only they can turn it back on there. See [Tray and startup](settings.md#tray-and-startup). **Not tested in a package yet.**
+
+The same file declares the `http` and `https` protocols (`uap3:Protocol`, passing `--msp-link "%1"`), so Windows offers the Store app as a default browser to every user, even with [Links from Other Apps](settings.md#links-from-other-apps) off. Windows may show its "new app can open this" prompt once. MSP++ never sets itself as the default: the user does that in Windows Settings, as Store policy 10.2.8 requires. **Not tested in a package yet.**
 
 ### Windows Hello (Password Vault)
 

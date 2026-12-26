@@ -68,7 +68,7 @@ describe("shouldStartHidden", () => {
 
 describe("Store startup task", () => {
   test("scripts name the task in the package manifest", () => {
-    const xml = fs.readFileSync(path.join(__dirname, "..", "build", "appx-startup-task.xml"), "utf-8");
+    const xml = fs.readFileSync(path.join(__dirname, "..", "build", "appx-extensions.xml"), "utf-8");
     expect(xml).toContain('TaskId="' + T.STORE_STARTUP_TASK_ID + '"');
     // Off until the user ticks Start with Windows.
     expect(xml).toContain('Enabled="false"');
@@ -83,10 +83,10 @@ describe("Store startup task", () => {
 
   test("the Store build includes the startup task", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf-8"));
-    expect(pkg.build.appx.customExtensionsPath).toBe("build/appx-startup-task.xml");
+    expect(pkg.build.appx.customExtensionsPath).toBe("build/appx-extensions.xml");
     expect(pkg.build.appx.addAutoLaunchExtension).toBe(false);
     // The task starts the packaged exe electron-builder names after productName.
-    const xml = fs.readFileSync(path.join(__dirname, "..", "build", "appx-startup-task.xml"), "utf-8");
+    const xml = fs.readFileSync(path.join(__dirname, "..", "build", "appx-extensions.xml"), "utf-8");
     expect(xml).toContain('Executable="app\\' + pkg.build.productName + '.exe"');
   });
 

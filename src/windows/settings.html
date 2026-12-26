@@ -153,6 +153,66 @@
             </p>
           </div>
 
+          <div class="settings-section" id="section-app-links">
+            <h3 class="settings-section-title">Links from Other Apps</h3>
+
+            <label class="settings-toggle">
+              <input type="checkbox" id="setting-links-from-apps" data-search-keywords="default browser teams outlook ticket links" />
+              <span class="settings-toggle-slider"></span>
+              <span class="settings-toggle-label">Open Links from Teams, Outlook and Other Apps</span>
+            </label>
+            <p class="settings-description">
+              Ticket links clicked in other apps open in a new MSP++ tab. Windows can&#39;t send MSP++ only those,
+              so MSP++ has to be your <strong>default browser</strong>: it receives every link, keeps the sites
+              listed below and passes the rest to your other browser.
+            </p>
+            <p class="settings-description" id="app-links-state" hidden></p>
+            <div class="plugin-import-row" id="app-links-choose-row">
+              <button type="button" id="btn-app-links-choose" class="btn btn-small btn-secondary">
+                Choose MSP++ in Windows Settings
+              </button>
+            </div>
+
+            <div id="app-links-options">
+              <div class="settings-field">
+                <label class="settings-field-label" for="setting-link-hosts">Open These Sites in MSP++</label>
+                <textarea id="setting-link-hosts" class="settings-input settings-host-list" rows="4" spellcheck="false" placeholder="yourcompany.freshservice.com"></textarea>
+              </div>
+              <p class="settings-description">
+                One address per line. Only an exact match opens in MSP++, so list each one you use.
+              </p>
+
+              <div class="settings-field">
+                <label class="settings-field-label" for="setting-link-other">Open Other Links In</label>
+                <select id="setting-link-other" class="settings-select-input">
+                  <option value="browser">My other browser</option>
+                  <option value="app">MSP++</option>
+                </select>
+              </div>
+              <p class="settings-description" id="app-links-warning" hidden>
+                MSP++ has no phishing-site protection. Only choose this if you trust the links you&#39;re sent.
+              </p>
+
+              <div class="settings-field">
+                <label class="settings-field-label" for="setting-link-browser">Other Browser</label>
+                <select id="setting-link-browser" class="settings-select-input"></select>
+              </div>
+
+              <p class="settings-description">
+                Teams and Outlook use Edge until you tell them to use the Windows default browser:
+              </p>
+              <ul class="settings-description">
+                <li>Teams: Settings &gt; Files and links &gt; Link open preference</li>
+                <li>New Outlook: Settings &gt; General &gt; Files and links &gt; Open hyperlinks from Outlook in</li>
+                <li>Classic Outlook: File &gt; Options &gt; Advanced &gt; File and browser preferences</li>
+              </ul>
+              <p class="settings-description">
+                Links open fastest with <strong>Keep Running in the Tray</strong> and <strong>Start with Windows</strong>
+                on (Settings &gt; General).
+              </p>
+            </div>
+          </div>
+
           <div class="settings-section" id="section-tab-bar">
             <h3 class="settings-section-title">Tab Bar</h3>
 
@@ -586,6 +646,7 @@
     <script src="../shared/settings-search.js"></script>
     <script src="../shared/password-strength.js"></script>
     <script src="../shared/notification-sounds.js"></script>
+    <script src="../shared/link-hosts.js"></script>
     <script src="sound-player.js"></script>
     <script src="sound-settings.js"></script>
     <script src="settings_renderer.js"></script>

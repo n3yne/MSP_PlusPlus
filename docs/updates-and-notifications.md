@@ -22,7 +22,7 @@ Plugins update separately, from the plugin directory. By default only updates th
 
 *MSP++ 0.9.3 and later.* A sound plays when something new appears under the bell. Pick the sound for each kind, add your own, or turn sounds off in [Settings → Notifications](settings.md#notifications). Several notifications arriving together make one sound.
 
-Ticket Notifications and Follow-up Reminders still play the Windows pop-up sound (their own **Play the notification sound** switch) until they are updated to use these.
+Ticket Notifications (0.9.2.2+), Follow-up Reminders (0.9.2.0+) and SLA Countdown (0.9.2.0+) have their own kinds there. Older versions of the first two play the Windows pop-up sound instead, from their own **Play the notification sound** switch.
 
 ## App notifications
 

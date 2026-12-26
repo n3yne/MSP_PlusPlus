@@ -61,8 +61,11 @@
       '    <span class="settings-toggle-slider"></span>' +
       '    <span class="settings-toggle-label">Show desktop notifications</span>' +
       "  </label>" +
-      '  <p class="settings-description">When this is off, new replies only show under the bell.</p>' +
-      '  <label class="settings-toggle settings-toggle-spaced">' +
+      '  <p class="settings-description">When this is off, there is no popup; new replies still show under the bell.</p>' +
+      '  <p class="settings-description" id="plugin-tn-sound-link" hidden>' +
+      "    <a href=\"#\" data-settings-target='{\"panel\":\"notifications\"}'>Choose the sound in Settings → Notifications</a>." +
+      "  </p>" +
+      '  <label class="settings-toggle settings-toggle-spaced" id="plugin-tn-sound-row">' +
       '    <input type="checkbox" id="plugin-tn-sound" />' +
       '    <span class="settings-toggle-slider"></span>' +
       '    <span class="settings-toggle-label">Play the notification sound</span>' +
@@ -92,6 +95,11 @@
     const elOther = panel.querySelector("#plugin-tn-other-agents");
     const elDesktop = panel.querySelector("#plugin-tn-desktop");
     const elSound = panel.querySelector("#plugin-tn-sound");
+    // App 0.9.3+ plays notification sounds itself, chosen in Settings →
+    // Notifications; the old switch only matters on older apps.
+    const appSounds = typeof settingsAPI.playNotificationSound === "function";
+    panel.querySelector("#plugin-tn-sound-row").style.display = appSounds ? "none" : "";
+    panel.querySelector("#plugin-tn-sound-link").hidden = !appSounds;
     const elInterval = panel.querySelector("#plugin-tn-interval");
     const elTest = panel.querySelector("#plugin-tn-test");
     const elStatus = panel.querySelector("#plugin-tn-status");
@@ -203,6 +211,7 @@
     });
 
     elTest.addEventListener("click", function () {
+      if (appSounds) settingsAPI.playNotificationSound("ticket-notifications:reply");
       if (typeof Notification !== "function") {
         elTestResult.textContent = "Desktop notifications aren't available here.";
         return;
@@ -211,7 +220,7 @@
       try {
         const n = new Notification("New reply on #12345", {
           body: "Printer offline on floor 2\nrequester@example.com: It's working again, thanks!",
-          silent: !elSound.checked,
+          silent: appSounds || !elSound.checked,
         });
         n.onerror = function () {
           elTestResult.textContent = "Windows didn't show the notification. Check that notifications are on for MSP++ in Windows Settings → System → Notifications.";

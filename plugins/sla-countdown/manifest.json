@@ -1,7 +1,7 @@
 {
   "id": "sla-countdown",
   "name": "SLA Countdown",
-  "version": "0.8.14.0",
+  "version": "0.9.2.0",
   "stage": "beta",
   "distribution": "directory",
   "description": "A live countdown to each ticket's first response and resolution due times, on the ticket's tab and in an SLA tab in the side panel listing your open tickets, turning amber and then red as a deadline gets close. Reads the due times through the site's API (Freshservice).",
@@ -9,5 +9,9 @@
   "main": "main.js",
   "renderer": "renderer.js",
   "settings": "settings.js",
-  "minAppVersion": "0.8.7"
+  "minAppVersion": "0.8.7",
+  "notificationSounds": [
+    { "id": "close", "label": "SLA close to due", "default": "two-tone" },
+    { "id": "overdue", "label": "SLA past due", "default": "alert" }
+  ]
 }

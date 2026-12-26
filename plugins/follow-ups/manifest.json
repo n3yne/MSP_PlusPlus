@@ -1,7 +1,7 @@
 {
   "id": "follow-ups",
   "name": "Follow-up Reminders",
-  "version": "0.9.1.0",
+  "version": "0.9.2.0",
   "stage": "beta",
   "distribution": "directory",
   "description": "Set a follow-up reminder on a ticket (in an hour, tomorrow morning, next week or a time you pick) and get a desktop alert when it's due. Reminders are listed in a Follow-ups tab in the side panel.",
@@ -9,5 +9,8 @@
   "main": "main.js",
   "renderer": "renderer.js",
   "settings": "settings.js",
-  "minAppVersion": "0.8.7"
+  "minAppVersion": "0.8.7",
+  "notificationSounds": [
+    { "id": "due", "label": "Follow-up reminder due", "default": "bell", "offSetting": "followUpSound" }
+  ]
 }

@@ -67,6 +67,16 @@ describe("createPlayer", () => {
     warn.mockRestore();
   });
 
+  test("a sound over 30 seconds is not played, or decoded again", async () => {
+    const context = fakeContext();
+    context.decodeAudioData = jest.fn(async () => ({ duration: 31 }));
+    const player = createPlayer({ readSound: async () => new Uint8Array([1]), getVolume: () => 70, createContext: () => context });
+    await player.play("custom-0123456789abcdef");
+    await player.play("custom-0123456789abcdef");
+    expect(context.started).toHaveLength(0);
+    expect(context.decodeAudioData).toHaveBeenCalledTimes(1);
+  });
+
   test("check gives the length, and rejects what can't be decoded", async () => {
     const player = createPlayer({ getVolume: () => 70, createContext: fakeContext });
     await expect(player.check(new Uint8Array([1]))).resolves.toEqual({ duration: 2 });

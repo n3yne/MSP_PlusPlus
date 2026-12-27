@@ -14,14 +14,14 @@ A desktop browser for MSP and ticketing web apps (Freshservice and ConnectWise M
 
 ## Highlights
 
-- **A browser built for tickets** – Tabs that come back after a restart, an address bar that opens `12345` or `CW-12345` as a ticket, a `Ctrl+K` command palette, per-site zoom and tab colours, passkey sign-in. [More](docs/browser.md)
+- **A browser built for tickets** – Tabs that come back after a restart, an address bar that opens `12345` or `CW-12345` as a ticket, a `Ctrl+K` command palette, per-site zoom and tab colours, passkey sign-in, and ticket links from Teams and Outlook if you make it your default browser. [More](docs/browser.md)
 - **Notes that never get lost** – A Notes tab that saves as you type, keeps snapshots, and syncs live with the site's note editor. [Note Backup](docs/plugins/note-backup.md)
-- **Ticket tools** – Search tickets, change status and assignee in one click, count down to SLA deadlines, and get a desktop alert when a ticket gets a reply. [Ticket plugins](docs/plugins/README.md#tickets)
+- **Ticket tools** – Search tickets, change status and assignee in one click, count down to SLA deadlines, send a saved reply to tickets ticked in the Freshservice list, and get a desktop alert when a ticket you're assigned or watching gets a reply, with a sound you choose. [Ticket plugins](docs/plugins/README.md#tickets) · [Canned Responses](docs/plugins/canned-responses.md) · [Sounds](docs/updates-and-notifications.md#notification-sounds)
 - **Time and reminders** – A timer per ticket that logs time entries, and follow-up reminders. [Time Tracker](docs/plugins/time-tracker.md) · [Follow-up Reminders](docs/plugins/follow-ups.md)
 - **AI** – Rewrite notes, summarise tickets, ask questions answered from your knowledge base, and chat with an assistant that looks up tickets, people and assets, through an AI API or the Copilot website (with Windows device sign-on for company PCs). The assistant can also search the web if you turn that on. [AI Features](docs/plugins/ai-features.md) · [AI Assistant](docs/plugins/ai-assistant.md)
 - **Passwords at hand** – An encrypted password vault in the side panel, with Windows Hello and security key (YubiKey) unlock, auto-fill and import from other password managers. [Password Vault](docs/plugins/password-vault.md)
-- **Your numbers in view** – A metrics bar with live dashboard figures or Freshservice ticket counts, and weekly targets. [Metrics Bar](docs/plugins/metrics-bar.md)
-- **Easy to move** – Export your settings, plugins and data, then restore them on a new PC from the first-start screen. [Moving to another PC](docs/settings.md#move-settings-to-another-pc)
+- **Your numbers in view** – Live dashboard figures, Freshservice ticket counts or numbers from any REST API, in a bar or a side panel tab, with weekly targets. [Metrics Bar](docs/plugins/metrics-bar.md)
+- **Easy to move** – Export your settings, plugins and data, then restore them on a new PC from the first-start screen, with the file encrypted and your API keys included if you like. [Moving to another PC](docs/settings.md#move-settings-to-another-pc)
 - **Only what you need** – Every feature is a plugin you install from the built-in plugin directory. [All plugins](docs/plugins/README.md)
 
 ## Get started

@@ -16,6 +16,7 @@ The side panel (on the right by default, or the left; see below) holds a tab for
 | 💬 Replies | [Canned Responses](plugins/canned-responses.md) |
 | 🤖 Assistant | [AI Assistant](plugins/ai-assistant.md) |
 | 🌲 Tree | [Tree Style Tabs](plugins/tree-tabs.md) |
+| Metrics | [Metrics Bar](plugins/metrics-bar.md), for metrics you put there |
 
 The last tab you used is reopened on launch. Your own plugins can add tabs too (see [`pluginAPI.ui.addSidePanelTab`](plugins.md#windowpluginapiuiaddsidepaneltabopts)).
 

@@ -307,7 +307,7 @@ Lets the Work Queue plugin rank the user's open tickets.
 ticketQueue: {
   refForUrl: (url) => ({ id, url, host }) | null,   // same contract as ticketSla.refForUrl
   listMine: async ({ force }) =>
-    ({ tickets, account, complete, warnings }),      // or { error, skipped? }
+    ({ tickets, account, accountHosts, complete, warnings }), // or { error, skipped? }
 }
 ```
 
@@ -319,6 +319,7 @@ Each ticket is `{ id, label, subject, url, status, onHold, priorityLevel, priori
 | `priorityLevel`, `urgencyLevel` | 1 to 4 and 1 to 3, higher meaning more important, or `null` when unknown (ranked as 2) |
 | `snippet` | Up to 300 characters of plain description, or `""` |
 | `account` | A stable string for the account (Freshservice: the API domain) |
+| `accountHosts` | The hosts that are this account, so a tab on another account isn't taken for the ticket |
 | `complete` | `false` when the list was cut short, so saved positions aren't dropped |
 
 `listMine` is called only when the user uses the tab. `force` asks for a fresh read.

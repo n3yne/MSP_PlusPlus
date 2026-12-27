@@ -154,6 +154,21 @@ describe("freshservice my-queue-tickets", () => {
     expect(Object.keys(res.tickets[0])).not.toContain("urgencyLevel");
   });
 
+  test("urgencies read moments ago aren't read again", async () => {
+    await queue();
+    await queue();
+    expect(calls).toHaveLength(3);
+    await queue({ force: true });
+    expect(calls).toHaveLength(6);
+  });
+
+  test("a list that shifted between pages isn't called complete", async () => {
+    tickets = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, status: 2 }));
+    urgent = {};
+    fail = (u) => (u.includes("page=2") ? jsonResponse({ tickets: tickets.slice(30), total: 39 }) : null);
+    expect((await queue()).complete).toBe(false);
+  });
+
   test("passes on a missing API key", async () => {
     settings.fsApiKeyEncrypted = "";
     expect((await queue()).skipped).toBe(true);

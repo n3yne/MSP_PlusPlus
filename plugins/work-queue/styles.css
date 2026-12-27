@@ -17,6 +17,11 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* .btn sets display, which would beat the hidden attribute. */
+.wq-toolbar .btn[hidden] {
+  display: none;
+}
+
 .wq-heading {
   flex: 1;
   font-size: 12px;

@@ -943,7 +943,7 @@
     const tickets = (res.tickets || []).map(function (t) {
       return Object.assign({}, t, { id: String(t.id), label: "#" + t.id, url: linkFor(Number(t.id)) });
     });
-    return { tickets: tickets, account: res.account, complete: res.complete === true, warnings: res.warnings || [] };
+    return { tickets: tickets, account: res.account, accountHosts: res.accountHosts || [], complete: res.complete === true, warnings: res.warnings || [] };
   }
 
   // ==================== Register ====================

@@ -129,6 +129,9 @@ describe("work queue AI sort", () => {
     expect(wq.parseReply(reply, 3).map((r) => r.ref)).toEqual(["T2", "T1"]);
     expect(wq.parseReply("{\u201corder\u201d:[{\u201cref\u201d:\u201cT1\u201d,\u201cwhy\u201d:\u201c" + "w".repeat(200) + "\u201d}]}", 1)[0].why).toHaveLength(120);
     expect(wq.parseReply("I can't do that", 3)).toEqual([]);
+    expect(wq.parseReply("{\"result\":{\"order\":[{\"ref\":\"T1\"}]}}", 3).map((r) => r.ref)).toEqual(["T1"]);
+    const echoed = "Format {\"order\":[{\"ref\":\"T3\"}]} then {\"order\":[{\"ref\":\"T1\"},{\"ref\":\"T2\"}]}";
+    expect(wq.parseReply(echoed, 3).map((r) => r.ref)).toEqual(["T1", "T2"]);
   });
 });
 
@@ -200,6 +203,7 @@ class El {
   addEventListener(n, f) { (this.listeners[n] = this.listeners[n] || []).push(f); }
   setAttribute() {}
   getBoundingClientRect() { return { top: 0, height: 10 }; }
+  getClientRects() { return this.collapsed ? [] : [{}]; }
   contains() { return false; }
   focus() {}
   all(cls) {
@@ -222,27 +226,36 @@ describe("work queue tab", () => {
   let saved;
   let events;
   let tickets;
+  let provider;
+  let resize;
+  let confirm;
 
-  beforeEach(async () => {
+  const start = async (collapsed) => {
     jest.useFakeTimers({ now: NOW });
     panel = new El("div");
+    panel.collapsed = collapsed;
+    provider = "azure";
+    confirm = jest.fn(async () => true);
     tickets = [ticket(1, { priorityLevel: 4 }), ticket(2, { priorityLevel: 3 }), ticket(3, { priorityLevel: 2 })];
     saved = null;
     events = {};
     tab = { element: panel, active: true, shown: null, isActive: () => tab.active, onShow: (f) => { tab.shown = f; }, activate() {} };
     listMine = jest.fn(async () => ({ tickets, account: "acme", complete: true, warnings: [] }));
     const site = { id: "freshservice", name: "Freshservice", ticketQueue: { listMine, refForUrl: () => null } };
+    const other = { id: "connectwise", name: "ConnectWise" };
     const invoke = jest.fn(async (id, action, data) => {
-      if (id === "ai-features") return action === "info" ? { provider: "azure", maxPromptChars: 20000 } : new Promise((r) => { reply = r; });
+      if (id === "ai-features") return action === "info" ? { provider, maxPromptChars: 20000 } : new Promise((r) => { reply = r; });
       if (action === "save") saved = JSON.parse(JSON.stringify(data));
       return action === "load" ? { order: null, done: [], aiAccepted: ["azure"] } : { ok: true };
     });
     global.document = { createElement: (t) => new El(t), body: new El("body"), addEventListener() {} };
     global.window = {
       addEventListener() {},
+      ResizeObserver: class { constructor(f) { resize = f; } observe() {} },
       pluginAPI: {
-        ui: { addSidePanelTab: () => tab, confirm: async () => true },
-        sites: { list: () => [site], forUrl: () => null, onRegistered: (f) => f() },
+        ui: { addSidePanelTab: () => tab, confirm },
+        // Called once for each site, as the app does, one without a queue too.
+        sites: { list: () => [site, other], forUrl: () => null, onRegistered: (f) => { f(site); f(other); } },
         browser: { getActiveTab: () => null, getTabs: () => [] },
         events: { on: (n, f) => { events[n] = f; } },
         getSettings: () => ({}),
@@ -254,7 +267,8 @@ describe("work queue tab", () => {
       new Function(fs.readFileSync(path.join(__dirname, "../plugins/work-queue/renderer.js"), "utf-8"))();
     });
     await flush();
-  });
+  };
+  beforeEach(() => start(false));
   afterEach(() => {
     jest.useRealTimers();
     delete global.window;
@@ -287,6 +301,36 @@ describe("work queue tab", () => {
     button("↻").fire("click");
     await flush();
     expect(listMine).toHaveBeenLastCalledWith({ force: true });
+  });
+
+  test("a collapsed side panel reads nothing until it is expanded", async () => {
+    await start(true);
+    expect(listMine).toHaveBeenCalledTimes(0);
+    panel.collapsed = false;
+    resize();
+    await flush();
+    expect(listMine).toHaveBeenCalledTimes(1);
+  });
+
+  test("a provider changed in Settings is asked about before anything goes to it", async () => {
+    provider = "openai";
+    confirm.mockResolvedValue(false);
+    button("✨ Sort with AI").fire("click");
+    await flush();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("OpenAI"));
+    expect(reply).toBeUndefined();
+  });
+
+  test("a ticket read while the AI is sorting goes where it ranks", async () => {
+    button("✨ Sort with AI").fire("click");
+    await flush();
+    tickets = tickets.concat(ticket(4, { priorityLevel: 4, createdAt: at(-9999) }));
+    button("↻").fire("click");
+    await flush();
+    reply({ result: "{\"order\":[{\"ref\":\"T3\"},{\"ref\":\"T2\"},{\"ref\":\"T1\"}]}" });
+    await flush();
+    expect(shown()).toEqual([4, 3, 2, 1]);
+    expect(panel.all("wq-new")).toHaveLength(1);
   });
 
   test("dragging saves My order, new tickets are slotted in, and a failed read keeps the list", async () => {

@@ -276,28 +276,45 @@
     return out;
   }
 
-  // The AI's order out of its reply: [{ ref, why }], known refs, each once.
+  // Every { order: [...] } in a parsed value, however deeply it's wrapped.
+  function findOrders(value, out, depth) {
+    if (!value || typeof value !== "object" || depth > 5) return out;
+    if (Array.isArray(value.order)) out.push(value.order);
+    Object.keys(value).forEach(function (k) { findOrders(value[k], out, depth + 1); });
+    return out;
+  }
+
+  // The known refs of one order, each once.
+  function knownRefs(order, count) {
+    const seen = new Set();
+    const out = [];
+    for (const item of order) {
+      const ref = item && typeof item.ref === "string" ? item.ref.trim().toUpperCase() : "";
+      const m = /^T(\d{1,3})$/.exec(ref);
+      const n = m ? Number(m[1]) : 0;
+      if (n < 1 || n > count || seen.has(n)) continue;
+      seen.add(n);
+      out.push({ ref: "T" + n, index: n - 1, why: typeof item.why === "string" ? item.why.trim().slice(0, MAX_WHY) : "" });
+    }
+    return out;
+  }
+
+  // The AI's order out of its reply: [{ ref, why }]. A reply can repeat the
+  // example from the question, so the order naming the most tickets wins.
   function parseReply(text, count) {
     const raw = String(text || "");
+    let best = [];
     for (const source of [raw, raw.replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'")]) {
       for (const candidate of jsonObjects(source)) {
         let obj;
         try { obj = JSON.parse(candidate); } catch { continue; }
-        if (!obj || !Array.isArray(obj.order)) continue;
-        const seen = new Set();
-        const out = [];
-        for (const item of obj.order) {
-          const ref = item && typeof item.ref === "string" ? item.ref.trim().toUpperCase() : "";
-          const m = /^T(\d{1,3})$/.exec(ref);
-          const n = m ? Number(m[1]) : 0;
-          if (n < 1 || n > count || seen.has(n)) continue;
-          seen.add(n);
-          out.push({ ref: "T" + n, index: n - 1, why: typeof item.why === "string" ? item.why.trim().slice(0, MAX_WHY) : "" });
+        for (const order of findOrders(obj, [], 0)) {
+          const out = knownRefs(order, count);
+          if (out.length > best.length) best = out;
         }
-        if (out.length) return out;
       }
     }
-    return [];
+    return best;
   }
 
   if (typeof module !== "undefined" && module.exports) {
@@ -324,11 +341,14 @@
   let readAt = 0;              // last read that reached a site, for freshness
   let updatedAt = 0;           // last read that brought tickets
   let reading = false;
+  let readingSites = null;     // ids the running read covers, once it has started
   let readAgain = null;        // { force } asked for while a read was running
   const ai = { info: null, run: 0, busy: false, note: "", undo: undefined };
   let dragging = "";
   let renderDue = false;
   let doneOpen = false;
+  let timed = [];              // updates the time shown on each row
+  let shownDone = 0;
 
   function queueSites() {
     return api.sites.list().filter(function (si) {
@@ -357,8 +377,14 @@
 
   // ===================== Saving =====================
 
+  let toldLoadFailed = false;
   function save() {
-    if (loadFailed) return;
+    // Saving would replace what couldn't be read, so say so instead.
+    if (loadFailed) {
+      if (!toldLoadFailed) saveFailed("Your saved queue couldn't be read, so changes won't be saved until MSP++ restarts.");
+      toldLoadFailed = true;
+      return;
+    }
     const data = { version: 1, order: order, done: done, aiAccepted: aiAccepted };
     api.invoke(PLUGIN_ID, "save", data).then(function (res) {
       if (res && res.ok === false) saveFailed(res.error);
@@ -391,13 +417,14 @@
     catch (e) { res = { error: (e && e.message) || String(e) }; }
     const prev = reads.get(site.id);
     if (res && Array.isArray(res.tickets)) {
-      return { site: site, account: res.account || "", tickets: res.tickets, complete: res.complete === true,
+      return { site: site, account: res.account || "", accountHosts: res.accountHosts || [], tickets: res.tickets, complete: res.complete === true,
         error: "", skipped: false, warnings: res.warnings || [] };
     }
     const skipped = !!(res && res.skipped);
     return {
       site: site,
       account: prev ? prev.account : "",
+      accountHosts: prev ? prev.accountHosts : [],
       tickets: prev && !skipped ? prev.tickets : [],
       complete: false,
       error: (res && res.error) || "The site didn't send your tickets.",
@@ -415,12 +442,15 @@
     reading = true;
     render();
     await loaded;
-    const results = await Promise.all(queueSites().map((s) => readSite(s, force)));
+    const sites = queueSites();
+    readingSites = new Set(sites.map((s) => s.id));
+    const results = await Promise.all(sites.map((s) => readSite(s, force)));
     results.forEach(function (r) { reads.set(r.site.id, r); });
     if (results.some((r) => !r.skipped)) readAt = Date.now();
     if (results.some((r) => !r.error)) updatedAt = Date.now();
     applyRead(results.filter((r) => !r.error));
     reading = false;
+    readingSites = null;
     const again = readAgain;
     readAgain = null;
     render();
@@ -526,7 +556,15 @@
 
   async function sortWithAi() {
     if (ai.busy || !ai.info) return;
+    const run = ++ai.run;
+    ai.busy = true;
+    ai.note = "";
+    const stop = function (note) { ai.busy = false; ai.note = note || ""; render(); };
+    // Asked again each time: the provider may have been changed in Settings.
+    await loadAiInfo();
+    if (run !== ai.run) return;
     const info = ai.info;
+    if (!info) return stop("AI Features isn't available.");
     const provider = info.provider;
     const hidden = doneKeys();
     const all = items();
@@ -536,21 +574,21 @@
       instructions: settings.workQueueAiInstructions, now: Date.now(),
     });
     if (!built.sent.length) {
-      ai.note = open.length ? "These tickets are too long to send to the AI." : "There are no tickets to sort.";
-      render();
-      return;
+      return stop(open.length ? "These tickets are too long to send to the AI." : "There are no tickets to sort.");
     }
     if (aiAccepted.indexOf(provider) === -1) {
       const ok = await api.ui.confirm("Sort with AI sends each listed ticket's number, subject, priority, urgency, status and dates" +
         (settings.workQueueAiDescriptions !== false ? ", and the start of its description," : "") +
         " to " + (PROVIDER_NAMES[provider] || provider) + ". Continue?");
-      if (!ok) return;
+      if (run !== ai.run) return;
+      if (!ok) return stop();
+      // The provider agreed to must still be the one that gets the tickets.
+      await loadAiInfo();
+      if (run !== ai.run) return;
+      if (!ai.info || ai.info.provider !== provider) return stop("The AI provider changed. Click Sort with AI again.");
       aiAccepted.push(provider);
       save();
     }
-    const run = ++ai.run;
-    ai.busy = true;
-    ai.note = "";
     render();
     let res;
     try { res = await api.invoke("ai-features", "complete", { prompt: built.prompt }); }
@@ -561,12 +599,13 @@
     if (!res || res.error) {
       ai.note = (res && res.error) || "The AI returned nothing.";
     } else {
-      applyAi(built.sent, parseReply(res.result, built.sent.length), open.length);
+      applyAi(built.sent, parseReply(res.result, built.sent.length), open);
     }
     render();
   }
 
-  function applyAi(sent, reply, openCount) {
+  // open: the keys that were in the queue when the sort began.
+  function applyAi(sent, reply, open) {
     if (reply.length * 2 < sent.length) {
       ai.note = "The AI's reply didn't list enough of the tickets, so nothing was changed. Try again.";
       return;
@@ -577,8 +616,13 @@
     const sentSet = new Set(sent.map((e) => e.key));
     const hidden = doneKeys();
     const sorted = arrange(sent, aiKeys, now);
-    const rest = view.filter((k) => !sentSet.has(k) && !hidden.has(k));
-    const nextItems = mergeOrder(order ? order.items : view.map((k) => ({ key: k, why: "" })), sorted.keys.concat(rest));
+    const rest = open.filter((k) => !sentSet.has(k));
+    // Tickets read while the AI was thinking go where they rank.
+    const all = items();
+    const current = view.filter((k) => all.has(k) && !hidden.has(k)).map((k) => all.get(k));
+    const placed = arrange(current, sorted.keys.concat(rest), now);
+    placed.added.forEach((k) => fresh.add(k));
+    const nextItems = mergeOrder(order ? order.items : view.map((k) => ({ key: k, why: "" })), placed.keys);
     const whys = new Map(reply.map((r) => [sent[r.index].key, r.why]));
     nextItems.forEach(function (i) { i.why = whys.get(i.key) || ""; });
     order = { source: "ai", at: new Date(now).toISOString(), items: nextItems };
@@ -586,7 +630,7 @@
     ai.undo = before;
     const notes = [];
     if (sorted.added.length) notes.push("The AI left out " + sorted.added.length + ", placed by the suggested order.");
-    if (openCount > sent.length) notes.push("Only " + sent.length + " tickets were sent; the rest stay below.");
+    if (open.length > sent.length) notes.push("Only " + sent.length + " tickets were sent; the rest stay below.");
     ai.note = notes.join(" ");
     save();
   }
@@ -652,7 +696,15 @@
     if (!site || !site.ticketQueue || typeof site.ticketQueue.refForUrl !== "function") return null;
     let ref = null;
     try { ref = site.ticketQueue.refForUrl(url); } catch (e) { console.error("[work-queue] refForUrl:", e); }
-    return ref && ref.id ? { siteId: site.id, id: String(ref.id) } : null;
+    return ref && ref.id ? { siteId: site.id, id: String(ref.id), host: ref.host || "" } : null;
+  }
+
+  // The same number on another account is a different ticket.
+  function sameTicket(ref, entry) {
+    if (!ref || ref.siteId !== entry.site.id || ref.id !== String(entry.ticket.id)) return false;
+    const read = reads.get(entry.site.id);
+    const hosts = (read && read.accountHosts) || [];
+    return !ref.host || !hosts.length || hosts.indexOf(ref.host) !== -1;
   }
 
   function activeRef() {
@@ -666,10 +718,7 @@
     fresh.delete(entry.key);
     let tabs = [];
     try { tabs = api.browser.getTabs(); } catch { /* none */ }
-    const hit = tabs.find(function (info) {
-      const ref = refFor(info.url);
-      return ref && ref.siteId === entry.site.id && ref.id === String(entry.ticket.id);
-    });
+    const hit = tabs.find(function (info) { return sameTicket(refFor(info.url), entry); });
     if (hit) api.browser.activateTab(hit.tabId);
     else if (entry.ticket.url) api.browser.newTab(entry.ticket.url);
     render();
@@ -730,17 +779,23 @@
     const r = h("div", "wq-row" + (isDone ? " wq-row-done" : ""));
     r.tabIndex = 0;
     r.dataset.key = entry.key;
-    if (active && active.siteId === entry.site.id && active.id === String(t.id)) r.classList.add("wq-row-current");
-    r.title = describeWhy(t, now);
+    if (sameTicket(active, entry)) r.classList.add("wq-row-current");
     r.appendChild(h("span", "wq-position", isDone ? "✓" : String(number)));
     const main = h("div", "wq-row-main");
     const title = h("div", "wq-row-title");
     title.append(h("span", "wq-num", t.label || "#" + t.id), h("span", "wq-subject", t.subject || ""));
     if (fresh.has(entry.key)) title.appendChild(h("span", "wq-new", "New"));
     main.appendChild(title);
-    main.appendChild(h("div", "wq-row-sub", [
-      t.priorityLabel, t.urgencyLabel ? t.urgencyLabel + " urgency" : "", t.status, t.onHold ? "" : timeText(t, now),
-    ].filter(Boolean).join(" · ")));
+    const sub = h("div", "wq-row-sub");
+    main.appendChild(sub);
+    const update = function (at) {
+      r.title = describeWhy(t, at);
+      sub.textContent = [
+        t.priorityLabel, t.urgencyLabel ? t.urgencyLabel + " urgency" : "", t.status, t.onHold ? "" : timeText(t, at),
+      ].filter(Boolean).join(" · ");
+    };
+    update(now);
+    timed.push(update);
     if (why && !isDone) main.appendChild(h("div", "wq-why", why));
     r.appendChild(main);
     r.appendChild(isDone
@@ -753,6 +808,8 @@
       else if (e.altKey && !isDone && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
         e.preventDefault();
         moveBy(entry.key, e.key === "ArrowUp" ? "up" : "down");
+        const moved = document.activeElement;
+        if (moved && moved.scrollIntoView && scroll.contains(moved)) moved.scrollIntoView({ block: "nearest" });
       }
     });
     if (!isDone) {
@@ -824,7 +881,9 @@
     renderDue = false;
     const now = Date.now();
     renderHeader(now);
-    const focused = document.activeElement && scroll.contains(document.activeElement) ? document.activeElement.dataset.key : "";
+    const had = focusedPlace();
+    timed = [];
+    shownDone = liveDone(done, now).length;
     const top = scroll.scrollTop;
     scroll.textContent = "";
     if (!queueSites().length) {
@@ -867,10 +926,23 @@
       if (on.has(siteId)) r.warnings.forEach(function (w) { scroll.appendChild(h("p", "wq-note", w)); });
     });
     scroll.scrollTop = top;
-    if (focused) {
-      const again = Array.from(scroll.querySelectorAll(".wq-row")).find((el) => el.dataset.key === focused);
-      if (again) again.focus();
-    }
+    restoreFocus(had);
+  }
+
+  // Which row, and whether its button, has the focus.
+  function focusedPlace() {
+    const el = document.activeElement;
+    if (!el || !scroll.contains(el)) return null;
+    if (el.tagName === "SUMMARY") return { summary: true };
+    const r = el.closest(".wq-row");
+    return r ? { key: r.dataset.key, button: r !== el } : null;
+  }
+
+  function restoreFocus(had) {
+    if (!had) return;
+    const row = had.summary ? null : Array.from(scroll.querySelectorAll(".wq-row")).find((el) => el.dataset.key === had.key);
+    const next = had.summary ? scroll.querySelector("summary") : row && had.button ? row.querySelector("button") : row;
+    if (next) next.focus({ preventScroll: true });
   }
 
   function openSettings(pluginId) {
@@ -881,14 +953,37 @@
 
   // ===================== When to read =====================
 
-  tab.onShow(function () {
+  // The tab stays "active" while its panel is collapsed or off, when nobody
+  // can see it.
+  function visible() {
+    return tab.isActive() && panel.getClientRects().length > 0;
+  }
+
+  function refreshIfVisible() {
+    if (visible()) refreshIfStale();
+  }
+
+  function opened() {
     loadAiInfo();
-    refreshIfStale();
+    refreshIfVisible();
     render();
-  });
+  }
+
+  tab.onShow(opened);
+
+  // Expanding the side panel shows the tab without an onShow.
+  if (typeof window.ResizeObserver === "function") {
+    let wasVisible = false;
+    new window.ResizeObserver(function () {
+      const is = visible();
+      if (is && !wasVisible) opened();
+      wasVisible = is;
+    }).observe(panel);
+  }
 
   api.events.on("settings:changed", function (s) {
     settings = s;
+    loadAiInfo(); // the AI provider may have changed
     resort();
     render();
   });
@@ -897,7 +992,7 @@
   let highlighted = "";
   function followTab() {
     const ref = activeRef();
-    const now = ref ? ref.siteId + "|" + ref.id : "";
+    const now = ref ? ref.siteId + "|" + ref.host + "|" + ref.id : "";
     if (now === highlighted) return;
     highlighted = now;
     if (tab.isActive()) render();
@@ -906,23 +1001,37 @@
   api.events.on("tab:updated", followTab);
   api.events.on("tab:closed", followTab);
 
-  // Times shown keep counting; rows don't move and nothing is read.
-  setInterval(function () { if (tab.isActive() && !menu) render(); }, MINUTE);
+  // Times shown keep counting. Only the words change: replacing rows would
+  // move focus and set off hover previews again. Nothing is read.
+  setInterval(function () {
+    if (!visible() || dragging) return;
+    const now = Date.now();
+    if (liveDone(done, now).length !== shownDone) { render(); return; }
+    renderHeader(now);
+    timed.forEach(function (update) { update(now); });
+  }, MINUTE);
 
-  // Sites register after this script may have run.
-  api.sites.onRegistered(function () {
-    readAt = 0;
-    if (tab.isActive()) refresh(false);
+  // Sites register after this script may have run; only a new one that lists
+  // tickets needs a read.
+  api.sites.onRegistered(function (site) {
+    if (!site || !site.ticketQueue || typeof site.ticketQueue.listMine !== "function") { render(); return; }
+    if (reading) {
+      // A read that hasn't started yet will include it.
+      if (readingSites && !readingSites.has(site.id)) readAgain = readAgain || { force: false };
+    } else if (!reads.has(site.id)) {
+      readAt = 0;
+      refreshIfVisible();
+    }
     render();
   });
 
   if (api.commands && typeof api.commands.register === "function") {
     api.commands.register({ id: "work-queue.show", title: "Show Work Queue", group: "Work Queue",
-      run: function () { tab.activate(); } });
+      run: function () { tab.activate(); refreshIfVisible(); } });
   }
 
   loaded.then(function () {
-    if (tab.isActive()) { loadAiInfo(); refreshIfStale(); }
+    if (visible()) opened();
     render();
   });
 })();

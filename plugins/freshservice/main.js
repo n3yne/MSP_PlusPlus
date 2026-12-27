@@ -1162,6 +1162,7 @@ module.exports = {
       const raw = [];
       let total = 0;
       let lastPageFull = false;
+      const totals = new Set();
       for (let page = 1; page <= maxPages; page++) {
         let json;
         try {
@@ -1177,7 +1178,7 @@ module.exports = {
           json = await filterPage(page);
         }
         const batch = Array.isArray(json.tickets) ? json.tickets.filter((t) => t && isId(t.id)) : [];
-        if (typeof json.total === "number") total = json.total;
+        if (typeof json.total === "number") { total = json.total; totals.add(total); }
         raw.push(...batch);
         lastPageFull = batch.length >= FILTER_PAGE_SIZE;
         if (!lastPageFull || raw.length >= total) break;
@@ -1185,7 +1186,10 @@ module.exports = {
       noteStatuses(conn, raw);
       // Cut short when the account says there are more, or (with no total) when
       // the last page allowed was still full.
-      const complete = total > 0 ? raw.length >= total : !lastPageFull;
+      // A ticket closing between two pages shifts the rest, which can hide one:
+      // the total changes then, or a ticket turns up twice.
+      const steady = totals.size <= 1 && new Set(raw.map((t) => t.id)).size === raw.length;
+      const complete = steady && (total > 0 ? raw.length >= total : !lastPageFull);
       return { raw, total, complete };
     }
 
@@ -1272,15 +1276,23 @@ module.exports = {
 
     // ===== Work Queue =====
 
+    // keyCacheId → { at, gen, map }: the urgencies last read in full.
+    const urgencyCache = new Map();
+
     // Ticket id → urgency (1 to 3, or null when unknown). The ticket list
     // doesn't carry urgency, but it can be filtered by it, so two more reads
     // give it for every ticket: what's in neither is Low.
-    async function readUrgencies(conn, raw, warnings) {
+    async function readUrgencies(conn, raw, warnings, force) {
       const urgency = new Map();
       if (raw.some((t) => Number.isInteger(t.urgency))) {
         for (const t of raw) urgency.set(t.id, t.urgency);
         return urgency;
       }
+      const cacheId = keyCacheId(conn);
+      const hit = urgencyCache.get(cacheId);
+      if (!force && hit && hit.gen === myTicketsGen && Date.now() - hit.at < MY_TICKETS_CACHE_MS &&
+          raw.every((t) => hit.map.has(t.id))) return hit.map;
+      const gen = myTicketsGen;
       let allRead = true;
       for (const level of [3, 2]) {
         try {
@@ -1296,6 +1308,7 @@ module.exports = {
       }
       for (const t of raw) if (!urgency.has(t.id)) urgency.set(t.id, allRead ? 1 : null);
       if (!allRead) warnings.push("Urgency couldn't be read, so tickets are ranked by priority.");
+      else urgencyCache.set(cacheId, { at: Date.now(), gen, map: urgency });
       return urgency;
     }
 
@@ -1305,13 +1318,14 @@ module.exports = {
       const conn = await connection();
       if (conn.error) return conn;
       try {
-        const list = await readMyTickets(conn, !!(data && data.force));
+        const force = !!(data && data.force);
+        const list = await readMyTickets(conn, force);
         if (list.error) return list;
         const { raw, total, complete } = list;
         const labels = await fieldLabels(conn);
         const paused = pausedSetting();
         const warnings = [];
-        const urgency = raw.length ? await readUrgencies(conn, raw, warnings) : new Map();
+        const urgency = raw.length ? await readUrgencies(conn, raw, warnings, force) : new Map();
         const soon = Date.now() + 60 * 60 * 1000;
         warnings.push(...await addFirstResponses(conn, raw, labels, paused,
           (sla) => sla.frEscalated || Date.parse(sla.frDueBy) >= Date.now() && Date.parse(sla.frDueBy) <= soon,

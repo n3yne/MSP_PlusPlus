@@ -21,7 +21,7 @@ Start with the page that matches what you want to do.
 [**All plugins**](plugins/README.md) lists every plugin by category and explains how to install, update and remove them. [Plugin release stages](plugin-release-stages.md) explains the pre-alpha, alpha, beta and RC badges and how to choose which updates you get. Each plugin has its own page:
 
 - **Sites:** [Freshservice](plugins/freshservice.md) · [ConnectWise Manage](plugins/connectwise-manage.md)
-- **Tickets:** [Quick Actions](plugins/quick-actions.md) · [Recent Tickets](plugins/recent-tickets.md) · [SLA Countdown](plugins/sla-countdown.md) · [Ticket Notifications](plugins/ticket-notifications.md) · [Ticket Search](plugins/ticket-search.md)
+- **Tickets:** [Quick Actions](plugins/quick-actions.md) · [Recent Tickets](plugins/recent-tickets.md) · [SLA Countdown](plugins/sla-countdown.md) · [Ticket Notifications](plugins/ticket-notifications.md) · [Ticket Search](plugins/ticket-search.md) · [Work Queue](plugins/work-queue.md)
 - **Notes & Replies:** [Note Backup](plugins/note-backup.md) · [Canned Responses](plugins/canned-responses.md)
 - **Time & Reminders:** [Time Tracker](plugins/time-tracker.md) · [Follow-up Reminders](plugins/follow-ups.md)
 - **AI:** [AI Features](plugins/ai-features.md) · [AI Assistant](plugins/ai-assistant.md)

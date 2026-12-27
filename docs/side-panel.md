@@ -11,6 +11,7 @@ The side panel (on the right by default, or the left; see below) holds a tab for
 | 🔎 Search | [Ticket Search](plugins/ticket-search.md) |
 | ⚡ Actions | [Quick Actions](plugins/quick-actions.md) |
 | ⏱ SLA | [SLA Countdown](plugins/sla-countdown.md) |
+| 📌 Queue | [Work Queue](plugins/work-queue.md) |
 | ⏱ Time | [Time Tracker](plugins/time-tracker.md) |
 | ⏰ Follow-ups | [Follow-up Reminders](plugins/follow-ups.md) |
 | 💬 Replies | [Canned Responses](plugins/canned-responses.md) |

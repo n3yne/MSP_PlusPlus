@@ -1,0 +1,17 @@
+{
+  "id": "work-queue",
+  "name": "Work Queue",
+  "version": "0.9.2.0",
+  "stage": "beta",
+  "distribution": "directory",
+  "description": "A Queue tab in the side panel listing your open tickets in the order to work them, from priority, urgency and SLA deadlines. Drag your own order, check tickets off for the day, or have your AI provider sort them (AI Features). Reads your tickets through the site's API (Freshservice).",
+  "category": "Tickets",
+  "main": "main.js",
+  "renderer": "renderer.js",
+  "settings": "settings.js",
+  "minAppVersion": "0.8.7",
+  "sensitiveSettings": {
+    "workQueueAiDescriptions": "Work Queue: send ticket descriptions to the AI",
+    "workQueueAiInstructions": "Work Queue: your instructions for the AI sort"
+  }
+}

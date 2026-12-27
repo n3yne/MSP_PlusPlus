@@ -26,6 +26,7 @@ A site plugin teaches MSP++ about a ticketing site: how to find the ticket numbe
 | [SLA Countdown](sla-countdown.md) | Beta | Time left to first response and resolution, on tabs and in an ⏱ SLA tab | Freshservice API |
 | [Ticket Notifications](ticket-notifications.md) | Beta | Desktop alert when a ticket assigned to you or watched gets a reply | Freshservice API |
 | [Ticket Search](ticket-search.md) | Beta | 🔎 Search tab: find tickets by number, subject or requester | Freshservice API |
+| [Work Queue](work-queue.md) | Beta | Your open tickets in the order to work them, in a 📌 Queue tab, with optional AI sorting | Freshservice API |
 
 ### Notes & Replies
 

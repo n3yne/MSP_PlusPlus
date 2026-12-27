@@ -54,6 +54,9 @@ const MAX_GROUP_PAGES = 5;
 const MAX_SLA_PAGES = 5;
 const MAX_SLA_STATS_LOOKUPS = 25;
 const SLA_STATS_CONCURRENCY = 4;
+const MAX_QUEUE_STATS_LOOKUPS = 10;
+const MY_TICKETS_CACHE_MS = 2 * 60 * 1000;
+const URGENCY_LABELS = { 1: "Low", 2: "Medium", 3: "High" };
 const SLA_STATS_CACHE_MS = 30 * 60 * 1000;
 // The filter for "open" (every status but Resolved and Closed) is built from
 // the account's statuses by slaOpenStatusQuery(); the filter has no NOT.
@@ -995,6 +998,8 @@ module.exports = {
         const json = await apiRequest(Object.assign({}, conn, { what: "Ticket update" }),
           "/tickets/" + ticketId, { method: "PUT", body: built.body });
         if (json && json.ticket) noteStatuses(conn, [json.ticket]);
+        myTicketsCache.clear();
+        myTicketsGen++;
         const state = formatTicketState(json && json.ticket);
         return { ok: true, ticket: state };
       } catch (err) {
@@ -1139,6 +1144,101 @@ module.exports = {
     // refused the open-status range, so the next refresh doesn't ask twice.
     const acceptedStatuses = new Map();
 
+    // The open tickets assigned to the API key's agent, read through the ticket
+    // filter, up to maxPages pages. extra is a further filter clause, such as
+    // "urgency:3". Returns { raw, total, complete }, or { error } when the query
+    // can't be built; request errors are thrown.
+    async function fetchMyOpenTickets(conn, extra, maxPages) {
+      const me = Number(await currentAgentId(conn));
+      const labels = await fieldLabels(conn);
+      const build = (statuses) => buildFilterQuery("agent_id:" + me + (extra ? " AND " + extra : "") + " AND " +
+        (statuses ? namedOpenStatusQuery(statuses, labels) : slaOpenStatusQuery(labels)));
+      const known = acceptedStatuses.get(conn.domain);
+      let built = build(known && Date.now() - known.at < ACTION_OPTIONS_CACHE_MS ? known.statuses : null);
+      if (built.error) return built;
+      const what = Object.assign({ what: "Ticket filter" }, conn);
+      const filterPage = (page) => apiGet(what,
+        "/tickets/filter?query=" + encodeURIComponent("\"" + built.query + "\"") + "&page=" + page);
+      const raw = [];
+      let total = 0;
+      let lastPageFull = false;
+      for (let page = 1; page <= maxPages; page++) {
+        let json;
+        try {
+          json = await filterPage(page);
+        } catch (err) {
+          // The open-status range can name a status the account doesn't have,
+          // which Freshservice refuses (400) with the list it does have.
+          const valid = err && err.status === 400 && page === 1 ? assistantTools.allowedStatuses(err.message) : null;
+          if (!valid) throw err;
+          acceptedStatuses.set(conn.domain, { statuses: valid, at: Date.now() });
+          built = build(valid);
+          if (built.error) return built;
+          json = await filterPage(page);
+        }
+        const batch = Array.isArray(json.tickets) ? json.tickets.filter((t) => t && isId(t.id)) : [];
+        if (typeof json.total === "number") total = json.total;
+        raw.push(...batch);
+        lastPageFull = batch.length >= FILTER_PAGE_SIZE;
+        if (!lastPageFull || raw.length >= total) break;
+      }
+      noteStatuses(conn, raw);
+      // Cut short when the account says there are more, or (with no total) when
+      // the last page allowed was still full.
+      const complete = total > 0 ? raw.length >= total : !lastPageFull;
+      return { raw, total, complete };
+    }
+
+    // The last good list of my open tickets, so Work Queue can use what SLA
+    // Countdown has just read. Cleared when a ticket is changed from here.
+    const myTicketsCache = new Map(); // keyCacheId → { at, list }
+    let myTicketsGen = 0;
+    // Copies, because the callers add stats to the tickets they're given.
+    const copyList = (list) => Object.assign({}, list, { raw: list.raw.map((t) => Object.assign({}, t)) });
+    async function readMyTickets(conn, force) {
+      const cacheId = keyCacheId(conn);
+      const hit = myTicketsCache.get(cacheId);
+      if (!force && hit && Date.now() - hit.at < MY_TICKETS_CACHE_MS) return copyList(hit.list);
+      const gen = myTicketsGen;
+      const list = await fetchMyOpenTickets(conn, "", MAX_SLA_PAGES);
+      if (list.error) return list;
+      if (gen === myTicketsGen) myTicketsCache.set(cacheId, { at: Date.now(), list });
+      return copyList(list);
+    }
+
+    // Puts cached first response stats on the tickets, and reads them for the
+    // tickets pick() chooses (soonest first response due first, up to max).
+    async function addFirstResponses(conn, raw, labels, paused, pick, max) {
+      const warnings = [];
+      const needStats = [];
+      for (const t of raw) {
+        const cached = cachedSlaStats(conn, t);
+        if (cached) { t.stats = cached; continue; }
+        const sla = formatTicketSla(t, labels, paused);
+        if (sla && sla.frDueBy && sla.state === "running" && pick(sla)) needStats.push(t);
+      }
+      needStats.sort((a, b) => String(a.fr_due_by).localeCompare(String(b.fr_due_by)));
+      const lookups = needStats.slice(0, max);
+      if (needStats.length > lookups.length) {
+        warnings.push("First responses were checked for the " + lookups.length + " tickets due soonest only.");
+      }
+      let failed = 0;
+      for (let i = 0; i < lookups.length; i += SLA_STATS_CONCURRENCY) {
+        await Promise.all(lookups.slice(i, i + SLA_STATS_CONCURRENCY).map(async (t) => {
+          try {
+            const json = await apiGet(Object.assign({}, conn, { what: "Ticket" }), "/tickets/" + t.id + "?include=stats");
+            const full = json && json.ticket;
+            if (full && isId(full.id)) {
+              rememberSlaStats(conn, full);
+              t.stats = full.stats || {};
+            }
+          } catch { failed++; }
+        }));
+      }
+      if (failed) warnings.push("Couldn't check the first response on " + failed + " ticket" + (failed === 1 ? "" : "s") + ".");
+      return warnings;
+    }
+
     // The open tickets assigned to the API key's agent, with due times, soonest
     // first. Tickets still waiting on a first response get their stats read
     // (cached until the ticket changes), so a response already sent isn't
@@ -1147,68 +1247,12 @@ module.exports = {
       const conn = await connection();
       if (conn.error) return conn;
       try {
-        const me = Number(await currentAgentId(conn));
+        const list = await readMyTickets(conn, true);
+        if (list.error) return list;
+        const { raw, total } = list;
         const labels = await fieldLabels(conn);
         const paused = pausedSetting();
-        const build = (statuses) => buildFilterQuery("agent_id:" + me + " AND " +
-          (statuses ? namedOpenStatusQuery(statuses, labels) : slaOpenStatusQuery(labels)));
-        const known = acceptedStatuses.get(conn.domain);
-        let built = build(known && Date.now() - known.at < ACTION_OPTIONS_CACHE_MS ? known.statuses : null);
-        if (built.error) return built;
-        const what = Object.assign({ what: "Ticket filter" }, conn);
-        const filterPage = (page) => apiGet(what,
-          "/tickets/filter?query=" + encodeURIComponent("\"" + built.query + "\"") + "&page=" + page);
-        const raw = [];
-        let total = 0;
-        for (let page = 1; page <= MAX_SLA_PAGES; page++) {
-          let json;
-          try {
-            json = await filterPage(page);
-          } catch (err) {
-            // The open-status range can name a status the account doesn't have,
-            // which Freshservice refuses (400) with the list it does have.
-            const valid = err && err.status === 400 && page === 1 ? assistantTools.allowedStatuses(err.message) : null;
-            if (!valid) throw err;
-            acceptedStatuses.set(conn.domain, { statuses: valid, at: Date.now() });
-            built = build(valid);
-            if (built.error) return built;
-            json = await filterPage(page);
-          }
-          const batch = Array.isArray(json.tickets) ? json.tickets.filter((t) => t && isId(t.id)) : [];
-          if (typeof json.total === "number") total = json.total;
-          raw.push(...batch);
-          if (batch.length < FILTER_PAGE_SIZE || raw.length >= total) break;
-        }
-        noteStatuses(conn, raw);
-        // Which tickets need their first response time: a response due time,
-        // a running clock, and nothing cached for this version of the ticket.
-        const warnings = [];
-        const needStats = [];
-        for (const t of raw) {
-          const cached = cachedSlaStats(conn, t);
-          if (cached) { t.stats = cached; continue; }
-          const sla = formatTicketSla(t, labels, paused);
-          if (sla && sla.frDueBy && sla.state === "running") needStats.push(t);
-        }
-        needStats.sort((a, b) => String(a.fr_due_by).localeCompare(String(b.fr_due_by)));
-        const lookups = needStats.slice(0, MAX_SLA_STATS_LOOKUPS);
-        if (needStats.length > lookups.length) {
-          warnings.push("First responses were checked for the " + lookups.length + " tickets due soonest only.");
-        }
-        let failed = 0;
-        for (let i = 0; i < lookups.length; i += SLA_STATS_CONCURRENCY) {
-          await Promise.all(lookups.slice(i, i + SLA_STATS_CONCURRENCY).map(async (t) => {
-            try {
-              const json = await apiGet(Object.assign({}, conn, { what: "Ticket" }), "/tickets/" + t.id + "?include=stats");
-              const full = json && json.ticket;
-              if (full && isId(full.id)) {
-                rememberSlaStats(conn, full);
-                t.stats = full.stats || {};
-              }
-            } catch { failed++; }
-          }));
-        }
-        if (failed) warnings.push("Couldn't check the first response on " + failed + " ticket" + (failed === 1 ? "" : "s") + ".");
+        const warnings = await addFirstResponses(conn, raw, labels, paused, () => true, MAX_SLA_STATS_LOOKUPS);
         const tickets = raw.map((t) => formatTicketSla(t, labels, paused)).filter(Boolean);
         if (total > raw.length) {
           warnings.push("Showing the first " + raw.length + " of your " + total + " open tickets.");
@@ -1222,6 +1266,70 @@ module.exports = {
         };
       } catch (err) {
         api.log("my-sla-tickets failed:", err.message);
+        return { error: err.message || String(err) };
+      }
+    });
+
+    // ===== Work Queue =====
+
+    // Ticket id → urgency (1 to 3, or null when unknown). The ticket list
+    // doesn't carry urgency, but it can be filtered by it, so two more reads
+    // give it for every ticket: what's in neither is Low.
+    async function readUrgencies(conn, raw, warnings) {
+      const urgency = new Map();
+      if (raw.some((t) => Number.isInteger(t.urgency))) {
+        for (const t of raw) urgency.set(t.id, t.urgency);
+        return urgency;
+      }
+      let allRead = true;
+      for (const level of [3, 2]) {
+        try {
+          const list = await fetchMyOpenTickets(conn, "urgency:" + level, MAX_SLA_PAGES);
+          if (list.error) { allRead = false; continue; }
+          if (!list.complete) allRead = false;
+          for (const t of list.raw) if (!urgency.has(t.id)) urgency.set(t.id, level);
+        } catch (err) {
+          api.log("my-queue-tickets: urgency " + level + " read failed:", err.message);
+          allRead = false;
+          if (err.status === 429) break;
+        }
+      }
+      for (const t of raw) if (!urgency.has(t.id)) urgency.set(t.id, allRead ? 1 : null);
+      if (!allRead) warnings.push("Urgency couldn't be read, so tickets are ranked by priority.");
+      return urgency;
+    }
+
+    // My open tickets with what Work Queue ranks them by. data.force reads the
+    // list again even when it was read a moment ago.
+    api.handle("my-queue-tickets", async function (data) {
+      const conn = await connection();
+      if (conn.error) return conn;
+      try {
+        const list = await readMyTickets(conn, !!(data && data.force));
+        if (list.error) return list;
+        const { raw, total, complete } = list;
+        const labels = await fieldLabels(conn);
+        const paused = pausedSetting();
+        const warnings = [];
+        const urgency = raw.length ? await readUrgencies(conn, raw, warnings) : new Map();
+        const soon = Date.now() + 60 * 60 * 1000;
+        warnings.push(...await addFirstResponses(conn, raw, labels, paused,
+          (sla) => sla.frEscalated || Date.parse(sla.frDueBy) >= Date.now() && Date.parse(sla.frDueBy) <= soon,
+          MAX_QUEUE_STATS_LOOKUPS));
+        const tickets = raw.map((t) => formatQueueTicket(t, labels, paused, urgency.get(t.id))).filter(Boolean);
+        if (total > raw.length) {
+          warnings.push("Showing the first " + raw.length + " of your " + total + " open tickets.");
+        }
+        return {
+          tickets,
+          complete,
+          account: conn.domain,
+          domain: conn.domain,
+          accountHosts: accountHosts(conn.domain, api.getSettings()),
+          warnings,
+        };
+      } catch (err) {
+        api.log("my-queue-tickets failed:", err.message);
         return { error: err.message || String(err) };
       }
     });
@@ -1389,6 +1497,7 @@ module.exports = {
   formatTicketState,
   buildTicketUpdate,
   formatTicketSla,
+  formatQueueTicket,
   slaOpenStatusQuery,
   assistantTicketHeader,
   cleanStatusNames,
@@ -2128,6 +2237,33 @@ function formatTicketSla(t, labels, paused) {
     firstRespondedAt: stats ? time(stats.first_responded_at) : "",
     responded: stats ? !!time(stats.first_responded_at) : null,
     updatedAt: time(t.updated_at),
+  };
+}
+
+// A ticket from the API → what the Work Queue plugin ranks and shows, or null
+// for one that's finished. urgency is 1 (Low) to 3 (High), or anything else
+// when it isn't known; snippet is the start of the description.
+function formatQueueTicket(t, labels, paused, urgency) {
+  const sla = formatTicketSla(t, labels, paused);
+  if (!sla || sla.state === "done") return null;
+  const level = Number.isInteger(urgency) && urgency >= 1 && urgency <= 3 ? urgency : null;
+  const created = typeof t.created_at === "string" && !Number.isNaN(Date.parse(t.created_at)) ? t.created_at : "";
+  return {
+    id: sla.id,
+    subject: sla.subject,
+    status: sla.statusLabel,
+    onHold: sla.state === "paused",
+    priorityLevel: sla.priority != null && sla.priority >= 1 && sla.priority <= 4 ? sla.priority : null,
+    priorityLabel: sla.priorityLabel,
+    urgencyLevel: level,
+    urgencyLabel: level ? URGENCY_LABELS[level] : "",
+    frDueBy: sla.frDueBy,
+    dueBy: sla.dueBy,
+    responded: sla.responded,
+    frEscalated: sla.frEscalated,
+    createdAt: created,
+    updatedAt: sla.updatedAt,
+    snippet: bodyText(t, "description_text", "description").replace(/\s+/g, " ").trim().slice(0, 300),
   };
 }
 

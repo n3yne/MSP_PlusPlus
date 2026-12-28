@@ -51,7 +51,7 @@ Set with plugin versions 0.8.10.1 (November 2026). These versions need MSP++ 0.8
 | Stage | Plugins |
 |---|---|
 | Stable | [Bookmarks Bar](plugins/bookmarks-bar.md) |
-| Beta | [Freshservice](plugins/freshservice.md), [Metrics Bar](plugins/metrics-bar.md), [Note Backup](plugins/note-backup.md), [Recent Tickets](plugins/recent-tickets.md), [Ticket Search](plugins/ticket-search.md), [Quick Actions](plugins/quick-actions.md), [SLA Countdown](plugins/sla-countdown.md), [Ticket Notifications](plugins/ticket-notifications.md), [Canned Responses](plugins/canned-responses.md), [Time Tracker](plugins/time-tracker.md), [Follow-up Reminders](plugins/follow-ups.md), [Tree Style Tabs](plugins/tree-tabs.md), [AI Features](plugins/ai-features.md), [Password Vault](plugins/password-vault.md) |
+| Beta | [Freshservice](plugins/freshservice.md), [Metrics Bar](plugins/metrics-bar.md), [Note Backup](plugins/note-backup.md), [Recent Tickets](plugins/recent-tickets.md), [Ticket Search](plugins/ticket-search.md), [Quick Actions](plugins/quick-actions.md), [SLA Countdown](plugins/sla-countdown.md), [Ticket Notifications](plugins/ticket-notifications.md), [Canned Responses](plugins/canned-responses.md), [Time Tracker](plugins/time-tracker.md), [Follow-up Reminders](plugins/follow-ups.md), [Tree Style Tabs](plugins/tree-tabs.md), [AI Features](plugins/ai-features.md), [Password Vault](plugins/password-vault.md), [Work Queue](plugins/work-queue.md) |
 | Alpha | [ConnectWise Manage](plugins/connectwise-manage.md), [AI Assistant](plugins/ai-assistant.md) |
 | Deprecated | None at the moment (Solutions Chat was the first, replaced by AI Assistant; its source is gone) |
 

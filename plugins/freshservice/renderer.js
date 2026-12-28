@@ -934,6 +934,18 @@
     return { tickets: tickets, total: res.total || tickets.length, warnings: res.warnings || [] };
   }
 
+  // Work queue (the Work Queue plugin's side panel tab): my open tickets with
+  // priority, urgency and due times, through the REST API.
+  async function queueListMine(opts) {
+    const res = await api.invoke(PLUGIN_ID, "my-queue-tickets", { force: !!(opts && opts.force) });
+    if (!res || res.error) return { error: (res && res.error) || "Freshservice didn't send your tickets.", skipped: !!(res && res.skipped) };
+    const linkFor = accountTicketLinker(res, openTabUrls());
+    const tickets = (res.tickets || []).map(function (t) {
+      return Object.assign({}, t, { id: String(t.id), label: "#" + t.id, url: linkFor(Number(t.id)) });
+    });
+    return { tickets: tickets, account: res.account, accountHosts: res.accountHosts || [], complete: res.complete === true, warnings: res.warnings || [] };
+  }
+
   // ==================== Register ====================
 
   api.sites.register({
@@ -993,6 +1005,10 @@
       refForUrl: slaRefForUrl,
       get: slaGet,
       listMine: slaListMine,
+    },
+    ticketQueue: {
+      refForUrl: slaRefForUrl,
+      listMine: queueListMine,
     },
   });
 }());

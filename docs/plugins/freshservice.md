@@ -4,7 +4,7 @@
 
 **Stage:** [Beta](../plugin-release-stages.md) · **Category:** Sites · **Needs:** nothing · **Used by:** most other plugins
 
-The Freshservice site plugin is what makes MSP++ understand Freshservice pages. It finds the ticket in each tab, connects the [Notes tab](note-backup.md) to Freshservice's note editor, and provides the Freshservice API that Ticket Search, Quick Actions, SLA Countdown, Ticket Notifications, Time Tracker and the Metrics Bar use.
+The Freshservice site plugin is what makes MSP++ understand Freshservice pages. It finds the ticket in each tab, connects the [Notes tab](note-backup.md) to Freshservice's note editor, and provides the Freshservice API that Ticket Search, Quick Actions, SLA Countdown, Work Queue, Ticket Notifications, Time Tracker and the Metrics Bar use.
 
 ## What it does
 
@@ -34,7 +34,7 @@ Everything done through the API is done as the agent the key belongs to. That ag
 | [Quick Actions](quick-actions.md) | Edit tickets, list agents and groups |
 | [Canned Responses](canned-responses.md#send-from-the-ticket-list) from the ticket list | View, reply to and add notes on tickets |
 | [Time Tracker](time-tracker.md) logging and [timer sync](time-tracker.md#sync-with-freshservice-timers) | Add and edit time entries |
-| [SLA Countdown](sla-countdown.md), [Ticket Notifications](ticket-notifications.md) | View tickets |
+| [SLA Countdown](sla-countdown.md), [Work Queue](work-queue.md), [Ticket Notifications](ticket-notifications.md) | View tickets |
 | [AI Assistant](ai-assistant.md) | View tickets, requesters, agents, groups, assets, problems, changes and Solutions articles (whatever it is asked about) |
 | [Metrics Bar](metrics-bar-api-queries.md) counts | View tickets |
 

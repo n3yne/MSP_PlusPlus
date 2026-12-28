@@ -154,6 +154,7 @@ Under **Settings → Backup & Help → Move Settings to Another PC**:
 | Timers and time log ([Time Tracker](plugins/time-tracker.md)) | Yes |
 | Follow-up reminders | Yes |
 | Recent tickets | Yes |
+| Work Queue order | Yes |
 | Tab tree ([Tree Style Tabs](plugins/tree-tabs.md)) | Yes |
 | Seen ticket notifications | Yes |
 | AI Assistant chats | No |

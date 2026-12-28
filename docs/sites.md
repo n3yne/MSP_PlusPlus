@@ -78,6 +78,7 @@ window.pluginAPI.sites.register({
   ticketActions: { … },        // optional: changing status, priority, group, agent
   ticketPreview: { … },        // optional: hover preview of a ticket
   ticketSla: { … },            // optional: SLA due times for a ticket
+  ticketQueue: { … },          // optional: the user's open tickets, to work through
   timeEntry: { … },            // optional: logging time on a record
 });
 ```
@@ -297,6 +298,33 @@ Each `ticket` is `{ id, label, subject, url?, state, frDueBy, dueBy, responded, 
 | `url` | For `listMine`: the link that opens the ticket |
 
 `refForUrl` runs whenever a tab's address changes, so don't touch the page or the network in it. Check the tab's host in `get`, since the same number is a different ticket on another account. Return `{ error, skipped: true }` when the site isn't set up, so the user is offered Settings. Freshservice reads `fr_due_by`, `due_by` and `stats.first_responded_at` through its REST API; `listMine` filters on `agent_id` with the API key's agent and every status but Resolved and Closed.
+
+### `ticketQueue` (tickets to work through)
+
+Lets the Work Queue plugin rank the user's open tickets.
+
+```js
+ticketQueue: {
+  refForUrl: (url) => ({ id, url, host }) | null,   // same contract as ticketSla.refForUrl
+  listMine: async ({ force }) =>
+    ({ tickets, account, accountHosts, complete, warnings }), // or { error, skipped? }
+}
+```
+
+Each ticket is `{ id, label, subject, url, status, onHold, priorityLevel, priorityLabel, urgencyLevel, urgencyLabel, frDueBy, dueBy, responded, frEscalated, createdAt, updatedAt, snippet }`.
+
+| Field | What it is |
+|---|---|
+| `status` | The status name |
+| `priorityLevel`, `urgencyLevel` | 1 to 4 and 1 to 3, higher meaning more important, or `null` when unknown (ranked as 2) |
+| `snippet` | Up to 300 characters of plain description, or `""` |
+| `account` | A stable string for the account (Freshservice: the API domain) |
+| `accountHosts` | The hosts that are this account, so a tab on another account isn't taken for the ticket |
+| `complete` | `false` when the list was cut short, so saved positions aren't dropped |
+
+`listMine` is called only when the user uses the tab. `force` asks for a fresh read.
+
+---
 
 ### `timeEntry` (logging time)
 

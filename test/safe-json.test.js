@@ -6,13 +6,15 @@ const path = require("path");
 
 const treeCopy = path.join(__dirname, "../plugins/tree-tabs/safe-json.js");
 const notifyCopy = path.join(__dirname, "../plugins/ticket-notifications/safe-json.js");
+const queueCopy = path.join(__dirname, "../plugins/work-queue/safe-json.js");
 const { readJson, writeJson } = require(treeCopy);
 
 let dir;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "safe-json-")); });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-test("the two plugin copies are identical", () => {
+test("the plugin copies are identical", () => {
+  expect(fs.readFileSync(queueCopy, "utf-8")).toBe(fs.readFileSync(treeCopy, "utf-8"));
   expect(fs.readFileSync(notifyCopy, "utf-8")).toBe(fs.readFileSync(treeCopy, "utf-8"));
 });
 

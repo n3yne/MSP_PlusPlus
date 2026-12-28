@@ -1,0 +1,187 @@
+/* ===== Work Queue: side panel tab ===== */
+.wq-panel {
+  background: var(--panel-content-bg);
+}
+
+.wq-header,
+.wq-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+}
+
+.wq-toolbar {
+  border-bottom: 1px solid var(--border);
+}
+
+/* .btn sets display, which would beat the hidden attribute. */
+.wq-toolbar .btn[hidden] {
+  display: none;
+}
+
+.wq-heading {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wq-updated {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.wq-status {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.wq-status[hidden] {
+  display: none;
+}
+
+.wq-icon-btn {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  font-size: 13px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.wq-icon-btn:hover {
+  border-color: var(--primary);
+}
+
+.wq-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+
+.wq-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+}
+
+.wq-row:hover,
+.wq-row:focus-visible {
+  background: rgba(var(--primary-rgb), 0.08);
+  outline: none;
+}
+
+.wq-row-current {
+  background: rgba(var(--primary-rgb), 0.16);
+}
+
+.wq-row.wq-drop-before {
+  border-top-color: var(--primary);
+}
+
+.wq-row.wq-drop-after {
+  border-bottom-color: var(--primary);
+}
+
+.wq-row-done {
+  opacity: 0.65;
+}
+
+.wq-position {
+  flex: 0 0 18px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.wq-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.wq-row-title {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.wq-num {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.wq-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wq-new {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--primary);
+}
+
+.wq-row-sub,
+.wq-why {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.wq-why {
+  font-style: italic;
+}
+
+.wq-done summary {
+  padding: 8px 12px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.wq-empty {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.wq-empty p {
+  margin: 0 0 8px;
+}
+
+.wq-note {
+  margin: 4px 12px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.wq-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+}

@@ -104,7 +104,7 @@ If the older ConnectWise Manage++ app was used on the same computer, its notes a
 | Storage Warning | Notify when the backup folder is bigger than this. `0` turns it off. | 100 MB |
 | Ticket Sort Order | How saved tickets are listed: Last Updated or Ticket Number, ascending or descending. | Last Updated |
 | Note Templates | Add, edit and delete templates. | none |
-| Signature | HTML signature to insert at the end of a note. | empty |
+| Signature | HTML signature to insert at the end of a note. Delete everything in the box to remove it; the **Sig** button is then hidden. | empty |
 
 ## Data
 

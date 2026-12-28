@@ -31,6 +31,13 @@
     return function (...args) { clearTimeout(t); t = setTimeout(() => fn.apply(this, args), ms); };
   }
 
+  // An emptied editor keeps a line break or an empty paragraph or list behind,
+  // so "no signature" means no text and nothing else to see.
+  function isBlankSignature(html) {
+    const s = String(html || "");
+    return !/<(img|hr|table)\b/i.test(s) && !s.replace(/<[^>]*>|&nbsp;|\u200b/g, "").trim();
+  }
+
   settingsAPI.addPanel("note-backup", "Note Backup", function (panel) {
     panel.insertAdjacentHTML("beforeend", `
 <div class="settings-section">
@@ -234,7 +241,10 @@
       settingSortField.value = s.ticketSortField || "lastUpdated";
       settingSortDirection.value = s.ticketSortDirection || "desc";
       if (document.activeElement !== settingSignature) {
-        settingSignature.innerHTML = window.SafeHtml.sanitize(s.signatureHtml || "");
+        const blank = isBlankSignature(s.signatureHtml);
+        settingSignature.innerHTML = blank ? "" : window.SafeHtml.sanitize(s.signatureHtml);
+        // Clears a blank line saved by an earlier version.
+        if (blank && s.signatureHtml) save({ signatureHtml: "" });
       }
       renderTemplateList();
     }
@@ -335,7 +345,8 @@
       }
     });
     settingSignature.addEventListener("input", debounce(function () {
-      save({ signatureHtml: settingSignature.innerHTML });
+      const html = settingSignature.innerHTML;
+      save({ signatureHtml: isBlankSignature(html) ? "" : html });
     }, SIG_SAVE_DEBOUNCE));
 
     // ---- Note Templates ----

@@ -145,6 +145,7 @@ class Element extends EventTarget {
   get name() { return this._attrs.name || ""; }
   get placeholder() { return this._attrs.placeholder || ""; }
   get type() { return this._attrs.type || (this.tagName === "INPUT" ? "text" : ""); }
+  set type(v) { this.setAttribute("type", v); }
 
   // Tree
   get children() { return this.childNodes.filter((n) => n.nodeType === 1); }

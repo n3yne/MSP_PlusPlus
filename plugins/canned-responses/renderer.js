@@ -482,7 +482,7 @@
 
   function openSettings() {
     if (window.backupAPI && typeof window.backupAPI.openSettingsWindow === "function") {
-      window.backupAPI.openSettingsWindow();
+      window.backupAPI.openSettingsWindow({ plugin: PLUGIN_ID });
     }
   }
 

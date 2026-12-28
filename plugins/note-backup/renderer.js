@@ -357,10 +357,17 @@
   // ==================== Settings ====================
   let appSettings = api.getSettings();
 
+  // An emptied editor keeps a line break or an empty paragraph or list behind,
+  // so "no signature" means no text and nothing else to see.
+  function isBlankSignature(html) {
+    const s = String(html || "");
+    return !/<(img|hr|table)\b/i.test(s) && !s.replace(/<[^>]*>|&nbsp;|\u200b/g, "").trim();
+  }
+
   function applySettings(settings) {
     appSettings = settings;
     stripMatchers = null; // patterns may have changed; rebuilt on the next read
-    btnInsertSignature.style.display = settings.signatureHtml ? "" : "none";
+    btnInsertSignature.style.display = isBlankSignature(settings.signatureHtml) ? "none" : "";
     btnInsertTemplate.style.display = (settings.noteTemplates && settings.noteTemplates.length > 0) ? "inline-block" : "none";
     refreshTicketList();
     updateSyncPill();
@@ -405,7 +412,7 @@
 
   btnInsertSignature.addEventListener("click", function () {
     const sigHtml = appSettings.signatureHtml;
-    if (!sigHtml) {
+    if (isBlankSignature(sigHtml)) {
       autosaveStatus.textContent =
         "No signature configured - set one in Settings → Note Backup";
       autosaveStatus.className = "";

@@ -220,13 +220,20 @@
     };
   }
 
+  // A site with several sign-ins (ITFlow) says which agent this tab is.
+  function myId() {
+    if (ticket && ticket.me !== undefined) return ticket.me;
+    return options ? options.me : null;
+  }
+
   function updateButtons() {
     const dirty = ticket && Object.keys(diffChanges(ticket, formValues())).length > 0;
     el.save.disabled = busy || !dirty;
     el.reset.disabled = busy || !dirty;
     [el.status, el.priority, el.group, el.agent, el.refresh].forEach(function (x) { x.disabled = busy; });
     const st = statusesFor(ticket, options);
-    el.me.disabled = busy || !ticket || !options || options.me == null || ticket.agentId === options.me;
+    const me = myId();
+    el.me.disabled = busy || !ticket || !options || me == null || ticket.agentId === me;
     el.me.title = options && options.me == null ? "Couldn't tell which agent the API key belongs to" : "Make yourself the ticket's agent";
     const pend = pendingStatus(st);
     const res = resolvedStatus(st);
@@ -237,7 +244,7 @@
   function renderTicket() {
     el.body.hidden = false;
     el.empty.hidden = true;
-    el.num.textContent = "#" + ticket.id;
+    el.num.textContent = ticket.label || "#" + ticket.id;
     el.subject.textContent = ticket.subject || "(no subject)";
     el.subject.title = ticket.subject || "";
     const o = options || { statuses: [], priorities: [], groups: [], agents: [] };
@@ -248,7 +255,7 @@
     const groupField = el.group.parentElement;
     if (groupField) groupField.hidden = !(o.groups && o.groups.length) && ticket.groupId == null;
     const agents = (o.agents || []).map(function (a) {
-      return Object.assign({}, a, { name: a.id === o.me ? (a.name || a.email) + " (me)" : a.name });
+      return Object.assign({}, a, { name: a.id === myId() ? (a.name || a.email) + " (me)" : a.name });
     });
     fillSelect(el.agent, agents, ticket.agentId, "— Unassigned —", "Agent");
     updateButtons();
@@ -312,7 +319,7 @@
     }
     if (found.unsupported) {
       current = null; ticket = null; clearHeader();
-      showEmpty((found.site.shortName || found.site.name) + " doesn't support quick actions yet. They work on Freshservice and ConnectWise Manage tickets.");
+      showEmpty((found.site.shortName || found.site.name) + " doesn't support quick actions yet. They work on Freshservice, ConnectWise Manage and ITFlow tickets.");
       return;
     }
     if (!found.record) {
@@ -392,16 +399,20 @@
     busy = false;
     if (current !== target) { updateButtons(); return; }
     if (!res || !res.ok) {
+      // Part of it may have saved: show the ticket as it is now.
+      if (res && res.ticket) ticket = res.ticket;
       setNote((res && res.error) || "The change wasn't saved.", "error");
       renderTicket();
       return;
     }
     const resolved = Object.assign({}, changes);
-    if (resolved.agentId === "me") resolved.agentId = options ? options.me : null;
+    if (resolved.agentId === "me") resolved.agentId = myId();
     ticket = res.ticket || Object.assign({}, before, resolved);
     renderTicket();
     const text = "Saved. " + describeChanges(before, resolved, Object.assign({}, options, { statuses: statusesFor(before, options) })) + ".";
     let reloaded = false;
+    // A site that redraws its own page (ITFlow) says so: no reload, no note.
+    if (res.pageRefreshed) { setNote(text, "ok", false); return; }
     if (settings.quickActionsReloadTab !== false) reloaded = await reloadTicketTab(false);
     if (reloaded) setNote(text, "ok", false);
     else setNote(text + " The page still shows the old values" + (settings.quickActionsReloadTab !== false ? " (it wasn't reloaded because something is typed on it)" : "") + ".", "ok", true);
@@ -410,7 +421,7 @@
   async function confirmResolve(forTicket) {
     if (settings.quickActionsConfirmResolve === false) return true;
     const siteName = (current && current.site && current.site.name) || "The site";
-    const msg = "Resolve ticket #" + forTicket.id + "? " + siteName + " may email the requester.";
+    const msg = "Resolve ticket " + (forTicket.label || "#" + forTicket.id) + "? " + siteName + " may email the requester.";
     if (api.ui.confirm) return api.ui.confirm(msg, { defaultYes: true });
     return true;
   }

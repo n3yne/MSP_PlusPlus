@@ -35,6 +35,8 @@ Most of the app has only been run through automated tests and the Linux dev buil
 
 ## Next up
 
+- [ ] **ITFlow plugin, the rest** (plugin 0.9.2.0 has the signed-in tab features): test it on a real ITFlow server first (pull, push and live sync on an internal note and an email reply; status, priority, agent and resolve with and without open tasks; search). Then an API key for previews, time, SLA and Work Queue; then send to ticked tickets and notifications; then AI Assistant, metric counts and timer sync.
+
 Nothing queued. Pick the next item from Feature ideas.
 
 ## Fixes and gaps

@@ -10,6 +10,7 @@ Site plugins in this repository (installed from the plugin directory, like every
 |---|---|---|
 | Freshservice | `plugins/freshservice` | `freshservice.com`, `freshworks.com`, `myfreshworks.com`, plus the domain set for its API (which also gets the Chrome user agent and sign-in popups on apps with `api.setSiteHosts`), its alias host, and the Home URL's host (unless another site claims it) |
 | ConnectWise Manage | `plugins/connectwise-manage` | `myconnectwise.net` (cloud instances such as `na.myconnectwise.net`), plus the host of its **Custom URL** setting (a self-hosted or custom-domain server) |
+| ITFlow | `plugins/itflow` | The host of its **Address** setting (there are no fixed hosts; the adapter matches the whole `https` address) |
 
 Several site plugins can be installed at once. The adapter is chosen **per tab, by URL**, so a Freshservice tab and another site's tab can sit side by side, each with its own ticket detection and note sync.
 
@@ -242,13 +243,13 @@ Lets the Quick Actions plugin change the open ticket without its edit form.
 ticketActions: {
   options: async ({ force }) => ({ statuses, priorities, agents, groups, me, warnings? }), // or { error, skipped? }
   get: async (ctx) => ({ ticket }),                  // or { error, skipped? }
-  update: async (ctx, changes) => ({ ok: true, ticket }), // or { error }
+  update: async (ctx, changes) => ({ ok: true, ticket }), // or { error, ticket? }
 }
 ```
 
 - **`options({ force })`** returns the choices: `statuses` and `priorities` as `[{ value, label }]` (custom statuses included), `agents` as `[{ id, name, email }]`, `groups` as `[{ id, name }]`, and `me`, the agent id of the signed-in user (or `null`). Cache them; `force` asks for a fresh copy. `warnings` lists parts that failed while the rest worked.
-- **`get(ctx)`** reads the ticket. `ctx` is `{ site, record, url, tabId, webview }` for the active tab, `record` being your `recordScript` result. `ticket` is `{ id, subject, status, priority, groupId, agentId, updatedAt, statuses? }`, with `groupId` / `agentId` `null` when unset. `statuses` (Quick Actions 0.8.12.0+) is the ticket's own `[{ value, label, closed? }]` list, used instead of the one from `options` for sites whose statuses depend on the ticket (ConnectWise statuses belong to its board); `closed: true` marks a status **Resolve** may use when none is named Resolved. The Group box is hidden when `groups` is empty and the ticket has no group.
-- **`update(ctx, changes)`** saves `changes`, any of `{ status, priority, groupId, agentId }`. `groupId` / `agentId` `null` clears them, and `agentId: "me"` means the signed-in agent. Return the ticket as saved.
+- **`get(ctx)`** reads the ticket. `ctx` is `{ site, record, url, tabId, webview }` for the active tab, `record` being your `recordScript` result. `ticket` is `{ id, subject, status, priority, groupId, agentId, updatedAt, statuses?, label?, me? }` (`label` is the number to show when it isn't `id`; `me` overrides the one from `options` for sites where tabs can be signed in as different agents), with `groupId` / `agentId` `null` when unset. `statuses` (Quick Actions 0.8.12.0+) is the ticket's own `[{ value, label, closed? }]` list, used instead of the one from `options` for sites whose statuses depend on the ticket (ConnectWise statuses belong to its board); `closed: true` marks a status **Resolve** may use when none is named Resolved. The Group box is hidden when `groups` is empty and the ticket has no group.
+- **`update(ctx, changes)`** saves `changes`, any of `{ status, priority, groupId, agentId }`. `groupId` / `agentId` `null` clears them, and `agentId: "me"` means the signed-in agent. Return the ticket as saved. Add `pageRefreshed: true` when the tab's page already shows the change, so Quick Actions doesn't reload it. When only part was saved, return `{ error, ticket }` so the panel shows what the ticket has now.
 
 Return `{ error, skipped: true }` when the site isn't set up (no API key, say), so the user is offered Settings. Freshservice reads the choices from `/ticket_form_fields`, `/agents`, `/groups` and `/agents/me`, and saves with `PUT /tickets/{id}`; changes, problems and releases aren't supported. ConnectWise Manage reads `/service/priorities` and `/system/members` for the choices and `/service/boards/{id}/statuses` with each ticket, and saves with a JSON Patch to `/service/tickets/{id}`.
 

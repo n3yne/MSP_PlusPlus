@@ -602,6 +602,8 @@ document.addEventListener("DOMContentLoaded", function () {
       } else if (notif?.action?.kind === "callback" && typeof notif.action.onClick === "function") {
         try { notif.action.onClick(); } catch (err) { console.error("[Notifications] Action failed:", err); }
       } else if (notif?.action?.kind === "download-update") {
+        // Asking for it undoes "Don't remind me", so a failed download is listed again.
+        forgetDontRemind(notif);
         removeUpdateNotification();
         window.backupAPI.downloadAppUpdate().catch(() => {});
       } else if (notif?.action?.kind === "install-update") {
@@ -648,11 +650,15 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!found || isPending(found.type)) return;
     const notif = dismissedNotifications.take(id);
     if (notif.type === "plugin-updates" && dismissedPluginUpdates === notif.key) dismissedPluginUpdates = "";
-    if (notif.type === "update" && appSettings.dismissedReleaseVersion === notif.version) {
-      appSettings.dismissedReleaseVersion = "";
-      window.backupAPI.saveSettings({ dismissedReleaseVersion: "" });
-    }
+    forgetDontRemind(notif);
     pendingNotifications.push(notif);
+  }
+
+  // Turns reminders for an update notice's version back on.
+  function forgetDontRemind(notif) {
+    if (notif.type !== "update" || appSettings.dismissedReleaseVersion !== notif.version) return;
+    appSettings.dismissedReleaseVersion = "";
+    window.backupAPI.saveSettings({ dismissedReleaseVersion: "" });
   }
 
   // Remembers what the notification needs remembered, then removes it. The
@@ -776,6 +782,8 @@ document.addEventListener("DOMContentLoaded", function () {
     if (moved.length === 0) {
       dismissedNotifications.dropType("plugins-moved");
       if (idx !== -1) pendingNotifications.splice(idx, 1);
+      renderNotifications();
+      updateNotificationsBadge();
       return;
     }
     if (idx !== -1) return;

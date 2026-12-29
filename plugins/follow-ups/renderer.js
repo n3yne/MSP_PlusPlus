@@ -3,7 +3,8 @@
 // Adds a ⏰ Follow-ups tab to the side panel. On a ticket (any site whose
 // plugin knows its tickets through pluginAPI.sites, or failing that any web
 // page) you pick when to be reminded: in an hour, in 3 hours, tomorrow
-// morning, next Monday or a date and time of your own, with an optional note.
+// morning, next Monday or a date and time picked from a calendar, with an
+// optional note.
 // When the time comes MSP++ shows a desktop alert and a notification under the
 // bell; clicking either opens the ticket. A reminder that has gone off stays at
 // the top of the list under "Due" until you mark it done or snooze it.
@@ -218,6 +219,29 @@
     return d.getMonth() === +m[2] - 1 ? d.getTime() : NaN;
   }
 
+  // The days shown for one month (0-based), in weeks starting on Sunday; null
+  // pads the first week. `past` marks days before today.
+  function monthGrid(year, month, now) {
+    const today = startOfDay(now);
+    const days = new Date(year, month + 1, 0).getDate();
+    const cells = [];
+    for (let i = new Date(year, month, 1).getDay(); i > 0; i--) cells.push(null);
+    for (let day = 1; day <= days; day++) {
+      const t = new Date(year, month, day).getTime();
+      cells.push({ day: day, date: toLocalInput(t).slice(0, 10), past: t < today, today: t === today });
+    }
+    return cells;
+  }
+
+  // What the calendar starts on: the reminder's time when it's still ahead,
+  // otherwise an hour from now, rounded up to 5 minutes.
+  function pickerStart(now, dueAt) {
+    const due = Date.parse(dueAt);
+    const t = due > now ? due : Math.ceil((now + HOUR) / (5 * MIN)) * 5 * MIN;
+    const s = toLocalInput(t).split("T");
+    return { date: s[0], time: s[1], year: new Date(t).getFullYear(), month: new Date(t).getMonth() };
+  }
+
   function reminderName(r) {
     return (r.siteName ? r.siteName + " · " : "") + (r.label || r.key);
   }
@@ -242,6 +266,7 @@
     module.exports = {
       sameRecord, presetTimes, snoozeTimes, setReminder, snoozeReminder, sortReminders,
       dueToFire, nextDelay, formatDue, groupReminders, toLocalInput, parseLocalInput,
+      monthGrid, pickerStart,
       reminderName, alertText, summaryText, HARD_MAX, MAX_NOTE,
     };
     return;
@@ -601,39 +626,140 @@
     render();
   }
 
-  // A row of time choices plus a date-and-time box, calling pick(time).
-  function timeChooser(choices, pick, idPrefix, setLabel) {
-    const wrap = h("div", { className: "fup-chooser" });
-    const row = h("div", { className: "fup-presets" });
-    choices.forEach(function (c) {
-      row.appendChild(h("button", {
-        type: "button", className: "btn btn-small btn-secondary fup-preset",
-        title: new Date(c.at).toLocaleString([], { dateStyle: "full", timeStyle: "short" }),
-        onclick: function (ev) { ev.stopPropagation(); pick(c.at); },
-      }, [c.label]));
-    });
-    wrap.appendChild(row);
-    const input = h("input", {
-      type: "datetime-local", className: "settings-text-input fup-when", id: idPrefix + "-when",
-      "aria-label": "Pick a date and time",
-    });
-    input.value = toLocalInput(Date.now() + HOUR);
-    input.min = toLocalInput(Date.now());
+  // Open calendars, kept here so a re-render doesn't close them or lose the
+  // picked day and time.
+  const pickers = new Map(); // chooser id → { date, time, year, month }
+
+  // The calendar and time box under a chooser. It redraws itself, so picking
+  // works while render() is leaving the focused form alone.
+  function calendar(state, pick, setLabel) {
+    const box = h("div", { className: "fup-calendar" });
+    const head = h("div", { className: "fup-cal-head" });
+    const grid = h("div", { className: "fup-cal-grid" });
+    const time = h("input", { type: "time", className: "settings-text-input fup-time", "aria-label": "Time" });
+    const summary = h("div", { className: "fup-muted fup-cal-summary" });
     const err = h("div", { className: "fup-error", "aria-live": "polite" });
-    const go = function () {
-      const t = parseLocalInput(input.value);
+    time.value = state.time;
+
+    function chosen() {
+      return parseLocalInput(state.date + "T" + state.time);
+    }
+    function showSummary() {
+      const t = chosen();
+      summary.textContent = Number.isFinite(t)
+        ? new Date(t).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+        : "Pick a time.";
+    }
+    function go() {
+      const t = chosen();
       if (!Number.isFinite(t)) { err.textContent = "Pick a date and time."; return; }
       if (t <= Date.now()) { err.textContent = "Pick a time in the future."; return; }
       err.textContent = "";
       pick(t);
-    };
-    input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); go(); } });
-    input.addEventListener("click", function (ev) { ev.stopPropagation(); });
-    wrap.appendChild(h("div", { className: "fup-custom" }, [
-      input,
+    }
+    function showMonth(step) {
+      const d = new Date(state.year, state.month + step, 1);
+      state.year = d.getFullYear();
+      state.month = d.getMonth();
+      draw();
+      const nav = head.children[step < 0 ? 0 : 2];
+      (nav.disabled ? head.children[2] : nav).focus();
+    }
+    function navButton(label, title, step, disabled) {
+      return h("button", {
+        type: "button", className: "fup-icon-btn", title: title, "aria-label": title, disabled: disabled,
+        onclick: function (ev) { ev.stopPropagation(); showMonth(step); },
+      }, [label]);
+    }
+    function draw() {
+      const now = Date.now();
+      const first = new Date(state.year, state.month, 1);
+      head.textContent = "";
+      head.appendChild(navButton("‹", "Previous month", -1, first.getTime() <= now));
+      head.appendChild(h("span", { className: "fup-cal-month" }, [first.toLocaleDateString([], { month: "long", year: "numeric" })]));
+      head.appendChild(navButton("›", "Next month", 1, false));
+      grid.textContent = "";
+      ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].forEach(function (d) {
+        grid.appendChild(h("span", { className: "fup-cal-weekday" }, [d]));
+      });
+      monthGrid(state.year, state.month, now).forEach(function (cell) {
+        if (!cell) { grid.appendChild(h("span")); return; }
+        const selected = cell.date === state.date;
+        grid.appendChild(h("button", {
+          type: "button",
+          className: "fup-day" + (cell.today ? " fup-day-today" : "") + (selected ? " fup-day-selected" : ""),
+          disabled: cell.past,
+          "aria-pressed": selected ? "true" : "false",
+          "aria-label": new Date(state.year, state.month, cell.day).toLocaleDateString([], { dateStyle: "full" }),
+          "data-date": cell.date,
+          onclick: function (ev) {
+            ev.stopPropagation();
+            state.date = cell.date;
+            err.textContent = "";
+            draw();
+            const btn = grid.querySelector('[data-date="' + cell.date + '"]');
+            if (btn) btn.focus();
+          },
+        }, [String(cell.day)]));
+      });
+      showSummary();
+    }
+
+    time.addEventListener("input", function () { state.time = time.value; err.textContent = ""; showSummary(); });
+    time.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); go(); } });
+    time.addEventListener("click", function (ev) { ev.stopPropagation(); });
+    draw();
+    box.appendChild(head);
+    box.appendChild(grid);
+    box.appendChild(h("div", { className: "fup-custom" }, [
+      time,
       h("button", { type: "button", className: "btn btn-small btn-primary", onclick: function (ev) { ev.stopPropagation(); go(); } }, [setLabel]),
     ]));
-    wrap.appendChild(err);
+    box.appendChild(summary);
+    box.appendChild(err);
+    return box;
+  }
+
+  // A row of time choices plus a calendar for any other date and time, calling
+  // pick(time). dueAt is the reminder being changed, if there is one.
+  function timeChooser(choices, pick, id, setLabel, dueAt) {
+    const wrap = h("div", { className: "fup-chooser" });
+    const row = h("div", { className: "fup-presets" });
+    function done(t) {
+      pickers.delete(id);
+      pick(t);
+    }
+    choices.forEach(function (c) {
+      row.appendChild(h("button", {
+        type: "button", className: "btn btn-small btn-secondary fup-preset",
+        title: new Date(c.at).toLocaleString([], { dateStyle: "full", timeStyle: "short" }),
+        onclick: function (ev) { ev.stopPropagation(); done(c.at); },
+      }, [c.label]));
+    });
+    let open = null;
+    const toggle = h("button", {
+      type: "button", className: "btn btn-small btn-secondary fup-preset fup-cal-toggle",
+      "aria-expanded": pickers.has(id) ? "true" : "false",
+      onclick: function (ev) {
+        ev.stopPropagation();
+        if (open) {
+          wrap.removeChild(open);
+          open = null;
+          pickers.delete(id);
+        } else {
+          pickers.set(id, pickerStart(Date.now(), dueAt));
+          open = calendar(pickers.get(id), done, setLabel);
+          wrap.appendChild(open);
+        }
+        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      },
+    }, ["📅 Pick date & time"]);
+    row.appendChild(toggle);
+    wrap.appendChild(row);
+    if (pickers.has(id)) {
+      open = calendar(pickers.get(id), done, setLabel);
+      wrap.appendChild(open);
+    }
     return wrap;
   }
 
@@ -693,7 +819,7 @@
     targetEl.appendChild(h("div", { className: "fup-section-label" }, [existing ? "Change the reminder to" : "Remind me"]));
     targetEl.appendChild(timeChooser(presetTimes(now, morning()), function (t) {
       setFor(rec, t, noteInput.value.trim());
-    }, "fup-new", "Set"));
+    }, "fup-new|" + recKey, "Set", existing && existing.dueAt));
     targetEl.appendChild(noteInput);
     targetEl.appendChild(saveNoteBtn);
     saveNoteBtn.style.display = noteDiffers() ? "" : "none";
@@ -852,7 +978,7 @@
   }
 
   // Keep "in 5 min" fresh while the tab is showing.
-  setInterval(function () { if (loaded && sidePanelTab.isActive() && !targetEl.contains(document.activeElement)) render(); }, 30000);
+  setInterval(function () { if (loaded && sidePanelTab.isActive() && !panel.contains(document.activeElement)) render(); }, 30000);
   // Single-page sites don't always fire navigation events.
   setInterval(function () { if (sidePanelTab.isActive()) detectActive(); }, 5000);
   // A sleeping PC can stall timers; look again when the window comes back.

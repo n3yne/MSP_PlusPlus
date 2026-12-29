@@ -1056,6 +1056,80 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  // ==================== Stay on this version ====================
+
+  function isPinned(id) {
+    return Boolean(directoryState && (directoryState.pinned || []).includes(id));
+  }
+
+  function buildPinToggle(id, name) {
+    const label = document.createElement("label");
+    label.className = "plugin-pin-toggle";
+    label.title = "Don't offer or automatically install newer versions of " + name;
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = isPinned(id);
+    box.addEventListener("change", function () {
+      box.disabled = true;
+      window.backupAPI.setPluginPinned(id, box.checked).then(refreshDirectoryState);
+    });
+    label.appendChild(box);
+    label.appendChild(document.createTextNode(" Stay on this version"));
+    return label;
+  }
+
+  // The toggle in a plugin's settings tab, with "Update Anyway" when it's held
+  // back from a newer version. Filled again whenever the directory changes.
+  function fillPinRow(row) {
+    const id = row.dataset.pluginId;
+    const plugin = findPlugin(id);
+    if (!plugin) return;
+    const name = plugin.name || id;
+    row.innerHTML = "";
+    row.appendChild(buildPinToggle(id, name));
+    const entry = directoryState && directoryState.plugins.find(function (p) { return p.id === id; });
+    if (!entry || !isPinned(id)) return;
+    const state = document.createElement("span");
+    state.className = "plugin-item-state";
+    row.appendChild(state);
+    if (entry.pendingAction === "update") {
+      state.textContent = "Updates to v" + entry.pendingVersion + " on restart";
+    } else if (entry.status === "update" && !entry.pendingAction) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-small btn-secondary";
+      btn.textContent = "Update Anyway to v" + entry.version;
+      const run = function () {
+        btn.disabled = true;
+        state.textContent = "Downloading…";
+        window.backupAPI.installFromDirectory([id]).then(function (result) {
+          if (result && result.success) {
+            showRestartNotice();
+            return refreshDirectoryState();
+          }
+          state.textContent = (result && result.error) || "Install failed.";
+          btn.disabled = false;
+        }).catch(function (err) {
+          state.textContent = "Install error: " + (err.message || err);
+          btn.disabled = false;
+        });
+      };
+      btn.addEventListener("click", function () {
+        if (window.PluginStages.isStable(entry.stage)) run();
+        else showStageConfirm(row, entry, "Update", run);
+      });
+      row.appendChild(btn);
+    }
+  }
+
+  function buildPinRow(plugin) {
+    const row = document.createElement("div");
+    row.className = "plugin-stage-row plugin-pin-row";
+    row.dataset.pluginId = plugin.id;
+    fillPinRow(row);
+    return row;
+  }
+
   // Inline "this is an alpha, install anyway?" under a directory card, for
   // installing or updating to a version below stable.
   function showStageConfirm(item, entry, verb, onConfirm) {
@@ -1959,6 +2033,7 @@ document.addEventListener("DOMContentLoaded", function () {
     // Only plugins from the directory get updates.
     // A deprecated plugin gets no more updates, so no Updates choice.
     if (plugin.source === "directory" && plugin.deprecated !== true) header.appendChild(buildStageOverrideRow(plugin));
+    if (plugin.source !== "bundled") header.appendChild(buildPinRow(plugin));
 
     const notice = document.createElement("div");
     notice.className = "plugin-restart-notice plugin-panel-restart" + (pluginRestartPending ? " visible" : "");
@@ -2241,6 +2316,7 @@ document.addEventListener("DOMContentLoaded", function () {
     renderMovedBox();
     renderBrowseList();
     renderPluginList();
+    document.querySelectorAll(".plugin-pin-row").forEach(fillPinRow);
   }
 
   function refreshDirectoryState() {
@@ -2346,6 +2422,9 @@ document.addEventListener("DOMContentLoaded", function () {
       button("Cancel", "btn-secondary", function () { cancelPluginChange(entry.id); });
     } else if (entry.status === "incompatible") {
       stateText("Needs MSP++ " + entry.minAppVersion);
+    } else if (entry.status === "update" && entry.pinned) {
+      stateText("Staying on v" + entry.installedVersion);
+      button("Update Anyway to v" + entry.version, "btn-secondary", install);
     } else if (entry.status === "update" && entry.belowUpdateStage) {
       const st = window.PluginStages.info(entry.stage);
       stateText("Below your update stage");
@@ -2408,6 +2487,9 @@ document.addEventListener("DOMContentLoaded", function () {
     metaEl.textContent = meta.join(" · ");
     if (entry.changelog) metaEl.title = entry.changelog;
     info.appendChild(metaEl);
+    if (entry.installedVersion && entry.installedSource !== "bundled" && entry.pendingAction !== "remove") {
+      info.appendChild(buildPinToggle(entry.id, entry.name));
+    }
 
     item.appendChild(info);
     item.appendChild(buildBrowseAction(entry, item));

@@ -2457,6 +2457,8 @@ function registerIpcHandlers() {
         : "";
       const answer = await electron.dialog.showMessageBox(parent, {
         type: "warning",
+        checkboxLabel: "Stay on this version (don't update it from the plugin directory)",
+        checkboxChecked: info.pinned || info.older,
         buttons: [info.replaces ? "Replace Plugin" : "Install Plugin", "Cancel"],
         defaultId: 1,
         cancelId: 1,
@@ -2467,7 +2469,7 @@ function registerIpcHandlers() {
           "Plugins can read the pages and tickets you open, use your saved API keys and run code on this PC, " +
           "the same as MSP++ itself. Only install a plugin file you got from someone you trust.",
       });
-      return answer.response === 0;
+      return answer.response === 0 ? { pin: answer.checkboxChecked === true } : false;
     };
     try {
       const chosen = result.filePaths[0];
@@ -2479,6 +2481,7 @@ function registerIpcHandlers() {
         ? await pluginDirectory.importPackage({ folder: chosen, confirm })
         : await pluginDirectory.importPackage({ buffer: await fsp.readFile(chosen), confirm });
       if (imported.cancelled) return { cancelled: true };
+      broadcastPluginDirectory(pluginDirectory.getState());
       return Object.assign({ success: true }, imported);
     } catch (err) {
       return { success: false, error: err.message || String(err) };
@@ -2525,6 +2528,17 @@ function registerIpcHandlers() {
     pluginDirectory.dismissMoved(Array.isArray(ids) ? ids : undefined);
     broadcastPluginDirectory(pluginDirectory.getState());
     return { success: true };
+  });
+  electron.ipcMain.handle("plugin-directory-set-pinned", async (event, payload) => {
+    const { id, pinned } = payload || {};
+    if (!fromSettingsWindow(event) || !pluginDirectory || typeof id !== "string") return { success: false };
+    try {
+      pluginDirectory.setPinned(id, pinned === true);
+      broadcastPluginDirectory(pluginDirectory.getState());
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message || String(err) };
+    }
   });
   electron.ipcMain.handle("plugin-cancel-pending", async (event, id) => {
     if (!fromSettingsWindow(event) || !pluginDirectory || typeof id !== "string") return { success: false };

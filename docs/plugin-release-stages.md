@@ -38,6 +38,8 @@ When a new version is below your choice:
 
 Each directory plugin's settings tab has an **Updates** choice under its on/off switch. Leave it on **Use default** to follow **Update Plugins To**, or pick a stage for that plugin only. For example, keep everything on **Beta or better** but take **Alpha or better** for one plugin you're helping to test.
 
+To stop one plugin updating at all, whatever the stage, use [Stay on this version](plugins/README.md#stay-on-a-version).
+
 ## Installing a plugin that isn't stable
 
 You can install a plugin at any stage. **Update Plugins To** only decides which updates are offered automatically. In Browse, installing or updating to a version below stable asks you to confirm first. In the first-start plugin picker, plugins below stable start unticked, even ones you used before. Tick them if you want them.

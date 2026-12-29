@@ -403,7 +403,7 @@ describe("links while MSP++ is running or starting", () => {
     expect(calls.out).toEqual([["https://example.com/", "Google Chrome"]]);
     expect(calls.external).toEqual([]);
     expect(AppLinks.timesSentOut(dir, "https://example.com/")).toBe(1);
-    expect(AppLinks.timesSentOut(dir, "https://example.com/", Date.now() + 6000)).toBe(0);
+    expect(AppLinks.timesSentOut(dir, "https://example.com/", Date.now() + AppLinks.LOOP_GUARD_MS + 1000)).toBe(0);
 
     const off = make({ initial: { openLinksFromApps: false } });
     await off.links.openWebExternally("https://example.com/");
@@ -459,6 +459,21 @@ describe("links while MSP++ is running or starting", () => {
       expect(route("{broken")).toMatchObject({ target: "browser" });
       fs.rmSync(path.join(dir, "settings.json"));
       expect(route(undefined)).toMatchObject({ target: "browser" });
+    });
+
+    test("the loop guard still counts when each round also checks for a redirect", () => {
+      const url = "https://bit.ly/x";
+      let now = 0;
+      let rounds = 0;
+      const file = path.join(dir, "settings.json");
+      fs.writeFileSync(file, JSON.stringify(settings()));
+      while (rounds < 10 && !AppLinks.routeStart({ argv: ["x.exe", "--msp-link", url], settingsFile: file, dir, now }).keep) {
+        now += 3000; // the check
+        AppLinks.noteSentOut(dir, url, now);
+        now += 4000; // the browser picker hands it back
+        rounds++;
+      }
+      expect(rounds).toBe(AppLinks.LOOP_HOPS);
     });
 
     test("a link that keeps coming back opens here, and one with a password is dropped", () => {

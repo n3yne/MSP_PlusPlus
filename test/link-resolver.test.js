@@ -26,6 +26,18 @@ describe("link resolver", () => {
     expect(r.lines).toEqual(["[Links] bit.ly: redirects to a listed site (2 redirects)"]);
   });
 
+  test("keeps the fragment unless the redirect has its own", async () => {
+    const r = resolver({ "https://bit.ly/x#note-5": "https://acme.freshservice.com/t/1" });
+    expect((await r.resolve("https://bit.ly/x#note-5")).url).toBe("https://acme.freshservice.com/t/1#note-5");
+    const own = resolver({ "https://bit.ly/x#a": "https://acme.freshservice.com/t/1#b" });
+    expect((await own.resolve("https://bit.ly/x#a")).url).toBe("https://acme.freshservice.com/t/1#b");
+  });
+
+  test("an address too long to open is no match", async () => {
+    const r = resolver({ "https://bit.ly/x": "https://acme.freshservice.com/" + "a".repeat(8200) });
+    expect(await r.resolve("https://bit.ly/x")).toBeNull();
+  });
+
   test("tries GET only on known redirect hosts", async () => {
     const known = resolver({ "https://bit.ly/x": { GET: "https://acme.freshservice.com/" } });
     expect(await known.resolve("https://bit.ly/x")).toMatchObject({ host: "acme.freshservice.com" });

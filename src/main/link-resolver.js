@@ -8,6 +8,7 @@
 
 const { toWebUrl, hostKey, normalizeHosts } = require("../shared/link-hosts");
 const { isKnownRedirect } = require("../shared/redirect-hosts");
+const { MAX_LINK_LENGTH } = require("./link-router");
 
 const MAX_HOPS = 5;
 const TOTAL_TIMEOUT_MS = 3000;
@@ -56,6 +57,10 @@ function createLinkResolver({ fetch, now = Date.now, logger = console }) {
         if (!next || hasSignIn(next)) return done(null);
         hops += 1;
         const host = hostKey(next);
+        // As a browser does: the fragment stays unless the redirect has its own.
+        if (!next.hash) next.hash = url.hash;
+        // Too long to open here, so the original link goes on.
+        if (next.href.length > MAX_LINK_LENGTH) return done(null);
         if (hosts.includes(host)) {
           if (next.protocol === "http:" && !next.port) next.protocol = "https:";
           return done({ url: next.href, host });

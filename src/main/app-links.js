@@ -19,11 +19,14 @@ const fs = require("fs");
 const crypto = require("crypto");
 const path = require("path");
 const LinkRouter = require("./link-router");
+const { TOTAL_TIMEOUT_MS } = require("./link-resolver");
 
 // The Store package's family name and application id (package.json "appx").
 const STORE_AUMID = "Esscey.MSP_xj933ga3cdbrj!MSPPlusPlus";
 const MAX_QUEUE = 20;
-const LOOP_GUARD_MS = 5000;
+// A returned link may be checked for redirects before it is sent out again, so
+// the check's time limit is part of the window.
+const LOOP_GUARD_MS = 5000 + TOTAL_TIMEOUT_MS;
 // Times a link is sent out before a quick return opens it here instead. More than
 // one, so clicking the same link twice still opens the browser both times.
 const LOOP_HOPS = 3;

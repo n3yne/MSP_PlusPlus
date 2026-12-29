@@ -354,6 +354,13 @@ describe("Metrics Bar API connections", () => {
   });
 });
 
+describe("Follow Redirects setting", () => {
+  test("travels in an export and back", () => {
+    const file = buildSettingsExport({ linkFollowRedirects: "all" }, [], [], "0.9.4");
+    expect(parseSettingsExport(JSON.stringify(file), []).data.settings.linkFollowRedirects).toBe("all");
+  });
+});
+
 describe("added notification sounds", () => {
   const sound = { id: "custom-0123456789abcdef", name: "Door bell", ext: "wav", data: "UklGRg==" };
   const build = (extras) => buildSettingsExport({}, [], [], "0.9.3", undefined, undefined, extras);

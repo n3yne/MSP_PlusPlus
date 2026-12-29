@@ -1047,6 +1047,16 @@ A directory plugin must also be left out of the app build: add `"!plugins/<id>/*
 
 Publishing is automatic. When a change to `plugins/` reaches `main`, the **Plugin directory** workflow (`.github/workflows/plugins.yml`) runs the tests, builds every directory plugin with `node scripts/build-plugin-directory.js`, and uploads the packages and `index.json` to the `plugin-directory` release, creating it the first time. It can also be run by hand from the Actions tab. Run the script locally to see what it would publish; it writes to `dist-plugins/`.
 
+#### Undoing a bad version
+
+The app never offers a lower version, so pointing the directory back at an old package doesn't help anyone who already updated. Publish the old code under a higher version instead:
+
+1. Restore the plugin's folder from the last good commit.
+2. Give it a version above the bad one.
+3. Merge and publish.
+
+Until that's out, a user can go back by downloading the older package from the `plugin-directory` release, using **Import Plugin File**, and ticking **Stay on this version** (app 0.9.4).
+
 #### Release stage
 
 Every directory plugin has a release stage that tells users how finished it is. To set or change it:
@@ -1057,6 +1067,10 @@ Every directory plugin has a release stage that tells users how finished it is. 
 4. Merge. The Plugin directory workflow publishes the new version with its stage. The build refuses an unknown stage.
 
 Users update automatically only to versions at or above their **Update Plugins To** stage, which defaults to **Beta or better**. So an alpha version reaches only people who chose Alpha or better, for everything or for that plugin, and anyone who installs it from Browse themselves. Apps before 0.8.10 ignore the stage and offer every update. See [Plugin release stages](plugin-release-stages.md) for the details.
+
+**Checked in the released app first.** Before publishing, the workflow starts the app version users have now (the latest GitHub release) with the plugins from `main` and runs its [smoke test](building.md#smoke-test). If a plugin fails to load, or logs an error, nothing is published. This shows that plugins load and Settings opens. It doesn't test each feature against that app, so still test new features by hand. The same check runs on pull requests that change plugins.
+
+**Plugins that need an unreleased app.** A plugin whose `minAppVersion` is newer than the released app is held back: its published version stays in the directory, and a new plugin doesn't appear yet. It goes out when that app version is released in full (not as a beta), because the release runs the workflow again. If it doesn't, run the workflow on `main` by hand from the Actions tab.
 
 **Versions:** a directory plugin keeps its own version. Bump it only when the plugin changes, because every new version shows up as an update for everyone who has it installed. Set `minAppVersion` when it needs something new in the app.
 

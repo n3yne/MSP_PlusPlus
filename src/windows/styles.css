@@ -1912,15 +1912,27 @@ body[data-theme="light"] .command-palette-overlay {
   gap: 4px;
 }
 
+.notif-time {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
 .notif-footer {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 6px;
   padding: 6px 10px;
   border-top: 1px solid var(--border);
 }
 
-.notif-footer[hidden] {
+.notif-footer[hidden],
+.notif-footer [hidden] {
   display: none;
+}
+
+.notif-footer-end {
+  margin-left: auto;
 }
 
 /* ===== Download Manager ===== */

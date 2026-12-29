@@ -571,7 +571,7 @@ The Bookmarks Bar plugin uses it for **Save to Bookmarks Bar**.
 
 #### `window.pluginAPI.ui.notify(opts)`
 
-Shows a notification under the bell icon in the tab bar. `opts` is `{ type, title, desc, action? }`; only one notification of each `type` is shown at a time. `action` is `{ label, onClick }` and adds a button.
+Shows a notification under the bell icon in the tab bar. `opts` is `{ type, title, desc, action? }`; only one notification of each `type` is shown at a time. `action` is `{ label, onClick }` and adds a button. The user can reopen a dismissed notification (app 0.9.4+), so `onClick` can run after it was dismissed, and more than once.
 
 ```js
 window.pluginAPI.ui.notify({

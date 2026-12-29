@@ -124,7 +124,7 @@
     <!-- Notifications Panel -->
     <div id="notifications-panel" class="downloads-panel">
       <div class="downloads-panel-header">
-        <span class="downloads-panel-title">Notifications</span>
+        <span id="notifications-title" class="downloads-panel-title">Notifications</span>
         <div class="downloads-panel-actions">
           <button type="button" id="btn-close-notifications" class="downloads-close">&times;</button>
         </div>
@@ -133,7 +133,10 @@
         <div class="downloads-empty">No notifications</div>
       </div>
       <div id="notifications-footer" class="notif-footer" hidden>
-        <button type="button" id="btn-dismiss-all-notifications" class="btn btn-small">Dismiss all</button>
+        <button type="button" id="btn-view-dismissed-notifications" class="btn btn-small" hidden>View dismissed</button>
+        <button type="button" id="btn-back-notifications" class="btn btn-small" hidden>Back</button>
+        <button type="button" id="btn-dismiss-all-notifications" class="btn btn-small notif-footer-end">Dismiss all</button>
+        <button type="button" id="btn-clear-dismissed-notifications" class="btn btn-small notif-footer-end" hidden>Clear dismissed</button>
       </div>
     </div>
 
@@ -264,6 +267,7 @@
     <script src="../shared/safe-html.js"></script>
     <script src="../shared/plugin-stages.js"></script>
     <script src="../shared/notification-sounds.js"></script>
+    <script src="../shared/dismissed-notifications.js"></script>
     <script src="sound-player.js"></script>
     <script src="renderer.js"></script>
     <script src="../shared/plugin-categories.js"></script>

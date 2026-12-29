@@ -9,7 +9,9 @@
 //                      links Windows still sends here go to the other browser
 //   linkHosts          sites whose links open in MSP++
 //   linkOtherLinks     "browser" (default) or "app" for every other link
-//   linkOtherBrowser   the other browser's registered name (this PC only)
+//   linkOtherBrowser   the other browser's registered name (this PC only). While
+//                      none is saved, the default browser seen at the last start
+//                      is used (link-browser.json)
 //   linkFollowRedirects  "off", "likely" (default) or "all": which other links
 //                        are checked for a redirect to a listed site
 //   linkHandBack       turned off while MSP++ was still the Windows default: keep
@@ -31,6 +33,25 @@ const LOOP_GUARD_MS = 5000 + TOTAL_TIMEOUT_MS;
 // one, so clicking the same link twice still opens the browser both times.
 const LOOP_HOPS = 3;
 const LOOP_FILE = "link-handoff.json";
+
+// The Windows default browser as last seen while it wasn't MSP++. Its own file,
+// so that noting it doesn't create settings.json on a first run.
+const BROWSER_FILE = "link-browser.json";
+
+function rememberedBrowser(dir, fsImpl = fs) {
+  try {
+    const { name } = JSON.parse(fsImpl.readFileSync(path.join(dir, BROWSER_FILE), "utf-8"));
+    return typeof name === "string" && name.length <= 200 ? name : "";
+  } catch {
+    return "";
+  }
+}
+
+// The browser links are passed to: the chosen one, else the remembered one.
+function otherBrowserFor(settings, dir, fsImpl = fs) {
+  const chosen = settings && typeof settings.linkOtherBrowser === "string" ? settings.linkOtherBrowser : "";
+  return chosen || rememberedBrowser(dir, fsImpl);
+}
 
 // "store", "installer" or "unsupported" (portable, macOS, Linux, from source).
 function linkMode({ platform, windowsStore, isPackaged, env }) {
@@ -110,7 +131,7 @@ function routeStart({ argv, settingsFile, dir, fsImpl = fs, now = Date.now() }) 
     return hasSignIn(url) ? { target: "none" } : { target: "app", url, host, keep: true };
   }
   if (!settings) return { target: "browser", url, host, name: "" };
-  const name = typeof settings.linkOtherBrowser === "string" ? settings.linkOtherBrowser : "";
+  const name = otherBrowserFor(settings, dir, fsImpl);
   if (settings.openLinksFromApps !== true) return { target: "browser", url, host, name };
   const where = LinkRouter.decide(url, settings);
   // This process must not make requests: MSP++ may be running on its data folder.
@@ -128,6 +149,7 @@ function routeStart({ argv, settingsFile, dir, fsImpl = fs, now = Date.now() }) 
 async function settleStartLinks({
   links,          // [{ link, keep }]
   settingsFile,
+  dir,            // userData
   resolve,        // (address, settings) => Promise<{ url, host } | null>
   passOn,         // ({ url, host, name }) => Promise: to the other browser
   wasAskedFor,    // () => boolean: MSP++ was opened from its icon meanwhile
@@ -148,7 +170,7 @@ async function settleStartLinks({
       const address = on ? LinkRouter.checkAddress(url, settings) : null;
       const found = address ? await resolve(address, settings) : null;
       if (found) { open.push({ link: found.url, keep: false, checked: true }); continue; }
-      const name = settings && typeof settings.linkOtherBrowser === "string" ? settings.linkOtherBrowser : "";
+      const name = settings ? otherBrowserFor(settings, dir, fsImpl) : "";
       await passOn({ url, host: where.host, name });
     } catch (err) {
       logger.error("[Links] Couldn't pass a link on:", err && err.message);
@@ -217,7 +239,9 @@ function createAppLinks({
     if (!hosts.length) {
       hosts = LinkRouter.suggestHosts(Object.assign({ findSiteForUrl }, await suggestContext()));
     }
-    const browser = settings.linkOtherBrowser || (await browsers.currentDefault());
+    // While MSP++ is the default, Windows no longer says what was before it.
+    const before = (await isDefaultHandler()) ? rememberedBrowser(dir, fsImpl) : "";
+    const browser = settings.linkOtherBrowser || before || (await browsers.currentDefault());
     await updateSettings({ openLinksFromApps: true, linkHandBack: false, linkHosts: hosts, linkOtherBrowser: browser });
   }
 
@@ -233,6 +257,14 @@ function createAppLinks({
     if (settings.openLinksFromApps !== true) return null;
     const address = LinkRouter.checkAddress(url, settings);
     return address ? resolveRedirect(address, settings) : null;
+  }
+
+  // At every start, so a PC where MSP++ is picked in Windows before the switch
+  // is used still passes links to the browser it had.
+  async function rememberBrowser() {
+    if (mode === "unsupported" || (await isDefaultHandler())) return;
+    const name = await browsers.currentDefault();
+    if (name) fsImpl.writeFileSync(path.join(dir, BROWSER_FILE), JSON.stringify({ name }));
   }
 
   // A link from another app, once MSP++ is running (or starting). checked: it
@@ -252,7 +284,7 @@ function createAppLinks({
       if (keep) return hasSignIn(url) ? undefined : deliver({ url, host: LinkRouter.hostKey(new URL(url)) });
       // Read again: they may have changed during the check.
       const settings = await getSettings();
-      if (settings.openLinksFromApps !== true) return sendOut(url, settings.linkOtherBrowser);
+      if (settings.openLinksFromApps !== true) return sendOut(url, otherBrowserFor(settings, dir, fsImpl));
       if (found && LinkRouter.normalizeHosts(settings.linkHosts).includes(found.host)) {
         logger.log("[Links] " + found.host + " -> app");
         return deliver({ url: found.url, host: found.host });
@@ -261,7 +293,7 @@ function createAppLinks({
       // Only the host and the decision: links can hold one-time tokens.
       logger.log("[Links] " + where.host + " -> " + where.target);
       if (where.target === "app") return deliver({ url: where.url, host: where.host });
-      return sendOut(where.url, settings.linkOtherBrowser);
+      return sendOut(where.url, otherBrowserFor(settings, dir, fsImpl));
     });
   }
 
@@ -272,7 +304,7 @@ function createAppLinks({
     if (!href) return;
     const settings = await getSettings();
     if (mode !== "unsupported" && (settings.openLinksFromApps === true || (await isDefaultHandler()))) {
-      await sendOut(href, settings.linkOtherBrowser);
+      await sendOut(href, otherBrowserFor(settings, dir, fsImpl));
       return;
     }
     await openExternal(href);
@@ -340,6 +372,7 @@ function createAppLinks({
   return {
     handle,
     openWebExternally,
+    rememberBrowser,
     sync,
     setEnabled,
     chooseUrl,

@@ -3439,6 +3439,7 @@ electron.app.whenReady().then(async () => {
     const settled = await AppLinks.settleStartLinks({
       links: earlyLinks,
       settingsFile: startSettingsFile,
+      dir: electron.app.getPath("userData"),
       resolve: resolveRedirect,
       passOn: passLinkOn,
       wasAskedFor: () => openedDuringCheck,
@@ -3595,6 +3596,7 @@ electron.app.whenReady().then(async () => {
   registerIpcHandlers();
   registerProfileIpcHandlers();
   registerLinkIpcHandlers();
+  appLinks.rememberBrowser().catch((err) => console.warn("[Links] Couldn't note the default browser:", err.message));
   const hasStartLink = earlyLinks.length > 0 || openedDuringCheck;
   for (const early of earlyLinks.splice(0)) receiveLink(early.link, early.keep, early.checked);
   // A restore's result is shown in the window, so it isn't started hidden.

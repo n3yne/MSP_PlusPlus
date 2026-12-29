@@ -288,6 +288,33 @@ describe("links while MSP++ is running or starting", () => {
     expect(resolveRedirect).not.toHaveBeenCalled();
   });
 
+  test("the default browser seen at start is used once MSP++ has taken its place", async () => {
+    const off = { initial: { openLinksFromApps: false, linkOtherBrowser: "" } };
+    const first = make(off);
+    await first.links.rememberBrowser();
+    const later = make(Object.assign({ isDefault: true }, off));
+    await later.links.rememberBrowser(); // MSP++ is the default: keeps what it had
+    await later.links.handle("https://example.com/");
+    expect(later.calls.out).toEqual([["https://example.com/", "Microsoft Edge"]]);
+    fs.writeFileSync(path.join(dir, "link-browser.json"), JSON.stringify({ name: "Google Chrome" }));
+    await later.links.rememberBrowser();
+    await later.links.handle("https://example.com/b");
+    expect(later.calls.out[1]).toEqual(["https://example.com/b", "Google Chrome"]);
+    await later.links.setEnabled(true);
+    expect(later.state.linkOtherBrowser).toBe("Google Chrome");
+  });
+
+  test("a chosen browser wins over the remembered one, also before MSP++ starts", () => {
+    fs.writeFileSync(path.join(dir, "link-browser.json"), JSON.stringify({ name: "Firefox" }));
+    const file = path.join(dir, "settings.json");
+    const route = (saved) => {
+      fs.writeFileSync(file, JSON.stringify(saved));
+      return AppLinks.routeStart({ argv: ["x", "--msp-link", "https://example.com/"], settingsFile: file, dir }).name;
+    };
+    expect(route(settings())).toBe("Firefox");
+    expect(route(settings({ linkOtherBrowser: "Google Chrome" }))).toBe("Google Chrome");
+  });
+
   test("turning on fills the site list and remembers the browser", async () => {
     const { links, state } = make({ initial: { openLinksFromApps: false, linkHosts: [], linkOtherBrowser: "" } });
     await links.setEnabled(true);
@@ -341,7 +368,7 @@ describe("links while MSP++ is running or starting", () => {
       fs.writeFileSync(file, JSON.stringify(saved));
       const passed = [];
       const result = await AppLinks.settleStartLinks({
-        links: queue, settingsFile: file, resolve, passOn: async (l) => { passed.push(l.url); },
+        links: queue, settingsFile: file, dir, resolve, passOn: async (l) => { passed.push(l.url); },
         wasAskedFor: () => asked, logger: { error: () => {} },
       });
       return Object.assign(result, { passed });

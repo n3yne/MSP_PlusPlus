@@ -58,7 +58,7 @@ A hidden window's pages are slowed down by Chromium the same way a minimized one
 | **Open These Sites in MSP++** | One address per line, such as `yourcompany.freshservice.com` (add `:port` if the site uses one). Filled in from your Home URL, open tabs and site plugins the first time. Only an exact match opens here. |
 | **Open Other Links In** | **My other browser** (default), or **MSP++** for everything. MSP++ has no phishing-site protection. |
 | **Follow Redirects to These Sites** | *App 0.9.4+.* **Likely redirects** (default), **Off**, or **Every link**. See below. Has no effect while other links open in MSP++. |
-| **Other Browser** | Starts as your default browser at the time you turn the setting on, or Edge. |
+| **Other Browser** | Starts as your default browser at the time you turn the setting on, or Edge. From app 0.9.4, MSP++ notes your default browser at each start, so it's still known if you picked MSP++ in Windows before turning the setting on. If MSP++ was already the default the first time it started, Edge is used. |
 
 A ticket link opens in front, in the [sign-in profile](browser.md#sign-in-profiles) of the last tab you used on that site (never Temporary). `http:` links to a listed site are opened as `https:`. Links wrapped by Microsoft Safe Links (from Outlook and Teams) are sorted by the address inside and still go through Microsoft's check. 
 

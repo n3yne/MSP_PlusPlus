@@ -21,7 +21,7 @@ This first version uses only the ITFlow tab you're signed in to. There is no API
 - **Reply box** – [Canned Responses](canned-responses.md) inserts replies where your cursor is.
 - **Ticket notes for AI** – [AI Features](ai-features.md) Summarize reads the request and the replies from the page.
 - **Ticket Search** – [Ticket Search](ticket-search.md) and `Ctrl+K` search by number, subject, client or tag, with ITFlow's own 5 best matches. An ITFlow tab has to be open; MSP++ never opens one to search.
-- **Quick Actions** – [Quick Actions](quick-actions.md) changes status, priority and assigned agent, and does Assign to me and Resolve, on the ticket in the active tab. They make the same requests as clicking in ITFlow, so Resolve follows ITFlow's own setting for emailing the client.
+- **Quick Actions** – [Quick Actions](quick-actions.md) changes status, priority and assigned agent, and does Assign to me and Resolve, on the ticket in the active tab. They make the same requests as clicking in ITFlow, so Resolve follows ITFlow's own setting for emailing the client. **Pending** sets the ticket to **On Hold**.
 - **Recent Tickets and Follow-ups** – Work with ITFlow tickets.
 - **Address bar** – `ITF-1042` searches ITFlow for that ticket number (or just `1042` while an ITFlow tab is active).
 

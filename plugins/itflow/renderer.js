@@ -85,7 +85,8 @@
   function ticketUrl(query, ctx) {
     const m = QUICK_OPEN_PATTERN.exec(String(query || "").trim());
     if (!siteOrigin || !m || (!m[1] && !(ctx && ctx.active))) return null;
-    return siteOrigin + "/agent/global_search.php?query=" + Number(m[2]);
+    // "#7" is how ITFlow looks a number up (it ignores anything under 2 characters).
+    return siteOrigin + "/agent/global_search.php?query=%23" + Number(m[2]);
   }
 
   // ==================== Page scripts ====================
@@ -293,6 +294,9 @@
 
   const SIGN_IN = "Sign in to ITFlow in that tab, then try again.";
   const DIFFERENT = "This ITFlow version answers differently, so nothing was changed. Check for an update of the ITFlow plugin.";
+  // The same, once something may already have been written.
+  const DIFFERENT_AFTER = "This ITFlow version answers differently. Check for an update of the ITFlow plugin.";
+  const CHECK = "Check the ticket in ITFlow before trying again";
 
   // Shared by the page scripts below. Every one first checks it is still on the
   // ITFlow server, and only takes an answer in the shape it expects.
@@ -399,6 +403,9 @@
       var id = ${JSON.stringify(String(id))};
       var changes = ${JSON.stringify(changes)};
       var RESOLVED = ${RESOLVED_STATUS}, OPEN = ${OPEN_STATUS};
+      var DIFFERENT_AFTER = ${JSON.stringify(DIFFERENT_AFTER)}, CHECK = ${JSON.stringify(CHECK)};
+      // Set before the first request that changes anything.
+      var wrote = false;
       return answer(async function() {
         if (window.location.pathname !== '/agent/ticket.php' ||
             !new RegExp('[?&]ticket_id=' + id + '(&|$)').test(window.location.search)) {
@@ -414,10 +421,12 @@
           form.append('value', String(value));
           form.append('ids[]', id);
           form.append('csrf_token', token);
+          wrote = true;
           var data = await json('/agent/ajax.php', { method: 'POST', body: form });
           if (!data.records) fail(DIFFERENT);
         }
         async function follow(action) {
+          wrote = true;
           var res = await send('/agent/post.php?' + action + '=' + id + '&csrf_token=' + encodeURIComponent(token));
           if (res.status === 403) fail(SIGN_IN);
           if (!res.ok) fail('ITFlow answered ' + res.status + '.');
@@ -435,16 +444,33 @@
         } catch (e) {
           error = e && e.message ? e.message : String(e);
         }
-        var after = (await readTicket(id)).state;
-        if (window.itflowLive && window.itflowLive.refresh) window.itflowLive.refresh();
-        if (!error && status !== undefined && after.status !== status) {
-          error = status === RESOLVED
+        if (wrote && error === DIFFERENT) error = DIFFERENT_AFTER;
+        var after = null;
+        try { after = (await readTicket(id)).state; } catch (e) {
+          if (!wrote) throw e;
+        }
+        var live = window.itflowLive;
+        var refreshed = !!(live && live.refresh);
+        if (refreshed) live.refresh();
+        if (!after) {
+          return { error: (error ? error + ' ' : '') + CHECK + ': part or all of the change may have been saved.' };
+        }
+        var missed = '';
+        if (status !== undefined && after.status !== status) {
+          missed = status === RESOLVED
             ? 'ITFlow did not resolve the ticket. It refuses while the ticket has open tasks.'
             : 'ITFlow did not change the status.';
-        }
-        if (!error && changes.priority !== undefined && after.priority !== changes.priority) error = 'ITFlow did not change the priority.';
-        if (!error && changes.agentId !== undefined && (after.agentId || 0) !== changes.agentId) error = 'ITFlow did not change the agent.';
-        return error ? { error: error } : { ok: true, state: after };
+        } else if (changes.priority !== undefined && after.priority !== changes.priority) missed = 'ITFlow did not change the priority.';
+        else if (changes.agentId !== undefined && (after.agentId || 0) !== changes.agentId) missed = 'ITFlow did not change the agent.';
+        error = error || missed;
+        if (!error) return { ok: true, state: after, refreshed: refreshed };
+        // Say what did get saved, and hand back the ticket as it is now.
+        var saved = [];
+        if (after.status !== before.state.status) saved.push('status');
+        if (after.priority !== before.state.priority) saved.push('priority');
+        if (after.agentId !== before.state.agentId) saved.push('agent');
+        if (saved.length) error = 'Saved the ' + saved.join(' and ') + ' only. ' + error;
+        return { error: error, state: after };
       });
     })()`;
   }
@@ -464,7 +490,7 @@
       const res = await webview.executeJavaScript(script);
       return res && typeof res === "object" ? res : { error: DIFFERENT };
     } catch (err) {
-      return { error: "Couldn't reach the ITFlow page: " + ((err && err.message) || String(err)) };
+      return { error: "Couldn't reach the ITFlow page: " + ((err && err.message) || String(err)), unreached: true };
     }
   }
 
@@ -497,10 +523,18 @@
     }).filter(Boolean);
   }
 
+  // ITFlow doesn't know "ITF-", and ignores anything under 2 characters, so those
+  // are asked as "#<number>". Longer bare numbers stay, to match partial ones too.
+  function searchQuery(term) {
+    const words = String(term).trim();
+    const m = /^(?:ITF-?\s*#?(\d{1,12})|(\d))$/i.exec(words);
+    return m ? "#" + Number(m[1] || m[2]) : words;
+  }
+
   async function searchTickets(term) {
     const tab = itflowTabs()[0];
     if (!tab) return noTab();
-    const res = await runInTab(tab.webview, buildSearchScript(siteOrigin, term));
+    const res = await runInTab(tab.webview, buildSearchScript(siteOrigin, searchQuery(term)));
     if (res.error) return res;
     return {
       tickets: formatSearchResults(res.items || [], term, siteOrigin),
@@ -529,18 +563,18 @@
     };
   }
 
-  // The choices, kept for ten minutes.
-  let optionsCache = null; // { origin, at, value }
+  // The choices, kept for ten minutes. Per tab: two sign-in profiles are two
+  // agents, so "me" must not carry over.
+  let optionsCache = new WeakMap(); // webview -> { origin, at, value }
   async function loadOptions(force, webview) {
-    if (!force && optionsCache && optionsCache.origin === siteOrigin && Date.now() - optionsCache.at < 10 * 60 * 1000) {
-      return optionsCache.value;
-    }
     const target = webview || (itflowTabs()[0] || {}).webview;
     if (!target) return noTab();
+    const hit = optionsCache.get(target);
+    if (!force && hit && hit.origin === siteOrigin && Date.now() - hit.at < 10 * 60 * 1000) return hit.value;
     const res = await runInTab(target, buildOptionsScript(siteOrigin));
     if (res.error) return res;
     const value = formatOptions(res);
-    optionsCache = { origin: siteOrigin, at: Date.now(), value: value };
+    optionsCache.set(target, { origin: siteOrigin, at: Date.now(), value: value });
     return value;
   }
 
@@ -571,13 +605,22 @@
     return { id: id, webview: ctx.webview };
   }
 
+  // What the panel shows: the ticket number people see (not ticket_id), and
+  // which agent "me" is in this tab.
+  function panelTicket(ctx, id, state, options) {
+    const out = formatTicket(id, state, options);
+    if (ctx.record.label) out.label = ctx.record.label;
+    if (options) out.me = options.me;
+    return out;
+  }
+
   async function actionGet(ctx) {
     const at = ticketContext(ctx);
     if (at.error) return at;
     const res = await runInTab(at.webview, buildStateScript(siteOrigin, at.id));
     if (res.error) return res;
     const options = await loadOptions(false, at.webview);
-    return { ticket: formatTicket(at.id, res.state, options.error ? null : options) };
+    return { ticket: panelTicket(ctx, at.id, res.state, options.error ? null : options) };
   }
 
   async function actionUpdate(ctx, changes) {
@@ -596,8 +639,13 @@
     else if (Number.isInteger(c.agentId)) send.agentId = c.agentId;
     if (!Object.keys(send).length) return { error: "ITFlow has nothing to change there." };
     const res = await runInTab(at.webview, buildUpdateScript(siteOrigin, at.id, send));
-    if (!res.ok) return { error: res.error || DIFFERENT };
-    return { ok: true, ticket: formatTicket(at.id, res.state, options), pageRefreshed: true };
+    if (res.unreached) return { error: res.error + " " + CHECK + "." };
+    if (!res.ok) {
+      const failed = { error: res.error || DIFFERENT };
+      if (res.state) failed.ticket = panelTicket(ctx, at.id, res.state, options);
+      return failed;
+    }
+    return { ok: true, ticket: panelTicket(ctx, at.id, res.state, options), pageRefreshed: !!res.refreshed };
   }
 
   const adapter = Object.freeze({
@@ -642,7 +690,7 @@
       adapter, normalizeUrl, setSiteUrl, matchesUrl, ticketIdFromUrl, recordLink, ticketUrl,
       buildPushScript, buildReplyInsertScript, buildSearchScript, buildOptionsScript, buildStateScript, buildUpdateScript,
       formatSearchResults, formatOptions, formatTicket,
-      setApiForTests: function (a) { api = a; optionsCache = null; },
+      setApiForTests: function (a) { api = a; optionsCache = new WeakMap(); },
       RECORD_SCRIPT, SCRAPE_SCRIPT, NOTES_READ_SCRIPT, WATCHER_SCRIPT, REPLY_CONTEXT_SCRIPT, WATCHER_PREFIX,
     };
     return;

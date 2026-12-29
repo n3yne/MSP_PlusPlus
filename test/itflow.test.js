@@ -51,8 +51,8 @@ describe("ITFlow address", () => {
   test("links and quick-open", () => {
     expect(itf.recordLink(TICKET_URL)).toBe(ORIGIN + "/agent/ticket.php?ticket_id=57");
     expect(itf.recordLink(ORIGIN + "/client/ticket.php?id=57&ticket_id=57")).toBeNull();
-    expect(itf.ticketUrl("itf-1042", {})).toBe(ORIGIN + "/agent/global_search.php?query=1042");
-    expect(itf.ticketUrl("1042", { active: true })).toBe(ORIGIN + "/agent/global_search.php?query=1042");
+    expect(itf.ticketUrl("itf-1042", {})).toBe(ORIGIN + "/agent/global_search.php?query=%231042");
+    expect(itf.ticketUrl("1042", { active: true })).toBe(ORIGIN + "/agent/global_search.php?query=%231042");
     expect(itf.ticketUrl("1042", {})).toBeNull();
   });
 });
@@ -169,15 +169,19 @@ function reply(body, { status = 200, url = "" } = {}) {
 }
 
 // A fake ITFlow ticket: state the requests change, and the page showing it.
-function fakeServer({ status = 2, openTasks = false, closed = false } = {}) {
+function fakeServer({ status = 2, openTasks = false, closed = false, badField = "", deadAfterWrite = false } = {}) {
   const state = { status, priority: "Low", agent: "0" };
   const calls = [];
   global.fetch = async (path, init) => {
     calls.push([path, init]);
-    if (path.startsWith("/agent/ticket.php")) return reply("page");
+    if (path.startsWith("/agent/ticket.php")) {
+      if (deadAfterWrite && calls.length > 1) throw new Error("offline");
+      return reply("page");
+    }
     if (path.startsWith("/agent/post.php?resolve_ticket")) { if (!openTasks) state.status = 4; return reply("ok"); }
     if (path.startsWith("/agent/post.php?reopen_ticket")) { state.status = 2; return reply("ok"); }
     const form = init.body;
+    if (form.get("field") === badField) return reply("<html>oops</html>");
     const key = { priority: "priority", assignee: "agent", status: "status" }[form.get("field")];
     state[key] = key === "status" ? Number(form.get("value")) : form.get("value");
     return reply({ records: {} });
@@ -241,6 +245,52 @@ describe("ITFlow requests in the signed-in tab", () => {
     const res = await scriptPage().run(itf.buildUpdateScript(ORIGIN, "57", { status: 3 }));
     expect(res.state.status).toBe(3);
     expect(server.calls.some((c) => c[0].startsWith("/agent/post.php?reopen_ticket=57&csrf_token=tok3n"))).toBe(true);
+  });
+
+  test("never says nothing was changed once something was written", async () => {
+    fakeServer({ badField: "assignee" });
+    const partial = await scriptPage().run(itf.buildUpdateScript(ORIGIN, "57", { priority: "High", agentId: 7 }));
+    expect(partial.error).toMatch(/^Saved the priority only\. /);
+    expect(partial.error).not.toMatch(/nothing was changed/);
+    expect(partial.state.priority).toBe("High");
+
+    fakeServer({ deadAfterWrite: true });
+    const unread = await scriptPage().run(itf.buildUpdateScript(ORIGIN, "57", { status: 4 }));
+    expect(unread.error).toMatch(/may have been saved/);
+    expect(unread.error).not.toMatch(/nothing was changed/);
+  });
+
+  test("says what saved when resolve is refused", async () => {
+    fakeServer({ openTasks: true });
+    const res = await scriptPage().run(itf.buildUpdateScript(ORIGIN, "57", { priority: "High", status: 4 }));
+    expect(res.error).toMatch(/^Saved the priority only\. ITFlow did not resolve/);
+    expect(res.state).toMatchObject({ priority: "High", status: 2 });
+  });
+
+  test("the panel gets the visible ticket number, this tab's own agent and the refresh flag", async () => {
+    const tab = (me, refreshed) => ({
+      getURL: () => TICKET_URL,
+      executeJavaScript: async (script) => {
+        if (script.includes("quick_pick_options=1")) return { statuses: [], agents: [{ value: String(me), label: "A (me)" }] };
+        const state = { status: 2, priority: "Low", agentId: me, subject: "x" };
+        return script.includes("quick_pick_set") ? { ok: true, state, refreshed } : { state };
+      },
+    });
+    itf.setApiForTests({ browser: { getTabs: () => [] } });
+    const actions = itf.adapter.ticketActions;
+    const record = { id: "57", label: "TCK-1042" };
+    expect((await actions.get({ webview: tab(7), record })).ticket).toMatchObject({ id: 57, label: "TCK-1042", me: 7 });
+    expect((await actions.get({ webview: tab(8), record })).ticket.me).toBe(8);
+    expect((await actions.update({ webview: tab(7, false), record }, { priority: 1 })).pageRefreshed).toBe(false);
+    expect((await actions.update({ webview: tab(7, true), record }, { priority: 1 })).pageRefreshed).toBe(true);
+  });
+
+  test("searches ITF- and one-digit numbers in the form ITFlow knows", async () => {
+    const asked = [];
+    const webview = { executeJavaScript: async (script) => { asked.push(/encodeURIComponent\(("[^"]*")\)/.exec(script)[1]); return { items: [] }; } };
+    itf.setApiForTests({ browser: { getTabs: () => [{ url: TICKET_URL, webview, active: true }] } });
+    for (const term of ["ITF-7", "itf1042", "7", "1042", "TCK-1042", "printer"]) await itf.adapter.ticketSearch.search(term);
+    expect(asked.map((a) => JSON.parse(a))).toEqual(["#7", "#1042", "#7", "1042", "TCK-1042", "printer"]);
   });
 
   test("a closed ticket has nothing to change", async () => {

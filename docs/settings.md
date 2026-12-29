@@ -57,9 +57,18 @@ A hidden window's pages are slowed down by Chromium the same way a minimized one
 |---|---|
 | **Open These Sites in MSP++** | One address per line, such as `yourcompany.freshservice.com` (add `:port` if the site uses one). Filled in from your Home URL, open tabs and site plugins the first time. Only an exact match opens here. |
 | **Open Other Links In** | **My other browser** (default), or **MSP++** for everything. MSP++ has no phishing-site protection. |
+| **Follow Redirects to These Sites** | *App 0.9.4+.* **Likely redirects** (default), **Off**, or **Every link**. See below. Has no effect while other links open in MSP++. |
 | **Other Browser** | Starts as your default browser at the time you turn the setting on, or Edge. |
 
-A ticket link opens in front, in the [sign-in profile](browser.md#sign-in-profiles) of the last tab you used on that site (never Temporary). `http:` links to a listed site are opened as `https:`. Links wrapped by Microsoft Safe Links (from Outlook and Teams) are sorted by the address inside and still go through Microsoft's check. Other vendors' wrappers (Proofpoint, Mimecast, Barracuda) go to your other browser.
+A ticket link opens in front, in the [sign-in profile](browser.md#sign-in-profiles) of the last tab you used on that site (never Temporary). `http:` links to a listed site are opened as `https:`. Links wrapped by Microsoft Safe Links (from Outlook and Teams) are sorted by the address inside and still go through Microsoft's check. 
+
+**Redirects** (app 0.9.4+): MSP++ can ask where a link leads before passing it on. If it redirects to a listed site, that address opens in MSP++; otherwise your other browser gets the original link.
+
+- **Likely redirects** checks link shorteners (bit.ly, aka.ms and the like), email click trackers, security wrappers (Proofpoint, Mimecast, Barracuda, Cisco) and links with a listed site's name in them.
+- **Every link** checks every link that isn't already on a listed site. It can add up to 3 seconds, and can use up a one-time link (sign-in, password reset) before your browser gets it.
+- **Off** checks nothing.
+
+Only the headers are asked for, without cookies or sign-ins, for at most 5 redirects and 3 seconds. Redirects made by a page's script, or that need a sign-in first, aren't followed.
 
 Teams and Outlook use Edge until you tell them to use the Windows default browser:
 
@@ -67,7 +76,7 @@ Teams and Outlook use Edge until you tell them to use the Windows default browse
 - **New Outlook**: Settings → General → Files and links → Open hyperlinks from Outlook in
 - **Classic Outlook**: File → Options → Advanced → File and browser preferences
 
-Choosing MSP++ directly in Windows also turns the setting on at the first link. To stop, turn the setting off and pick another default browser in Windows; until you do, MSP++ passes every link straight on. While it's on, MSP++'s own **Open in …** menu items name your other browser. Turn on [Keep Running in the Tray and Start with Windows](#tray-and-startup) so links open quickly. A company policy can set the default browser and put it back at sign-in.
+While the setting is off, links Windows sends to MSP++ go straight to your other browser (app 0.9.3 turned the setting on at the first link if you had picked MSP++ in Windows yourself). To stop MSP++ receiving them, pick another default browser in Windows. While it's on, MSP++'s own **Open in …** menu items name your other browser. Turn on [Keep Running in the Tray and Start with Windows](#tray-and-startup) so links open quickly. A company policy can set the default browser and put it back at sign-in.
 
 ### Tab colours
 

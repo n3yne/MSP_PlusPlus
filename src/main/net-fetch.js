@@ -18,7 +18,9 @@
 // statusText, url, headers (get/has/forEach), body (a web ReadableStream, or
 // null), arrayBuffer(), text() and json().
 // Options: method, headers, body (string/Buffer/Uint8Array), session, redirect
-// ("follow" by default, "same-origin" or "error"), signal, timeoutMs, maxBytes.
+// ("follow" by default, "same-origin", "error" or "manual"), signal, timeoutMs,
+// maxBytes. "manual" follows nothing: a redirect comes back as an answer with
+// its status and redirectUrl (no headers or body).
 // Only GET and HEAD are retried: repeating a POST could duplicate a write.
 
 const { Readable } = require("stream");
@@ -195,6 +197,15 @@ function requestOnce(netRequest, url, opts = {}) {
       }
       if (redirect !== "follow") {
         req.on("redirect", (statusCode, redirMethod, redirectUrl) => {
+          if (redirect === "manual") {
+            finish(resolve, {
+              status: statusCode, ok: false, statusText: "", url, redirectUrl,
+              headers: makeHeaders(), body: null,
+            });
+            cleanup();
+            abortReq();
+            return;
+          }
           if (redirect === "same-origin" && sameOrigin(url, redirectUrl)) {
             finalUrl = redirectUrl;
             try { req.followRedirect(); } catch (err) { fail(err); }

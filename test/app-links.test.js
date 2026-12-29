@@ -80,6 +80,36 @@ describe("link router", () => {
   });
 });
 
+describe("which links are checked for a redirect", () => {
+  const check = (url, extra) => LinkRouter.checkAddress(url, settings(extra));
+
+  test("likely redirects: known hosts and links naming a listed site", () => {
+    for (const url of ["https://bit.ly/x", "https://u1.ct.sendgrid.net/ls/click?a=1", "https://url.us.m.mimecastprotect.com/s/x",
+      "https://www.google.com/url?q=x",
+      "https://click.example.com/?u=acme.freshservice.com",
+      "https://click.example.com/?u=" + encodeURIComponent("https://acme.freshservice.com/t/1"),
+      "https://click.example.com/?u=" + encodeURIComponent(encodeURIComponent("https://cw.acme.local:8443/t"))]) {
+      expect(check(url)).toBe(url);
+    }
+    for (const url of ["https://example.com/", "https://bit.ly.evil.example/x", "https://www.google.com/search?q=1",
+      "https://click.example.com/?u=notacme.freshservice.com", "https://click.example.com/?u=acme.freshservice.com.evil.example"]) {
+      expect(check(url)).toBeNull();
+    }
+  });
+
+  test("Off, Every link, and nothing to do", () => {
+    expect(check("https://bit.ly/x", { linkFollowRedirects: "off" })).toBeNull();
+    expect(check("https://example.com/", { linkFollowRedirects: "all" })).toBe("https://example.com/");
+    expect(check("https://bit.ly/x", { linkFollowRedirects: "nonsense" })).toBe("https://bit.ly/x");
+    expect(check("https://acme.freshservice.com/", { linkFollowRedirects: "all" })).toBeNull();
+    expect(check("https://bit.ly/x", { linkOtherLinks: "app" })).toBeNull();
+    expect(check("https://bit.ly/x", { linkHosts: [] })).toBeNull();
+    expect(check("https://user:pw@bit.ly/x")).toBeNull();
+    expect(check(wrap("https://bit.ly/x"))).toBe("https://bit.ly/x");
+    expect(check(wrap("https://acme.freshservice.com/"))).toBeNull();
+  });
+});
+
 describe("profile for a link from another app", () => {
   const tabs = [
     { url: "https://a.com/1", profile: "p1", lastUsed: 1 },
@@ -198,7 +228,7 @@ describe("links while MSP++ is running or starting", () => {
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "msp-links-")); });
   afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-  function make({ initial = {}, mode = "installer", isDefault = false, showWindow = () => {}, register } = {}) {
+  function make({ initial = {}, mode = "installer", isDefault = false, showWindow = () => {}, register, resolveRedirect } = {}) {
     const state = Object.assign({ openLinksFromApps: true, linkHosts: HOSTS, linkOtherLinks: "browser", linkOtherBrowser: "Google Chrome" }, initial);
     const calls = { sent: [], out: [], external: [], registered: 0, unregistered: 0, default: isDefault, window: true };
     const links = AppLinks.createAppLinks({
@@ -222,6 +252,7 @@ describe("links while MSP++ is running or starting", () => {
       isDefaultHandler: async () => calls.default,
       openExternal: async (url) => { calls.external.push(url); },
       showWindow,
+      resolveRedirect,
       send: (link) => { if (!calls.window) return false; calls.sent.push(link); return true; },
       logger: { log: () => {}, error: () => {} },
     });
@@ -245,15 +276,103 @@ describe("links while MSP++ is running or starting", () => {
     expect(calls.out).toEqual([["https://example.com/a", "Google Chrome"]]);
   });
 
-  test("a first link while off turns the setting on and fills the list", async () => {
-    const { links, state, calls } = make({ initial: { openLinksFromApps: false, linkHosts: [], linkOtherBrowser: "" } });
+  test("while off, a link goes to the other browser and it stays off", async () => {
+    const resolveRedirect = jest.fn();
+    const { links, state, calls } = make({ initial: { openLinksFromApps: false }, resolveRedirect });
     links.rendererReady();
     await links.handle("https://acme.freshservice.com/t/1");
-    expect(state).toMatchObject({ openLinksFromApps: true, linkHosts: ["acme.freshservice.com"], linkOtherBrowser: "Microsoft Edge" });
-    expect(calls.sent).toHaveLength(1);
+    await links.handle("https://bit.ly/x");
+    expect(state.openLinksFromApps).toBe(false);
+    expect(calls.sent).toEqual([]);
+    expect(calls.out.map(([url]) => url)).toEqual(["https://acme.freshservice.com/t/1", "https://bit.ly/x"]);
+    expect(resolveRedirect).not.toHaveBeenCalled();
   });
 
-  test("turned off while still the default: links are passed on and it stays off", async () => {
+  test("turning on fills the site list and remembers the browser", async () => {
+    const { links, state } = make({ initial: { openLinksFromApps: false, linkHosts: [], linkOtherBrowser: "" } });
+    await links.setEnabled(true);
+    expect(state).toMatchObject({ openLinksFromApps: true, linkHosts: ["acme.freshservice.com"], linkOtherBrowser: "Microsoft Edge" });
+  });
+
+  const ticket = { url: "https://acme.freshservice.com/t/9", host: "acme.freshservice.com" };
+
+  test("a redirect to a listed site opens the resolved address", async () => {
+    const { links, calls } = make({ resolveRedirect: async () => ticket });
+    links.rendererReady();
+    await links.handle("https://bit.ly/x");
+    expect(calls.sent).toEqual([ticket]);
+    expect(calls.out).toEqual([]);
+  });
+
+  test("with no match the original link goes on, still wrapped", async () => {
+    const asked = [];
+    const { links, calls } = make({ resolveRedirect: async (address) => { asked.push(address); return null; } });
+    await links.handle(wrap("https://bit.ly/x"));
+    expect(asked).toEqual(["https://bit.ly/x"]);
+    expect(calls.out).toEqual([[new URL(wrap("https://bit.ly/x")).href, "Google Chrome"]]);
+  });
+
+  test("a slow check holds up no other link, and newer settings win", async () => {
+    let finish;
+    const { links, state, calls } = make({ resolveRedirect: () => new Promise((r) => { finish = r; }) });
+    links.rendererReady();
+    const slow = links.handle("https://bit.ly/x");
+    await links.handle("https://example.com/");
+    expect(calls.out).toEqual([["https://example.com/", "Google Chrome"]]);
+    state.linkHosts = ["other.example.com"];
+    finish(ticket);
+    await slow;
+    expect(calls.sent).toEqual([]);
+    expect(calls.out[1]).toEqual(["https://bit.ly/x", "Google Chrome"]);
+  });
+
+  test("an already checked link isn't checked again", async () => {
+    const resolveRedirect = jest.fn();
+    const { links, calls } = make({ resolveRedirect });
+    links.rendererReady();
+    await links.handle(ticket.url, { checked: true });
+    expect(calls.sent).toEqual([ticket]);
+    expect(resolveRedirect).not.toHaveBeenCalled();
+  });
+
+  describe("starting closed with a link to check", () => {
+    const settle = async (queue, { resolve = async () => null, saved = settings(), asked = false } = {}) => {
+      const file = path.join(dir, "settings.json");
+      fs.writeFileSync(file, JSON.stringify(saved));
+      const passed = [];
+      const result = await AppLinks.settleStartLinks({
+        links: queue, settingsFile: file, resolve, passOn: async (l) => { passed.push(l.url); },
+        wasAskedFor: () => asked, logger: { error: () => {} },
+      });
+      return Object.assign(result, { passed });
+    };
+
+    test("no match: passed on, and MSP++ doesn't start", async () => {
+      expect(await settle([{ link: "https://bit.ly/x" }])).toEqual({ open: [], start: false, passed: ["https://bit.ly/x"] });
+    });
+
+    test("a match starts MSP++ with the resolved address", async () => {
+      const result = await settle([{ link: "https://bit.ly/x" }], { resolve: async () => ticket });
+      expect(result).toEqual({ open: [{ link: ticket.url, keep: false, checked: true }], start: true, passed: [] });
+    });
+
+    test("links arriving during a check, and an icon click, are not lost", async () => {
+      const queue = [{ link: "https://bit.ly/x" }];
+      const result = await settle(queue, {
+        asked: true,
+        resolve: async () => {
+          if (!queue.length) queue.push({ link: "https://acme.freshservice.com/t/2", keep: false });
+          return null;
+        },
+      });
+      expect(result.start).toBe(true);
+      expect(result.open).toEqual([{ link: "https://acme.freshservice.com/t/2", keep: false }]);
+      expect(result.passed).toEqual(["https://bit.ly/x"]);
+      expect(queue).toEqual([]);
+    });
+  });
+
+  test("turned off while still the default: links are passed on until another default is chosen", async () => {
     const { links, state, calls } = make({ isDefault: true });
     expect(await links.setEnabled(false)).toEqual({ ok: true, stillDefault: true });
     expect(calls.unregistered).toBe(0);
@@ -331,12 +450,15 @@ describe("links while MSP++ is running or starting", () => {
       expect(route(settings(), "file:///c:/x")).toEqual({ target: "none" });
       expect(route(settings({ linkOtherBrowser: "Google Chrome" }))).toMatchObject({ target: "browser", name: "Google Chrome" });
       expect(route(settings(), "https://acme.freshservice.com/")).toMatchObject({ target: "app", keep: false });
+      expect(route(settings(), "https://bit.ly/x")).toMatchObject({ target: "check", url: "https://bit.ly/x" });
+      expect(route(settings({ linkFollowRedirects: "off" }), "https://bit.ly/x")).toMatchObject({ target: "browser" });
+      expect(route(settings({ openLinksFromApps: false }), "https://acme.freshservice.com/")).toMatchObject({ target: "browser" });
     });
 
-    test("an unreadable settings file means the other browser; none yet means MSP++", () => {
+    test("an unreadable or missing settings file means the other browser", () => {
       expect(route("{broken")).toMatchObject({ target: "browser" });
       fs.rmSync(path.join(dir, "settings.json"));
-      expect(route(undefined)).toMatchObject({ target: "app", keep: false });
+      expect(route(undefined)).toMatchObject({ target: "browser" });
     });
 
     test("a link that keeps coming back opens here, and one with a password is dropped", () => {

@@ -312,6 +312,7 @@ document.addEventListener("DOMContentLoaded", function () {
     openLinksFromApps: false,
     linkHosts: [],
     linkOtherLinks: "browser",
+    linkFollowRedirects: "likely",
     linkOtherBrowser: "",
     linkHandBack: false,
     notificationSoundsOn: true,
@@ -566,6 +567,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const settingLinkHosts     = document.getElementById("setting-link-hosts");
   const settingLinkOther     = document.getElementById("setting-link-other");
   const settingLinkBrowser   = document.getElementById("setting-link-browser");
+  const settingLinkFollow    = document.getElementById("setting-link-follow");
   const btnAppLinksChoose    = document.getElementById("btn-app-links-choose");
   const appLinksState        = document.getElementById("app-links-state");
   // null until the main process says what this install supports.
@@ -585,7 +587,7 @@ document.addEventListener("DOMContentLoaded", function () {
       message = appLinksStatus.isDefault ? "MSP++ is your Windows default browser." :
         "MSP++ isn't your default browser yet, so other apps' links don't reach it.";
     } else if (appLinksStatus && appLinksStatus.isDefault) {
-      message = "MSP++ is still your Windows default browser. Pick another one in Windows Settings; until then links are passed straight on.";
+      message = "MSP++ is your Windows default browser, but this is off, so links are passed to your other browser. Turn it on, or pick another default in Windows Settings.";
     }
     appLinksState.textContent = message;
     appLinksState.hidden = !message;
@@ -595,6 +597,12 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     settingLinkOther.value = appSettings.linkOtherLinks === "app" ? "app" : "browser";
     document.getElementById("app-links-warning").hidden = settingLinkOther.value !== "app";
+    const follow = appSettings.linkFollowRedirects;
+    settingLinkFollow.value = follow === "off" || follow === "all" ? follow : "likely";
+    // Everything opens here anyway, so there is nothing to follow.
+    settingLinkFollow.disabled = settingLinkOther.value === "app";
+    document.getElementById("app-links-follow-warning").hidden =
+      settingLinkFollow.disabled || settingLinkFollow.value !== "all";
 
     const list = (appLinksStatus && appLinksStatus.browsers) || [];
     const chosen = appSettings.linkOtherBrowser || "";
@@ -648,6 +656,12 @@ document.addEventListener("DOMContentLoaded", function () {
     appSettings.linkOtherLinks = settingLinkOther.value;
     renderAppLinks();
     saveSettings({ linkOtherLinks: appSettings.linkOtherLinks });
+  });
+
+  settingLinkFollow.addEventListener("change", function () {
+    appSettings.linkFollowRedirects = settingLinkFollow.value;
+    renderAppLinks();
+    saveSettings({ linkFollowRedirects: appSettings.linkFollowRedirects });
   });
 
   settingLinkBrowser.addEventListener("change", function () {

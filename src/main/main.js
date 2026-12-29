@@ -40,6 +40,7 @@ const { createTabHistory } = require("./tab-history");
 const TrayStartup = require("./tray-startup");
 const StorePaths = require("./store-paths");
 const AppLinks = require("./app-links");
+const { createLinkResolver } = require("./link-resolver");
 const { createOtherBrowser, parseRegExport } = require("./other-browser");
 const { createRegistration } = require("./browser-registration");
 
@@ -3268,6 +3269,22 @@ async function updateLinkSettings(patch) {
   }
 }
 
+// Follows redirects for links from other apps: its own in-memory session (no
+// cookies or sign-ins), no retries.
+const LINK_CHECK_PARTITION = "msp-link-check";
+let linkResolver = null;
+function resolveRedirect(address, settings) {
+  if (!linkResolver) {
+    const netFetch = createNetFetch((o) => electron.net.request(o), { retries: 0, logger: console });
+    linkResolver = createLinkResolver({
+      fetch: (url, opts) => netFetch(url, Object.assign({}, opts, {
+        session: electron.session.fromPartition(LINK_CHECK_PARTITION),
+      })),
+    });
+  }
+  return linkResolver.resolve(address, settings);
+}
+
 function createLinkHandling() {
   return AppLinks.createAppLinks({
     mode: AppLinks.linkMode({
@@ -3292,6 +3309,7 @@ function createLinkHandling() {
     registration: createRegistration({ run: regExe, read: readRegistry, notify: runPowerShell, execPath: process.execPath }),
     isDefaultHandler: isDefaultLinkHandler,
     openExternal: (url) => electron.shell.openExternal(url),
+    resolveRedirect,
     showWindow: () => {
       startHidden = false;
       if (mainWindow && !mainWindow.isDestroyed()) showMainWindow();
@@ -3307,13 +3325,13 @@ function createLinkHandling() {
 // Links that arrive before MSP++ has finished starting.
 const earlyLinks = [];
 
-function receiveLink(link, keep) {
+function receiveLink(link, keep, checked = false) {
   if (typeof link !== "string") return;
   if (!appLinks) {
-    if (earlyLinks.length < AppLinks.MAX_QUEUE) earlyLinks.push({ link, keep });
+    if (earlyLinks.length < AppLinks.MAX_QUEUE) earlyLinks.push({ link, keep, checked });
     return;
   }
-  appLinks.handle(link, { keep }).catch((err) => console.error("[Links] Couldn't open a link:", err.message));
+  appLinks.handle(link, { keep, checked }).catch((err) => console.error("[Links] Couldn't open a link:", err.message));
 }
 
 function registerLinkIpcHandlers() {
@@ -3356,22 +3374,30 @@ async function openDefaultApps() {
 // A link clicked in another app (MSP++ as the default browser). One meant for
 // the other browser is passed on by this short-lived process: no window, and no
 // hand-over to a running MSP++.
+const startSettingsFile = path.join(electron.app.getPath("userData"), "note-backups", "settings.json");
 const startLink = AppLinks.routeStart({
   argv: process.argv,
-  settingsFile: path.join(electron.app.getPath("userData"), "note-backups", "settings.json"),
+  settingsFile: startSettingsFile,
   dir: electron.app.getPath("userData"),
 });
-const passingOn = Boolean(startLink && startLink.target !== "app");
+// "check" keeps this process: the link may redirect to a listed site.
+const passingOn = Boolean(startLink && startLink.target !== "app" && startLink.target !== "check");
+// Opened from its icon while a link was being checked, before any window.
+let openedDuringCheck = false;
+
+async function passLinkOn({ url, host, name }) {
+  console.log("[Links] " + host + " -> browser");
+  AppLinks.noteSentOut(electron.app.getPath("userData"), url);
+  if (!(await otherBrowser().open(url, name))) {
+    await electron.app.whenReady();
+    await electron.shell.openExternal("microsoft-edge:" + url);
+  }
+}
 
 async function passStartLinkOn() {
   try {
     if (startLink.target !== "browser") return;
-    console.log("[Links] " + startLink.host + " -> browser");
-    AppLinks.noteSentOut(electron.app.getPath("userData"), startLink.url);
-    if (!(await otherBrowser().open(startLink.url, startLink.name))) {
-      await electron.app.whenReady();
-      await electron.shell.openExternal("microsoft-edge:" + startLink.url);
-    }
+    await passLinkOn(startLink);
   } catch (err) {
     console.error("[Links] Couldn't pass a link on:", err.message);
   } finally {
@@ -3398,6 +3424,7 @@ if (passingOn) {
     // Someone tried to open a second instance - show our existing window, even
     // if it's hidden in the tray.
     if (mainWindow && !mainWindow.isDestroyed()) showMainWindow();
+    else openedDuringCheck = true;
   });
 }
 
@@ -3405,6 +3432,24 @@ electron.app.whenReady().then(async () => {
   // A second instance quits above; don't let it run startup (settings
   // migration write, backup cleanup) against the first instance's files.
   if (!gotTheLock) return;
+
+  // A link that might redirect to a listed site: find out before starting up,
+  // and don't start at all if it goes to the other browser.
+  if (startLink && startLink.target === "check") {
+    const settled = await AppLinks.settleStartLinks({
+      links: earlyLinks,
+      settingsFile: startSettingsFile,
+      resolve: resolveRedirect,
+      passOn: passLinkOn,
+      wasAskedFor: () => openedDuringCheck,
+    });
+    if (!settled.start) {
+      electron.app.releaseSingleInstanceLock();
+      electron.app.quit();
+      return;
+    }
+    earlyLinks.push(...settled.open);
+  }
 
   // Sleep/wake and lock/unlock reach plugins as power:* events (docs/plugins.md).
   watchPower(electron.powerMonitor, (name, data) => {
@@ -3550,8 +3595,8 @@ electron.app.whenReady().then(async () => {
   registerIpcHandlers();
   registerProfileIpcHandlers();
   registerLinkIpcHandlers();
-  const hasStartLink = earlyLinks.length > 0;
-  for (const early of earlyLinks.splice(0)) receiveLink(early.link, early.keep);
+  const hasStartLink = earlyLinks.length > 0 || openedDuringCheck;
+  for (const early of earlyLinks.splice(0)) receiveLink(early.link, early.keep, early.checked);
   // A restore's result is shown in the window, so it isn't started hidden.
   // Nor is one started by clicking a link.
   startHidden = restoreReport || hasStartLink ? false : await decideStartHidden(initialSettings);

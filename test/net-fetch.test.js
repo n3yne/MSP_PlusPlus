@@ -55,6 +55,14 @@ describe("net-fetch", () => {
     expect(resp.body).toBeNull();
   });
 
+  test("manual redirects come back with the address, nothing is followed", async () => {
+    const net = fakeNet((req) => req.emit("redirect", 301, "HEAD", "https://other.test/x", {}));
+    const resp = await createNetFetch(net.request, { logger: quiet })("https://example.test/i", { method: "HEAD", redirect: "manual" });
+    expect(resp).toMatchObject({ status: 301, redirectUrl: "https://other.test/x", body: null });
+    expect(net.calls[0].options.redirect).toBe("manual");
+    expect(net.calls[0].aborted).toBe(true);
+  });
+
   test("error statuses come back as responses, not exceptions", async () => {
     const net = fakeNet((req) => answer(req, 404, "nope"));
     const resp = await createNetFetch(net.request, { logger: quiet })("https://example.test/i");

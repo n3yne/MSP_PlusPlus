@@ -194,6 +194,24 @@
               </p>
 
               <div class="settings-field">
+                <label class="settings-field-label" for="setting-link-follow">Follow Redirects to These Sites</label>
+                <select id="setting-link-follow" class="settings-select-input" data-search-keywords="redirect short link bit.ly proofpoint mimecast">
+                  <option value="off">Off</option>
+                  <option value="likely">Likely redirects</option>
+                  <option value="all">Every link</option>
+                </select>
+              </div>
+              <p class="settings-description">
+                Checks where a link leads before passing it on. If it redirects to a site listed above, it opens in
+                MSP++. <strong>Likely redirects</strong> checks link shorteners, email click trackers, security
+                wrappers and links with a listed site&#39;s name in them.
+              </p>
+              <p class="settings-description" id="app-links-follow-warning" hidden>
+                Every link can take up to 3 seconds longer, and can use up one-time links such as sign-in or
+                password-reset links.
+              </p>
+
+              <div class="settings-field">
                 <label class="settings-field-label" for="setting-link-browser">Other Browser</label>
                 <select id="setting-link-browser" class="settings-select-input"></select>
               </div>

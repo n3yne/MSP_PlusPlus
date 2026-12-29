@@ -11,6 +11,13 @@ const MAX_LINK_LENGTH = 8192;
 const { MAX_HOSTS, toWebUrl, hostKey, normalizeHost, normalizeHosts, validHosts } =
   require("../shared/link-hosts");
 const OTHER_LINKS = ["browser", "app"];
+const { isKnownRedirect } = require("../shared/redirect-hosts");
+// Which links are checked for a redirect to a listed site.
+const FOLLOW_MODES = ["off", "likely", "all"];
+const followMode = (settings) => {
+  const mode = settings && settings.linkFollowRedirects;
+  return FOLLOW_MODES.includes(mode) ? mode : "likely";
+};
 
 // Microsoft's Safe Links wrappers, which carry the real address in ?url=.
 const SAFE_LINKS_SUFFIX = ".safelinks.protection.outlook.com";
@@ -74,6 +81,41 @@ function decide(text, settings) {
   return { target: other, url: href, host };
 }
 
+// Whether a listed host name appears anywhere in the address (also percent
+// encoded, up to twice), as a whole name. Only a reason to check the link, never
+// proof of where it goes: anyone can put a name in an address.
+function mentionsHost(address, hosts) {
+  let text = address.toLowerCase();
+  for (let pass = 0; pass < 3; pass++) {
+    for (const host of hosts) {
+      for (let at = text.indexOf(host); at >= 0; at = text.indexOf(host, at + 1)) {
+        const before = text.charAt(at - 1);
+        const after = text.slice(at + host.length, at + host.length + 2);
+        if (!/[a-z0-9_.-]/.test(before) && !/^(?:[a-z0-9_-]|\.[a-z0-9_])/.test(after)) return true;
+      }
+    }
+    text = text.replace(/%([0-9a-f]{2})/g, (m, hex) => String.fromCharCode(parseInt(hex, 16))).toLowerCase();
+  }
+  return false;
+}
+
+// The address to follow to see whether a link redirects to a listed site, or
+// null when there is nothing to check (it already opens in MSP++, or the setting
+// doesn't cover it). The inner address of a Safe Links wrapper is followed.
+function checkAddress(text, settings) {
+  const mode = followMode(settings);
+  if (mode === "off") return null;
+  const hosts = normalizeHosts(settings && settings.linkHosts);
+  const where = decide(text, settings);
+  if (!hosts.length || !where || where.target !== "browser" || hosts.includes(where.host)) return null;
+  const outer = new URL(where.url);
+  const address = innerLink(where.url) || where.url;
+  const real = new URL(address);
+  if (outer.username || outer.password || real.username || real.password) return null;
+  if (mode === "likely" && !isKnownRedirect(address) && !mentionsHost(address, hosts)) return null;
+  return address;
+}
+
 // The first site list: the addresses of site plugins this setup already uses
 // (the Home URL, hosts plugins add, and open tabs).
 function suggestHosts({ homeUrl, siteExtraHosts, openTabUrls, findSiteForUrl }) {
@@ -90,6 +132,8 @@ module.exports = {
   MAX_LINK_LENGTH,
   MAX_HOSTS,
   OTHER_LINKS,
+  FOLLOW_MODES,
+  checkAddress,
   linkFromArgv,
   parseLink,
   innerLink,

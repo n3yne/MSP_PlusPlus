@@ -36,7 +36,7 @@ Problems with one plugin are also covered on that plugin's page, under **Limits 
 ## Links from other apps
 
 - **Links from Teams or Outlook still open in Edge** – Set them to use the default browser ([where](settings.md#links-from-other-apps)). Your IT department may control this with the **Choose which browser opens web links** policy.
-- **A ticket link opened in the other browser** – The site isn't in **Open These Sites in MSP++**, or an email security product other than Microsoft Safe Links rewrote the link.
+- **A ticket link opened in the other browser** – The site isn't in **Open These Sites in MSP++**, or the link redirects there in a way MSP++ couldn't follow. See [Redirects](settings.md#links-from-other-apps) (app 0.9.4+): a host it doesn't know needs **Every link**, and redirects made by a page's script or behind a sign-in can't be followed.
 - **MSP++ isn't offered as a default browser** – Only the installed and Microsoft Store apps can be. With the installed app, turn the setting on first.
 - **A site asks you to sign in again after a Safe Links check** – Some sites do this when you arrive through another site. Sign in once, or ask IT to exclude the ticketing site from Safe Links rewriting.
 

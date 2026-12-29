@@ -6,6 +6,14 @@ const path = require("path");
 // ==================== validateSettings ====================
 
 describe("validateSettings", () => {
+  test("Follow Redirects: a known choice, Likely redirects by default", () => {
+    expect(DEFAULT_SETTINGS.linkFollowRedirects).toBe("likely");
+    for (const linkFollowRedirects of ["off", "likely", "all", undefined]) {
+      expect(validateSettings(Object.assign({}, DEFAULT_SETTINGS, { linkFollowRedirects }))).toBe(true);
+    }
+    expect(validateSettings(Object.assign({}, DEFAULT_SETTINGS, { linkFollowRedirects: "yes" }))).toBe(false);
+  });
+
   test("accepts DEFAULT_SETTINGS unchanged", () => {
     expect(validateSettings(DEFAULT_SETTINGS)).toBe(true);
   });

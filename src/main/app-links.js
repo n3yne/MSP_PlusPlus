@@ -5,26 +5,53 @@
 // tested.
 //
 // Settings:
-//   openLinksFromApps  on once MSP++ handles links from other apps (this PC only)
+//   openLinksFromApps  the switch (this PC only). Off (the default) stays off:
+//                      links Windows still sends here go to the other browser
 //   linkHosts          sites whose links open in MSP++
 //   linkOtherLinks     "browser" (default) or "app" for every other link
-//   linkOtherBrowser   the other browser's registered name (this PC only)
-//   linkHandBack       turned off while MSP++ was still the Windows default:
-//                      pass links straight on until another default is chosen
+//   linkOtherBrowser   the other browser's registered name (this PC only). While
+//                      none is saved, the default browser seen at the last start
+//                      is used (link-browser.json)
+//   linkFollowRedirects  "off", "likely" (default) or "all": which other links
+//                        are checked for a redirect to a listed site
+//   linkHandBack       turned off while MSP++ was still the Windows default: keep
+//                      the registration until another default is chosen
 
 const fs = require("fs");
 const crypto = require("crypto");
 const path = require("path");
 const LinkRouter = require("./link-router");
+const { TOTAL_TIMEOUT_MS } = require("./link-resolver");
 
 // The Store package's family name and application id (package.json "appx").
 const STORE_AUMID = "Esscey.MSP_xj933ga3cdbrj!MSPPlusPlus";
 const MAX_QUEUE = 20;
-const LOOP_GUARD_MS = 5000;
+// A returned link may be checked for redirects before it is sent out again, so
+// the check's time limit is part of the window.
+const LOOP_GUARD_MS = 5000 + TOTAL_TIMEOUT_MS;
 // Times a link is sent out before a quick return opens it here instead. More than
 // one, so clicking the same link twice still opens the browser both times.
 const LOOP_HOPS = 3;
 const LOOP_FILE = "link-handoff.json";
+
+// The Windows default browser as last seen while it wasn't MSP++. Its own file,
+// so that noting it doesn't create settings.json on a first run.
+const BROWSER_FILE = "link-browser.json";
+
+function rememberedBrowser(dir, fsImpl = fs) {
+  try {
+    const { name } = JSON.parse(fsImpl.readFileSync(path.join(dir, BROWSER_FILE), "utf-8"));
+    return typeof name === "string" && name.length <= 200 ? name : "";
+  } catch {
+    return "";
+  }
+}
+
+// The browser links are passed to: the chosen one, else the remembered one.
+function otherBrowserFor(settings, dir, fsImpl = fs) {
+  const chosen = settings && typeof settings.linkOtherBrowser === "string" ? settings.linkOtherBrowser : "";
+  return chosen || rememberedBrowser(dir, fsImpl);
+}
 
 // "store", "installer" or "unsupported" (portable, macOS, Linux, from source).
 function linkMode({ platform, windowsStore, isPackaged, env }) {
@@ -90,6 +117,8 @@ const hasSignIn = (url) => {
 //   { target: "none" }                  nothing to open: quit
 //   { target: "browser", url, host, name }  pass it on and quit
 //   { target: "app", url, host, keep }  hand it to MSP++ (keep: don't pass it on)
+//   { target: "check", url, host, name }  see where it redirects before passing
+//                                         it on (the running or starting MSP++)
 function routeStart({ argv, settingsFile, dir, fsImpl = fs, now = Date.now() }) {
   const text = LinkRouter.linkFromArgv(argv);
   if (text === null) return null;
@@ -102,15 +131,52 @@ function routeStart({ argv, settingsFile, dir, fsImpl = fs, now = Date.now() }) 
     return hasSignIn(url) ? { target: "none" } : { target: "app", url, host, keep: true };
   }
   if (!settings) return { target: "browser", url, host, name: "" };
-  const name = typeof settings.linkOtherBrowser === "string" ? settings.linkOtherBrowser : "";
-  if (settings.openLinksFromApps !== true) {
-    // Off: someone chose MSP++ in Windows, unless they just turned it off here.
-    return settings.linkHandBack === true ? { target: "browser", url, host, name } : { target: "app", url, host, keep: false };
-  }
+  const name = otherBrowserFor(settings, dir, fsImpl);
+  if (settings.openLinksFromApps !== true) return { target: "browser", url, host, name };
   const where = LinkRouter.decide(url, settings);
+  // This process must not make requests: MSP++ may be running on its data folder.
+  if (LinkRouter.checkAddress(url, settings)) return { target: "check", url, host: where.host, name };
   return where.target === "browser"
     ? { target: "browser", url: where.url, host: where.host, name }
     : { target: "app", url, host: where.host, keep: false };
+}
+
+// MSP++ was closed and a link needs checking: decides what to do with every link
+// waiting, before any window, plugin or settings work. links is main.js's queue
+// and is emptied, including links that arrive during a check. Returns
+// { open, start }: the links MSP++ opens (checked: don't follow them again), and
+// whether it has to start at all.
+async function settleStartLinks({
+  links,          // [{ link, keep }]
+  settingsFile,
+  dir,            // userData
+  resolve,        // (address, settings) => Promise<{ url, host } | null>
+  passOn,         // ({ url, host, name }) => Promise: to the other browser
+  wasAskedFor,    // () => boolean: MSP++ was opened from its icon meanwhile
+  fsImpl = fs,
+  logger = console,
+}) {
+  const open = [];
+  while (links.length) {
+    const item = links.shift();
+    try {
+      const url = LinkRouter.parseLink(item.link);
+      if (!url) continue;
+      const settings = readStartSettings(settingsFile, fsImpl);
+      if (item.keep) { open.push(item); continue; }
+      const on = Boolean(settings) && settings.openLinksFromApps === true;
+      const where = LinkRouter.decide(url, settings || {});
+      if (on && where.target === "app") { open.push(item); continue; }
+      const address = on ? LinkRouter.checkAddress(url, settings) : null;
+      const found = address ? await resolve(address, settings) : null;
+      if (found) { open.push({ link: found.url, keep: false, checked: true }); continue; }
+      const name = settings ? otherBrowserFor(settings, dir, fsImpl) : "";
+      await passOn({ url, host: where.host, name });
+    } catch (err) {
+      logger.error("[Links] Couldn't pass a link on:", err && err.message);
+    }
+  }
+  return { open, start: open.length > 0 || wasAskedFor() };
 }
 
 function createAppLinks({
@@ -126,6 +192,7 @@ function createAppLinks({
   openExternal,       // (url) => Promise, electron.shell.openExternal
   showWindow,         // () => void: bring the main window forward, if there is one
   send,               // ({ url, host }) => boolean: false when there is no window
+  resolveRedirect,    // (address, settings) => Promise<{ url, host } | null>
   logger = console,
   fsImpl = fs,
 }) {
@@ -172,7 +239,9 @@ function createAppLinks({
     if (!hosts.length) {
       hosts = LinkRouter.suggestHosts(Object.assign({ findSiteForUrl }, await suggestContext()));
     }
-    const browser = settings.linkOtherBrowser || (await browsers.currentDefault());
+    // While MSP++ is the default, Windows no longer says what was before it.
+    const before = (await isDefaultHandler()) ? rememberedBrowser(dir, fsImpl) : "";
+    const browser = settings.linkOtherBrowser || before || (await browsers.currentDefault());
     await updateSettings({ openLinksFromApps: true, linkHandBack: false, linkHosts: hosts, linkOtherBrowser: browser });
   }
 
@@ -181,25 +250,51 @@ function createAppLinks({
     if (!(await registration.isCurrent())) await registration.register();
   }
 
-  // A link from another app, once MSP++ is running (or starting).
-  function handle(text, { keep = false } = {}) {
+  // The listed address the link redirects to, or null. Runs outside the queue,
+  // so a slow site holds up no other link or settings change.
+  async function follow(url) {
+    const settings = await getSettings();
+    if (settings.openLinksFromApps !== true) return null;
+    const address = LinkRouter.checkAddress(url, settings);
+    return address ? resolveRedirect(address, settings) : null;
+  }
+
+  // At every start, so a PC where MSP++ is picked in Windows before the switch
+  // is used still passes links to the browser it had.
+  async function rememberBrowser() {
+    if (mode === "unsupported" || (await isDefaultHandler())) return;
+    // Never the Edge guess: it could replace a good name for good.
+    const name = await browsers.knownDefault();
+    if (name) fsImpl.writeFileSync(path.join(dir, BROWSER_FILE), JSON.stringify({ name }));
+  }
+
+  // A link from another app, once MSP++ is running (or starting). checked: it
+  // has been followed already.
+  async function handle(text, { keep = false, checked = false } = {}) {
+    const url = LinkRouter.parseLink(text);
+    if (!url) return;
+    let found = null;
+    if (!keep && !checked && resolveRedirect) {
+      try {
+        found = await follow(url);
+      } catch (err) {
+        logger.error("[Links] Couldn't check a link:", err && err.message);
+      }
+    }
     return inTurn(async () => {
-      const url = LinkRouter.parseLink(text);
-      if (!url) return;
-      let settings = await getSettings();
       if (keep) return hasSignIn(url) ? undefined : deliver({ url, host: LinkRouter.hostKey(new URL(url)) });
-      if (settings.openLinksFromApps !== true) {
-        if (settings.linkHandBack === true) return sendOut(url, settings.linkOtherBrowser);
-        if (mode !== "unsupported") {
-          await turnOn();
-          settings = await getSettings();
-        }
+      // Read again: they may have changed during the check.
+      const settings = await getSettings();
+      if (settings.openLinksFromApps !== true) return sendOut(url, otherBrowserFor(settings, dir, fsImpl));
+      if (found && LinkRouter.normalizeHosts(settings.linkHosts).includes(found.host)) {
+        logger.log("[Links] " + found.host + " -> app");
+        return deliver({ url: found.url, host: found.host });
       }
       const where = LinkRouter.decide(url, settings);
       // Only the host and the decision: links can hold one-time tokens.
       logger.log("[Links] " + where.host + " -> " + where.target);
       if (where.target === "app") return deliver({ url: where.url, host: where.host });
-      return sendOut(where.url, settings.linkOtherBrowser);
+      return sendOut(where.url, otherBrowserFor(settings, dir, fsImpl));
     });
   }
 
@@ -210,7 +305,7 @@ function createAppLinks({
     if (!href) return;
     const settings = await getSettings();
     if (mode !== "unsupported" && (settings.openLinksFromApps === true || (await isDefaultHandler()))) {
-      await sendOut(href, settings.linkOtherBrowser);
+      await sendOut(href, otherBrowserFor(settings, dir, fsImpl));
       return;
     }
     await openExternal(href);
@@ -278,6 +373,7 @@ function createAppLinks({
   return {
     handle,
     openWebExternally,
+    rememberBrowser,
     sync,
     setEnabled,
     chooseUrl,
@@ -306,5 +402,6 @@ module.exports = {
   noteSentOut,
   timesSentOut,
   routeStart,
+  settleStartLinks,
   createAppLinks,
 };

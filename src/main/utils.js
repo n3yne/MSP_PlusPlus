@@ -95,11 +95,13 @@ const DEFAULT_SETTINGS = {
   // Links from Other Apps (app-links.js). openLinksFromApps: MSP++ handles web
   // links from other programs. linkHosts: sites whose links open here.
   // linkOtherLinks: where the rest go ("browser" or "app"). linkOtherBrowser:
-  // that browser's registered name. linkHandBack: turned off while still the
+  // that browser's registered name. linkFollowRedirects: which other links are
+  // checked for a redirect to a listed site ("off", "likely" or "all"). linkHandBack: turned off while still the
   // Windows default, so links are passed straight on.
   openLinksFromApps: false,
   linkHosts: [],
   linkOtherLinks: "browser",
+  linkFollowRedirects: "likely",
   linkOtherBrowser: "",
   linkHandBack: false,
   // Notification sounds (shared/notification-sounds.js). notificationSounds maps
@@ -153,6 +155,7 @@ function validateSettings(s) {
   }
   if (s.linkHosts !== undefined && !LinkRouter.validHosts(s.linkHosts)) return false;
   if (s.linkOtherLinks !== undefined && !LinkRouter.OTHER_LINKS.includes(s.linkOtherLinks)) return false;
+  if (s.linkFollowRedirects !== undefined && !LinkRouter.FOLLOW_MODES.includes(s.linkFollowRedirects)) return false;
   if (s.linkOtherBrowser !== undefined && (typeof s.linkOtherBrowser !== "string" || s.linkOtherBrowser.length > 200)) return false;
   if (s.notificationSoundsOn !== undefined && typeof s.notificationSoundsOn !== "boolean") return false;
   if (s.notificationSoundVolume !== undefined && !(Number.isInteger(s.notificationSoundVolume) && s.notificationSoundVolume >= 0 && s.notificationSoundVolume <= 100)) return false;

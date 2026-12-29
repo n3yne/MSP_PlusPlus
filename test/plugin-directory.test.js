@@ -667,4 +667,25 @@ describe("Stay on this version", () => {
     PluginDirectory.applyPending(userData, quiet);
     expect(PluginDirectory.readPins(userData)).toEqual([]);
   });
+
+  test("cancelling a staged import puts the pin back as it was", async () => {
+    const { dir, userData } = make();
+    dir.setPinned("held", true);
+    await dir.importPackage({ buffer: oldPkg, confirm: () => ({ pin: false }) });
+    await dir.importPackage({ buffer: oldPkg, confirm: () => ({ pin: false }) });
+    dir.cancel("held");
+    expect(PluginDirectory.readPins(userData)).toEqual(["held"]);
+    dir.setPinned("held", false);
+    await dir.importPackage({ buffer: oldPkg, confirm: () => ({ pin: true }) });
+    dir.cancel("held");
+    expect(PluginDirectory.readPins(userData)).toEqual([]);
+  });
+
+  test("a directory install doesn't replace a pinned import waiting for restart", async () => {
+    const { dir, userData } = make([]);
+    await dir.refresh();
+    await dir.importPackage({ buffer: oldPkg, confirm: () => ({ pin: true }) });
+    expect(await dir.install(["held"])).toMatchObject({ success: true, staged: [] });
+    expect(PluginDirectory.readPending(userData).install.held.version).toBe("1.0.0");
+  });
 });

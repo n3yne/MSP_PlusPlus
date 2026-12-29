@@ -301,8 +301,14 @@ function setPinned(userData, id, pinned) {
   const ids = new Set(readPins(userData));
   if (pinned) ids.add(id); else ids.delete(id);
   writeJson(path.join(installedRoot(userData), "pins.json"), { ids: Array.from(ids) });
+  const pending = readPending(userData);
+  const staged = pending.install[id];
+  // A later choice by the user outlasts cancelling the import.
+  if (staged && typeof staged.pinnedBefore === "boolean") {
+    staged.pinnedBefore = pinned === true;
+    writePending(userData, pending);
+  }
   if (!pinned) return;
-  const staged = readPending(userData).install[id];
   const installed = fs.existsSync(path.join(installedRoot(userData), id, "manifest.json"));
   if (staged && staged.source === "directory" && installed) cancelPending(userData, id);
 }
@@ -395,7 +401,14 @@ function stagePackage(userData, files, manifest, source, sha256 = "") {
     throw err;
   }
   const pending = readPending(userData);
+  const earlier = pending.install[id];
   pending.install[id] = { version: typeof manifest.version === "string" ? manifest.version : "", source, sha256 };
+  // An import can change "Stay on this version"; keep what it was before the
+  // first one still waiting, for Cancel.
+  if (source === "imported") {
+    pending.install[id].pinnedBefore = earlier && typeof earlier.pinnedBefore === "boolean"
+      ? earlier.pinnedBefore : readPins(userData).includes(id);
+  }
   delete pending.remove[id];
   writePending(userData, pending);
 }
@@ -423,10 +436,13 @@ function stageRemove(userData, id, { deleteData = false } = {}) {
 function cancelPending(userData, id) {
   if (!ID_PATTERN.test(id)) return;
   const pending = readPending(userData);
+  const staged = pending.install[id];
   delete pending.install[id];
   delete pending.remove[id];
   rmrf(path.join(installedRoot(userData), PENDING_DIR, id));
   writePending(userData, pending);
+  // Calling off an import also undoes its "Stay on this version" choice.
+  if (staged && typeof staged.pinnedBefore === "boolean") setPinned(userData, id, staged.pinnedBefore);
 }
 
 // ===================== Plugins that moved out of the app =====================
@@ -746,7 +762,13 @@ function createPluginDirectory(opts) {
     if (manifest.version !== entry.version) {
       throw new Error(`${entry.name}'s package is version ${manifest.version}, not ${entry.version}`);
     }
-    if (respectPins && installedMap().has(entry.id) && readPins(userData).includes(entry.id)) return null;
+    if (readPins(userData).includes(entry.id)) {
+      // A pinned import waiting for restart is the version the user chose, so
+      // nothing from the directory replaces it (setup picker, restore).
+      const staged = readPending(userData).install[entry.id];
+      if (staged && staged.source === "imported") return null;
+      if (respectPins && installedMap().has(entry.id)) return null;
+    }
     stagePackage(userData, files, manifest, "directory", entry.sha256);
     return { id: entry.id, name: entry.name, version: entry.version };
   }
@@ -827,7 +849,13 @@ function createPluginDirectory(opts) {
     const answer = typeof confirm === "function" ? await confirm(info) : false;
     if (answer !== true && !(answer && typeof answer.pin === "boolean")) return { cancelled: true };
     stagePackage(userData, files, manifest, "imported", sha256(buf));
-    if (answer !== true) setPinned(userData, info.id, answer.pin);
+    if (answer !== true) {
+      const before = readPending(userData).install[info.id].pinnedBefore;
+      setPinned(userData, info.id, answer.pin);
+      const pending = readPending(userData);
+      pending.install[info.id].pinnedBefore = before;
+      writePending(userData, pending);
+    }
     return { id: info.id, name, version };
   }
 

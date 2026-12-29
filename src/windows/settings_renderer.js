@@ -1062,6 +1062,9 @@ document.addEventListener("DOMContentLoaded", function () {
     return Boolean(directoryState && (directoryState.pinned || []).includes(id));
   }
 
+  // Last failure per plugin, so it survives the row being redrawn.
+  const pinErrors = new Map();
+
   function buildPinToggle(id, name) {
     const label = document.createElement("label");
     label.className = "plugin-pin-toggle";
@@ -1070,8 +1073,17 @@ document.addEventListener("DOMContentLoaded", function () {
     box.type = "checkbox";
     box.checked = isPinned(id);
     box.addEventListener("change", function () {
+      const wanted = box.checked;
       box.disabled = true;
-      window.backupAPI.setPluginPinned(id, box.checked).then(refreshDirectoryState);
+      const row = box.closest(".plugin-pin-row");
+      const confirm = row && row.querySelector(".plugin-stage-confirm");
+      if (confirm) confirm.remove();
+      pinErrors.delete(id);
+      window.backupAPI.setPluginPinned(id, wanted).then(function (result) {
+        if (!result || !result.success) pinErrors.set(id, "Couldn't save that: " + ((result && result.error) || "unknown error"));
+      }).catch(function (err) {
+        pinErrors.set(id, "Couldn't save that: " + (err.message || err));
+      }).then(refreshDirectoryState);
     });
     label.appendChild(box);
     label.appendChild(document.createTextNode(" Stay on this version"));
@@ -1085,8 +1097,16 @@ document.addEventListener("DOMContentLoaded", function () {
     const plugin = findPlugin(id);
     if (!plugin) return;
     const name = plugin.name || id;
+    // Don't pull an open "update anyway?" question out from under the user.
+    if (row.querySelector(".plugin-stage-confirm")) return;
     row.innerHTML = "";
     row.appendChild(buildPinToggle(id, name));
+    if (pinErrors.has(id)) {
+      const error = document.createElement("span");
+      error.className = "plugin-import-status error";
+      error.textContent = pinErrors.get(id);
+      row.appendChild(error);
+    }
     const entry = directoryState && directoryState.plugins.find(function (p) { return p.id === id; });
     if (!entry || !isPinned(id)) return;
     const state = document.createElement("span");
@@ -1102,17 +1122,13 @@ document.addEventListener("DOMContentLoaded", function () {
       const run = function () {
         btn.disabled = true;
         state.textContent = "Downloading…";
+        pinErrors.delete(id);
         window.backupAPI.installFromDirectory([id]).then(function (result) {
-          if (result && result.success) {
-            showRestartNotice();
-            return refreshDirectoryState();
-          }
-          state.textContent = (result && result.error) || "Install failed.";
-          btn.disabled = false;
+          if (result && result.success) showRestartNotice();
+          else pinErrors.set(id, (result && result.error) || "Install failed.");
         }).catch(function (err) {
-          state.textContent = "Install error: " + (err.message || err);
-          btn.disabled = false;
-        });
+          pinErrors.set(id, "Install error: " + (err.message || err));
+        }).then(refreshDirectoryState);
       };
       btn.addEventListener("click", function () {
         if (window.PluginStages.isStable(entry.stage)) run();

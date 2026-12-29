@@ -2,7 +2,7 @@
 
 # MSP++
 
-A desktop browser for MSP and ticketing web apps (Freshservice and ConnectWise Manage today). It wraps the sites you already use in tabs and adds a side panel, a note editor that never loses your work, live note sync, AI help, ticket tools and quality-of-life browser features on top.
+A desktop browser for MSP and ticketing web apps (Freshservice, ConnectWise Manage and ITFlow today). It wraps the sites you already use in tabs and adds a side panel, a note editor that never loses your work, live note sync, AI help, ticket tools and quality-of-life browser features on top.
 
 **Current version:** 0.9.3
 
@@ -27,7 +27,7 @@ A desktop browser for MSP and ticketing web apps (Freshservice and ConnectWise M
 ## Get started
 
 1. Install MSP++ from the [Microsoft Store](https://apps.microsoft.com/detail/9NVJX5HK84G2), or download the Windows installer (`MSP-PlusPlus-Setup-<version>.exe`) or portable `.exe` from [Releases](https://github.com/n3yne/MSP_PlusPlus/releases).
-2. On first start, choose your site (Freshservice and/or ConnectWise Manage) and any plugins.
+2. On first start, choose your site (Freshservice, ConnectWise Manage or ITFlow) and any plugins.
 3. Set your **Home URL** in Settings (`Ctrl+,`) and sign in.
 
 Full steps: [Getting started](docs/getting-started.md).

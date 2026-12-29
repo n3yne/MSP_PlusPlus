@@ -1,0 +1,23 @@
+{
+  "id": "itflow",
+  "name": "ITFlow",
+  "version": "0.9.2.0",
+  "stage": "alpha",
+  "distribution": "directory",
+  "description": "Site support for your own ITFlow server: ticket detection, live note sync with the reply box, Canned Responses, ticket notes for AI Summarize, and ticket search and quick actions through the ITFlow tab you are signed in to. Enter your ITFlow address in its settings.",
+  "category": "Sites",
+  "main": "main.js",
+  "renderer": "renderer.js",
+  "settings": "settings.js",
+  "minAppVersion": "0.8.16",
+  "sensitiveSettings": {
+    "itflowUrl": "ITFlow address (pages there are treated as ITFlow)"
+  },
+  "site": {
+    "name": "ITFlow",
+    "shortName": "ITF",
+    "hosts": [],
+    "chromeUserAgent": true,
+    "color": "#2f7de1"
+  }
+}

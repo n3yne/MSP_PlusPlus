@@ -402,6 +402,8 @@
     renderTicket();
     const text = "Saved. " + describeChanges(before, resolved, Object.assign({}, options, { statuses: statusesFor(before, options) })) + ".";
     let reloaded = false;
+    // A site that redraws its own page (ITFlow) says so: no reload, no note.
+    if (res.pageRefreshed) { setNote(text, "ok", false); return; }
     if (settings.quickActionsReloadTab !== false) reloaded = await reloadTicketTab(false);
     if (reloaded) setNote(text, "ok", false);
     else setNote(text + " The page still shows the old values" + (settings.quickActionsReloadTab !== false ? " (it wasn't reloaded because something is typed on it)" : "") + ".", "ok", true);

@@ -25,7 +25,7 @@ A macOS `.dmg` can be built from source (see [Building from source](building.md)
 
 MSP++ comes with no plugins built in. The first time it starts (or whenever no site plugin is installed), it opens **Choose your plugins**:
 
-1. Tick the site(s) you work in: [Freshservice](plugins/freshservice.md), [ConnectWise Manage](plugins/connectwise-manage.md), or both.
+1. Tick the site(s) you work in: [Freshservice](plugins/freshservice.md), [ConnectWise Manage](plugins/connectwise-manage.md) or [ITFlow](plugins/itflow.md) (then enter your ITFlow address in its settings).
 2. Tick any optional plugins. Plugins that another one needs are ticked with it. See [All plugins](plugins/README.md) for what each one does.
 3. Click **Install**. MSP++ restarts with them.
 

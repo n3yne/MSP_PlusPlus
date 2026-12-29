@@ -180,6 +180,12 @@ describe("other browser", () => {
     expect(await fakeBrowser({ progId: "MSPPlusPlusURL" }).currentDefault()).toBe("Microsoft Edge");
   });
 
+  test("an unreadable or unknown default is not guessed at", async () => {
+    expect(await fakeBrowser().knownDefault()).toBe("Google Chrome");
+    expect(await fakeBrowser({ progId: "SomethingElse" }).knownDefault()).toBe("");
+    expect(await fakeBrowser({ progId: "" }).knownDefault()).toBe("");
+  });
+
   test("starts the saved browser with the link, or Edge when it's gone", async () => {
     const spawned = [];
     expect(await fakeBrowser({ spawned }).open("https://a.com/", "Google Chrome")).toBe(true);
@@ -242,6 +248,7 @@ describe("links while MSP++ is running or starting", () => {
         open: async (url, name) => { calls.out.push([url, name]); return true; },
         find: async (name) => ({ name, label: name }),
         currentDefault: async () => "Microsoft Edge",
+        knownDefault: async () => "Microsoft Edge",
         list: async () => [],
       },
       registration: {
@@ -302,6 +309,15 @@ describe("links while MSP++ is running or starting", () => {
     expect(later.calls.out[1]).toEqual(["https://example.com/b", "Google Chrome"]);
     await later.links.setEnabled(true);
     expect(later.state.linkOtherBrowser).toBe("Google Chrome");
+  });
+
+  test("an unknown default leaves the remembered browser alone", async () => {
+    fs.writeFileSync(path.join(dir, "link-browser.json"), JSON.stringify({ name: "Google Chrome" }));
+    const links = AppLinks.createAppLinks({
+      mode: "store", dir, isDefaultHandler: async () => false, browsers: fakeBrowser({ progId: "SomethingElse" }),
+    });
+    await links.rememberBrowser();
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "link-browser.json"), "utf-8")).name).toBe("Google Chrome");
   });
 
   test("a chosen browser wins over the remembered one, also before MSP++ starts", () => {

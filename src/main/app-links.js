@@ -263,7 +263,8 @@ function createAppLinks({
   // is used still passes links to the browser it had.
   async function rememberBrowser() {
     if (mode === "unsupported" || (await isDefaultHandler())) return;
-    const name = await browsers.currentDefault();
+    // Never the Edge guess: it could replace a good name for good.
+    const name = await browsers.knownDefault();
     if (name) fsImpl.writeFileSync(path.join(dir, BROWSER_FILE), JSON.stringify({ name }));
   }
 

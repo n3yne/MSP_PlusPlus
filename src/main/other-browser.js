@@ -114,12 +114,23 @@ function createOtherBrowser({ read, spawn, exists, env, execPath, logger = conso
     return browsers.find((b) => b.name === name) || edge(browsers);
   }
 
-  // The name of the current Windows default browser, or Edge's.
-  async function currentDefault() {
-    const browsers = await list();
+  async function defaultOf(browsers) {
     const choice = (await query(USER_CHOICE_KEY))[0];
     const progId = choice && choice.values.progid;
-    const match = (progId && browsers.find((b) => b.progId === progId)) || edge(browsers);
+    return (progId && browsers.find((b) => b.progId === progId)) || null;
+  }
+
+  // The name of the current Windows default browser, or "" when Windows'
+  // answer can't be read or names no listed browser.
+  async function knownDefault() {
+    const match = await defaultOf(await list());
+    return match ? match.name : "";
+  }
+
+  // The same, or Edge when it isn't known.
+  async function currentDefault() {
+    const browsers = await list();
+    const match = (await defaultOf(browsers)) || edge(browsers);
     return match ? match.name : "";
   }
 
@@ -143,7 +154,7 @@ function createOtherBrowser({ read, spawn, exists, env, execPath, logger = conso
     });
   }
 
-  return { list, find, currentDefault, open };
+  return { list, find, knownDefault, currentDefault, open };
 }
 
 module.exports = {

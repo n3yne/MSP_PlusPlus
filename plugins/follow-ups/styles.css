@@ -86,10 +86,78 @@
   align-items: center;
 }
 
-.fup-when.settings-text-input {
+.fup-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 280px;
+}
+
+.fup-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.fup-cal-head button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.fup-cal-month {
+  font-weight: 600;
+}
+
+.fup-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+
+.fup-cal-weekday {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.fup-day {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  padding: 3px 0;
+  cursor: pointer;
+}
+
+.fup-day:hover:not(:disabled) {
+  border-color: var(--border);
+}
+
+.fup-day:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.fup-day-today {
+  border-color: var(--primary);
+}
+
+.fup-day-selected {
+  background: var(--primary);
+  color: #fff;
+}
+
+/* color-scheme keeps the time box's clock button visible on each theme. */
+.fup-time.settings-text-input {
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
+  color-scheme: dark;
+}
+
+body[data-theme="light"] .fup-time.settings-text-input {
+  color-scheme: light;
 }
 
 .fup-note.settings-text-input {

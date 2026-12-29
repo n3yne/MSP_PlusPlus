@@ -115,6 +115,23 @@ describe("follow-ups text", () => {
     expect(fu.parseLocalInput("")).toBeNaN();
   });
 
+  test("monthGrid pads to the first weekday and marks past days", () => {
+    const cells = fu.monthGrid(2026, 10, T0); // November 2026 starts on a Sunday
+    expect(cells).toHaveLength(30);
+    expect(cells[9]).toEqual({ day: 10, date: "2026-11-10", past: true, today: false });
+    expect(cells[10]).toEqual({ day: 11, date: "2026-11-11", past: false, today: true });
+    const dec = fu.monthGrid(2026, 11, T0); // starts on a Tuesday
+    expect(dec.slice(0, 2)).toEqual([null, null]);
+    expect(dec[2].day).toBe(1);
+  });
+
+  test("pickerStart uses a future reminder, else an hour from now", () => {
+    const due = new Date(2027, 0, 5, 13, 30).toISOString();
+    expect(fu.pickerStart(T0, due)).toEqual({ date: "2027-01-05", time: "13:30", year: 2027, month: 0 });
+    expect(fu.pickerStart(T0 + 60000, undefined).time).toBe("15:05");
+    expect(fu.pickerStart(T0, new Date(T0 - HOUR).toISOString()).time).toBe("15:00");
+  });
+
   test("alertText uses the note and subject", () => {
     const r = fu.setReminder([], rec("7"), T0, "chase the user", T0, "a").reminder;
     const t = fu.alertText(r);

@@ -8,10 +8,11 @@ Set a reminder on a ticket and get a desktop alert when it's time to come back t
 
 ## Using it
 
-- **Set one** – On any ticket ([Freshservice](freshservice.md), [ConnectWise Manage](connectwise-manage.md), or any web page) open the ⏰ Follow-ups tab and pick **In 1 hour**, **In 3 hours**, **5 PM today**, **Tomorrow 9:00 AM**, **Monday 9:00 AM** or a date and time of your own, with an optional note.
+- **Set one** – On any ticket ([Freshservice](freshservice.md), [ConnectWise Manage](connectwise-manage.md), or any web page) open the ⏰ Follow-ups tab and pick **In 1 hour**, **In 3 hours**, **5 PM today**, **Tomorrow 9:00 AM**, **Monday 9:00 AM** or **📅 Pick date & time**, with an optional note.
+- **Calendar** – **📅 Pick date & time** opens a month calendar with a time box under it. Choose a day, set the time and press **Set** (Follow-up Reminders 0.9.2.1+). Changing a reminder starts the calendar on its current date and time.
 - **Other ways** – Right-click a tab and choose **Remind Me to Follow Up…**, or type "Follow up" in the `Ctrl+K` [command palette](../browser.md#command-palette).
 - **When it's due** – MSP++ shows a Windows notification and one under the bell; click either to open the ticket. Reminders that came due while MSP++ was closed go off when it next starts.
-- **Due list** – Reminders that have gone off stay at the top under **Due** until you **💤 snooze** them (15 minutes, 1 hour, 3 hours, tomorrow or a time you pick) or mark them **✓ done** (with Undo).
+- **Due list** – Reminders that have gone off stay at the top under **Due** until you **💤 snooze** them (15 minutes, 1 hour, 3 hours, tomorrow or a date and time from the calendar) or mark them **✓ done** (with Undo).
 - One reminder per ticket: setting a new time replaces the old one.
 
 ## Settings

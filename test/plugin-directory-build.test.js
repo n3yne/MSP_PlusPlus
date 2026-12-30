@@ -347,6 +347,12 @@ describe("plugins.yml", () => {
     expect(yml).toMatch(/xvfb-run -a node scripts\/smoke-test\.js/);
   });
 
+  test("uploads through the script and archives in a job of its own", () => {
+    expect(publish).toMatch(/upload-plugin-packages\.js dist-plugins --published previous\/index\.json/);
+    expect(publish).not.toMatch(/--clobber/);
+    expect(publish).toMatch(/\n {2}archive:\n(?:.*\n){1,2} {4}needs: publish\n/);
+  });
+
   test("checks the build against the published index", () => {
     expect(yml).toMatch(/build-plugin-directory\.js dist-plugins --published published-index\.json/);
   });

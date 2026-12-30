@@ -1047,6 +1047,16 @@ A directory plugin must also be left out of the app build: add `"!plugins/<id>/*
 
 Publishing is automatic. When a change to `plugins/` reaches `main`, the **Plugin directory** workflow (`.github/workflows/plugins.yml`) runs the tests, builds every directory plugin with `node scripts/build-plugin-directory.js`, and uploads the packages and `index.json` to the `plugin-directory` release, creating it the first time. It can also be run by hand from the Actions tab. Run the script locally to see what it would publish; it writes to `dist-plugins/`.
 
+#### Older versions
+
+Every package ever published stays downloadable. The newest ones are on the [`plugin-directory` release](https://github.com/n3yne/MSP_PlusPlus/releases/tag/plugin-directory). GitHub allows 1,000 files on a release, so once it has more than 500 the workflow moves the oldest to releases called `plugin-archive-1`, `plugin-archive-2` and so on (`scripts/archive-plugin-packages.js`). The packages in the current index and the newest 5 versions of each plugin never move.
+
+To go back to an older version:
+
+1. Download `<plugin>-<version>.mspplugin` from the `plugin-directory` release, or from a `plugin-archive` release.
+2. In MSP++, use **Settings → Plugins → Installed → Import Plugin File**.
+3. Tick **Stay on this version** (app 0.9.4), or the newer version is offered again.
+
 #### Undoing a bad version
 
 The app never offers a lower version, so pointing the directory back at an old package doesn't help anyone who already updated. Publish the old code under a higher version instead:
@@ -1055,7 +1065,7 @@ The app never offers a lower version, so pointing the directory back at an old p
 2. Give it a version above the bad one.
 3. Merge and publish.
 
-Until that's out, a user can go back by downloading the older package from the `plugin-directory` release, using **Import Plugin File**, and ticking **Stay on this version** (app 0.9.4).
+Until that's out, a user can go back to an [older version](#older-versions).
 
 #### Release stage
 

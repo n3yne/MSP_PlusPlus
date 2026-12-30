@@ -28,8 +28,11 @@ describe("setup picker choices", () => {
     expect([...c.selected].sort()).toEqual(["ai-features", "freshservice", "solutions-chat"]);
   });
 
-  test("leaves plugins below stable unticked even if they were in use", () => {
-    const staged = index.map((p) => (p.id === "note-backup" ? Object.assign({}, p, { stage: "beta" }) : p));
+  test("ticks beta plugins that were in use, but not alpha ones", () => {
+    const beta = index.map((p) => (p.id === "note-backup" ? Object.assign({}, p, { stage: "beta" }) : p));
+    const ticked = SetupPicker.buildChoices(beta, ["note-backup"], PluginCategories, PluginStages);
+    expect([...ticked.selected]).toEqual(["note-backup"]);
+    const staged = index.map((p) => (p.id === "note-backup" ? Object.assign({}, p, { stage: "alpha" }) : p));
     const c = SetupPicker.buildChoices(staged, ["note-backup", "solutions-chat"], PluginCategories, PluginStages);
     expect([...c.selected].sort()).toEqual(["ai-features", "freshservice", "solutions-chat"]);
     // Without the stages module (older callers), nothing changes.

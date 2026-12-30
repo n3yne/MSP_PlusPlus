@@ -861,8 +861,44 @@ document.addEventListener("DOMContentLoaded", function () {
     return ` (${Stages.info(stage).label})`;
   }
 
+  // A plugin whose new version is at a less finished stage than the one the
+  // user takes updates at (plugin-directory.js stageDropped): said once per
+  // plugin and version, so updates don't just stop.
+  function showStageDropped(state) {
+    const dropped = state && Array.isArray(state.stageDropped) ? state.stageDropped : [];
+    const current = new Map(dropped.map((p) => ["stage-dropped:" + p.id, p]));
+    // Drop notices that no longer hold (updated, pinned, a newer version).
+    for (let i = pendingNotifications.length - 1; i >= 0; i--) {
+      const n = pendingNotifications[i];
+      if (!n.type.startsWith("stage-dropped:")) continue;
+      const now = current.get(n.type);
+      if (!now || now.version !== n.key) pendingNotifications.splice(i, 1);
+    }
+    for (const p of dropped) {
+      const stored = "msp:stage-dropped:" + p.id;
+      try { if (localStorage.getItem(stored) === p.version) continue; } catch { /* tell them */ }
+      const stage = window.PluginStages.info(p.stage).label;
+      const added = addUniqueNotification({
+        id: notifNextId++,
+        type: "stage-dropped:" + p.id,
+        key: p.version,
+        title: `${p.name} v${p.version} is now ${stage}`,
+        desc: `${p.name} v${p.version} is now ${stage}, so it isn't installed automatically.`,
+        action: {
+          label: "Open Plugins",
+          kind: "callback",
+          onClick: () => window.backupAPI.openSettingsWindow({ panel: "browse" }),
+        },
+      }, "app:plugins");
+      if (added) {
+        try { localStorage.setItem(stored, p.version); } catch { /* told again next start */ }
+      }
+    }
+  }
+
   function showPluginDirectoryStatus(state) {
     showMovedPlugins(state);
+    showStageDropped(state);
     const updates = state && Array.isArray(state.updates) ? state.updates : [];
     const key = updates.map((u) => u.id + "@" + u.version).sort().join(",");
     // A dismissed notice for a different set of updates is out of date.

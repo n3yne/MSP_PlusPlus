@@ -97,6 +97,15 @@
     return normalizeStage(stage) === "stable";
   }
 
+  // True when the user picked a stage for plugin `id` itself (its Updates
+  // choice), which then is the only thing that counts for it.
+  function hasOverride(settings, id) {
+    const s = settings && typeof settings === "object" ? settings : {};
+    const overrides = s.pluginUpdateStageOverrides && typeof s.pluginUpdateStageOverrides === "object"
+      ? s.pluginUpdateStageOverrides : {};
+    return typeof id === "string" && Object.prototype.hasOwnProperty.call(overrides, id) && isStage(overrides[id]);
+  }
+
   // The lowest stage to update plugin `id` to, from settings:
   //   pluginUpdateStage           global lowest stage (default "beta")
   //   pluginUpdateStageOverrides  { "<id>": "<stage>" } per plugin; missing = global
@@ -104,9 +113,7 @@
     const s = settings && typeof settings === "object" ? settings : {};
     const overrides = s.pluginUpdateStageOverrides && typeof s.pluginUpdateStageOverrides === "object"
       ? s.pluginUpdateStageOverrides : {};
-    if (typeof id === "string" && Object.prototype.hasOwnProperty.call(overrides, id) && isStage(overrides[id])) {
-      return overrides[id];
-    }
+    if (hasOverride(s, id)) return overrides[id];
     return isStage(s.pluginUpdateStage) ? s.pluginUpdateStage : DEFAULT_UPDATE_STAGE;
   }
 
@@ -136,6 +143,7 @@
     DEPRECATED,
     isDeprecated,
     displayInfo,
+    hasOverride,
     updateStageFor,
     validOverrides,
   };

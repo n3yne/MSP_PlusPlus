@@ -1890,6 +1890,7 @@ function startPluginDirectory() {
     appVersion: electron.app.getVersion(),
     getInstalled: () => pluginManager.getPluginInfo(),
     getUpdateStage: (id) => PluginStages.updateStageFor(pluginStageSettings, id),
+    hasStageOverride: (id) => PluginStages.hasOverride(pluginStageSettings, id),
     indexUrl: override || PluginDirectory.DEFAULT_INDEX_URL,
     // net.request goes through the system proxy settings, like the tabs do.
     // Not net.fetch: in Electron 42 an odd answer from the server makes it

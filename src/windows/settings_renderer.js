@@ -1056,6 +1056,15 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  // Takes this plugin's updates at `stage` from now on, as its Updates choice does.
+  function setStageOverride(id, stage) {
+    const next = Object.assign({}, appSettings.pluginUpdateStageOverrides || {});
+    next[id] = stage;
+    appSettings.pluginUpdateStageOverrides = next;
+    saveSettings({ pluginUpdateStageOverrides: next });
+    refreshStageOverrideSelects();
+  }
+
   // ==================== Stay on this version ====================
 
   function isPinned(id) {
@@ -2448,6 +2457,14 @@ document.addEventListener("DOMContentLoaded", function () {
       btn.title = "v" + entry.version + " is " + st.label.toLowerCase() + ". Your plugins update to " +
         window.PluginStages.info(entry.updateStage).minLabel.toLowerCase() +
         ", so it isn't installed automatically. You can still install it yourself.";
+      if (entry.stageDropped) {
+        const keep = button("Keep Updating at " + st.label, "btn-secondary", function () {
+          keep.disabled = true;
+          setStageOverride(entry.id, entry.stage);
+        });
+        keep.title = "Set this plugin's Updates choice to " + st.minLabel.toLowerCase() +
+          ", so this and later versions count as updates.";
+      }
     } else if (entry.status === "update") {
       button("Update to v" + entry.version, "btn-primary", install);
     } else if (entry.status === "installed") {

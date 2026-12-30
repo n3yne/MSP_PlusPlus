@@ -35,6 +35,14 @@ describe("plugin-stages", () => {
     expect(PluginStages.updateStageFor(null, "x")).toBe("beta");
   });
 
+  test("hasOverride: only a known stage picked for that plugin", () => {
+    const settings = { pluginUpdateStageOverrides: { x: "alpha", y: "bogus" } };
+    expect(PluginStages.hasOverride(settings, "x")).toBe(true);
+    expect(PluginStages.hasOverride(settings, "y")).toBe(false);
+    expect(PluginStages.hasOverride(settings, "constructor")).toBe(false);
+    expect(PluginStages.hasOverride(null, "x")).toBe(false);
+  });
+
   test("validOverrides", () => {
     expect(PluginStages.validOverrides(undefined)).toBe(true);
     expect(PluginStages.validOverrides({})).toBe(true);

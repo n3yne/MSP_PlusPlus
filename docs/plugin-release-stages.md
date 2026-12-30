@@ -28,10 +28,13 @@ The badge shows next to the version number in **Settings → Plugins** (Installe
 - **Alpha or better**
 - **Everything (including pre-alpha)**
 
-When a new version is below your choice:
+**From MSP++ 0.9.4, a plugin also keeps updating at the stage you already run.** A new version is held back only when it is below your choice *and* less finished than the copy you have. So if you installed an Alpha plugin, you get its Alpha updates, and even on **Stable only** a Beta plugin you have gets its Beta updates. A plugin's own **Updates** choice (below) stays strict: once you pick one, only that counts.
+
+When a new version is held back:
 
 - It isn't counted in the update badge, isn't in **Update All**, doesn't get a notification, and isn't downloaded by **Install Plugin Updates Automatically**.
 - You stay on the version you have. The directory only lists each plugin's newest version, so you get the next update once a version at your stage comes out.
+- **If the plugin moved to a less finished stage** (you have it at your stage and the new version is below it), MSP++ says so once for that version, for example “ConnectWise Manage v0.9.2.0 is now Alpha, so it isn't installed automatically.” Its card in Browse then has **Keep Updating at Alpha**, which sets that plugin's **Updates** choice (0.9.4+).
 - Browse still lists it as **Below your update stage**, with a button to install it anyway.
 
 ### For one plugin
@@ -42,7 +45,7 @@ To stop one plugin updating at all, whatever the stage, use [Stay on this versio
 
 ## Installing a plugin that isn't stable
 
-You can install a plugin at any stage. **Update Plugins To** only decides which updates are offered automatically. In Browse, installing or updating to a version below stable asks you to confirm first. In the first-start plugin picker, plugins below stable start unticked, even ones you used before. Tick them if you want them.
+You can install a plugin at any stage. **Update Plugins To** only decides which updates are offered automatically. In Browse, installing or updating to a version below stable asks you to confirm first. In the first-start plugin picker, plugins you used before start ticked unless they are Alpha or Pre-alpha (before 0.9.4, unless they were below Stable). On a new install nothing is ticked.
 
 **Advanced settings** is the collapsed section at the very bottom of **Browse** (closed each time Settings opens). It holds **Update Plugins To** and **Show Deprecated Plugins**. (Before 0.8.13, **Update Plugins To** sat at the bottom of Browse on its own.)
 
@@ -57,7 +60,7 @@ Set with plugin versions 0.8.10.1 (November 2026). These versions need MSP++ 0.8
 | Alpha | [ConnectWise Manage](plugins/connectwise-manage.md), [ITFlow](plugins/itflow.md), [AI Assistant](plugins/ai-assistant.md) |
 | Deprecated | None at the moment (Solutions Chat was the first, replaced by AI Assistant; its source is gone) |
 
-With the default **Beta or better**, the alpha plugins don't update automatically. Install their updates from Browse, or set them to **Alpha or better** in their settings tabs.
+With the default **Beta or better**, an alpha plugin you have at Alpha updates automatically from MSP++ 0.9.4. If you have it at Beta or Stable, or use an earlier app, install its Alpha updates from Browse or set it to **Alpha or better** in its settings tab.
 
 **On MSP++ 0.8.10** the default is still **Stable only**, so only the plugins marked Stable (now just Bookmarks Bar) update automatically there. To keep getting updates for the others, set **Settings → Plugins → Browse → Update Plugins To** (under **Advanced settings** from 0.8.13) to **Beta or better**, or to **Alpha or better** if you want the alpha plugins too. MSP++ 0.8.9 and earlier ignore stages and update everything.
 

@@ -16,8 +16,9 @@ name: Plugin directory
 # A full app release runs this workflow again on main to let those out.
 #
 # Packages are rebuilt from scratch each time; an unchanged plugin gives the
-# same bytes, so re-uploading it changes nothing. A plugin that changed must
-# get a new version, or the build fails. Older packages stay on the release.
+# same bytes, so it isn't uploaded again. A plugin that changed must get a new
+# version, or the build fails. Old packages are never deleted: when the release
+# has more than 500 files, the oldest move to "plugin-archive-N" releases.
 #
 # Undoing a bad version: the app never offers a lower version, so publish the
 # old code again under a higher one (docs/plugins.md, "Undoing a bad version").
@@ -31,6 +32,9 @@ on:
       - "src/shared/plugin-categories.js"
       - "scripts/build-plugin-directory.js"
       - "scripts/prepare-live-app.js"
+      - "scripts/plugin-release-assets.js"
+      - "scripts/upload-plugin-packages.js"
+      - "scripts/archive-plugin-packages.js"
       - ".github/workflows/plugins.yml"
   pull_request:
     paths:
@@ -39,6 +43,9 @@ on:
       - "src/shared/plugin-categories.js"
       - "scripts/build-plugin-directory.js"
       - "scripts/prepare-live-app.js"
+      - "scripts/plugin-release-assets.js"
+      - "scripts/upload-plugin-packages.js"
+      - "scripts/archive-plugin-packages.js"
       - ".github/workflows/plugins.yml"
   # A full release, not a beta. See the after-release job.
   release:
@@ -230,6 +237,16 @@ jobs:
       contents: write
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
       - name: Download the packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -250,18 +267,76 @@ jobs:
               --notes "Plugins you can install from inside MSP++ (Settings > Plugins > Browse). This release is updated automatically by the Plugin directory workflow; it is not an app version."
           fi
 
-      # Packages first, index.json last, so the index never names a file that
-      # isn't uploaded yet.
+      # The index being replaced: the archive job keeps its packages on this
+      # release.
+      - name: Fetch the index being replaced
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir previous
+          gh release view plugin-directory --json assets --jq '.assets[].name' > asset-names.txt
+          if grep -qx index.json asset-names.txt; then
+            gh release download plugin-directory --pattern index.json --dir previous
+          fi
+
+      # Only what's new, packages first and index.json last. Replacing
+      # index.json deletes it first: if that upload fails, new runs stop at
+      # "Fetch the published index". Re-run this failed job to put it back.
       - name: Upload packages and index.json
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          shopt -s nullglob
-          packages=(dist-plugins/*.mspplugin)
-          if [ ${#packages[@]} -gt 0 ]; then
-            gh release upload plugin-directory "${packages[@]}" --clobber
-          fi
-          gh release upload plugin-directory dist-plugins/index.json --clobber
-          echo "Published ${#packages[@]} package(s):"
+          node scripts/upload-plugin-packages.js dist-plugins
           cat dist-plugins/index.json
+
+      - name: Keep the replaced index for the archive job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: previous-index
+          path: previous/
+          if-no-files-found: ignore
+          retention-days: 7
+          # So a re-run of this job can save it again.
+          overwrite: true
+
+  # A job of its own: if it fails, what was published stays published.
+  archive:
+    name: Archive old plugin packages
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-directory
+          path: dist-plugins
+
+      # Not there after the very first publish.
+      - name: Download the replaced index
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: previous-index
+          merge-multiple: true
+          path: previous
+
+      - name: Move old packages to an archive release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/archive-plugin-packages.js --index dist-plugins/index.json --previous previous/index.json

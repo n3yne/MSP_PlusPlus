@@ -129,7 +129,7 @@ function bareAddress(address) {
 //   installed  pluginManager.getPluginInfo()
 //   pending    ids waiting for a restart
 //   added      addresses of the repositories added here
-function repositoryPluginLines(details, { installed, pending, added }) {
+function repositoryPluginLines(details, { installed, pending, added, enabled = true }) {
   const here = new Set((installed || []).map((p) => p.id).concat(pending || []));
   const known = new Set((added || []).map(bareAddress));
   const toAdd = [];
@@ -141,7 +141,8 @@ function repositoryPluginLines(details, { installed, pending, added }) {
     else toAdd.push(d.name + (address ? " (" + address + ")" : ""));
   }
   const lines = [];
-  if (toAdd.length) lines.push("From another repository: add it in Settings first: " + toAdd.join(", ") + ".");
+  const addFirst = enabled ? "add it in Settings first" : "this copy of MSP++ can't add one";
+  if (toAdd.length) lines.push("From another repository: " + addFirst + ": " + toAdd.join(", ") + ".");
   if (toInstall.length) lines.push("From a repository you've added: install from Browse: " + toInstall.join(", ") + ".");
   return lines;
 }

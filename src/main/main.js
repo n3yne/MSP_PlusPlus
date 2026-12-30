@@ -28,6 +28,12 @@ const PrivateClipboard = require("./private-clipboard");
 const { createPendingImport, applyPendingImport, mergeOpenTabs } = require("./pending-import");
 const SetupRestore = require("./setup-restore");
 const { createStartRecovery } = require("./start-recovery");
+const { createRepositoryActions } = require("./repository-actions");
+
+// Plugin repositories from other developers in the Microsoft Store copy. Set
+// to false if Store certification objects: the section is then hidden there.
+const REPOSITORIES_IN_STORE = true;
+const repositoriesEnabled = () => !process.windowsStore || REPOSITORIES_IN_STORE;
 const safeFile = require("./safe-file");
 const SoundLibrary = require("./sound-library");
 const Logger = require("./logger");
@@ -1899,6 +1905,7 @@ function startPluginDirectory() {
   // A different index for development and testing only, never in a release build.
   const override = !electron.app.isPackaged && process.env.MSP_PLUGIN_DIRECTORY_URL;
   pluginDirectory = PluginDirectory.createPluginDirectory({
+    repositoriesEnabled: repositoriesEnabled(),
     userData: electron.app.getPath("userData"),
     appVersion: electron.app.getVersion(),
     getInstalled: () => pluginManager.getPluginInfo(),
@@ -2410,6 +2417,7 @@ function registerIpcHandlers() {
         installed: pluginManager.getPluginInfo(),
         pending: Object.keys(PluginDirectory.readPending(electron.app.getPath("userData")).install),
         added: pluginDirectory ? pluginDirectory.getState().repositories.map((r) => r.url) : [],
+        enabled: repositoriesEnabled(),
       }));
       dataMessages = credentialTransfer.summary(applied.keys, credentialPluginName).concat(dataMessages);
       return { success: true, restartNeeded: staged || changes.some((c) => c.installed), dataMessages };
@@ -2570,6 +2578,21 @@ function registerIpcHandlers() {
       return { success: false, error: err.message || String(err) };
     }
   });
+  // Plugin repositories: each question is a native dialog, so a plugin's page
+  // script can't answer it (repository-actions.js).
+  const repositoryActions = createRepositoryActions({
+    getDirectory: () => pluginDirectory,
+    ask: (options) => electron.dialog.showMessageBox(settingsWindow, options),
+    changed: () => broadcastPluginDirectory(pluginDirectory.getState()),
+  });
+  const repositoryHandler = (channel, run) => electron.ipcMain.handle(channel, async (event, payload) => {
+    if (!senderOk(event, channel) || !pluginDirectory) return { success: false, error: "Not available" };
+    return run(payload || {});
+  });
+  repositoryHandler("repository-add", (p) => repositoryActions.add(p.address));
+  repositoryHandler("repository-remove", (p) => repositoryActions.remove(p.id));
+  repositoryHandler("repository-accept-key", (p) => repositoryActions.acceptKey(p.id));
+  repositoryHandler("repository-install", (p) => repositoryActions.install(p.repositoryId, p.id, p.replace === true));
   electron.ipcMain.handle("plugin-cancel-pending", async (event, id) => {
     if (!fromSettingsWindow(event) || !pluginDirectory || typeof id !== "string") return { success: false };
     pluginDirectory.cancel(id);
@@ -2656,7 +2679,8 @@ function registerIpcHandlers() {
     const restore = pluginSetup.restore;
     const state = await pluginDirectory.refresh();
     if (state.error && !state.plugins.length) return { success: false, offline: true, error: state.error };
-    restore.plan = SetupRestore.planPlugins(restore.data, state.plugins, pluginManager.getPluginInfo());
+    restore.plan = SetupRestore.planPlugins(restore.data, state.plugins, pluginManager.getPluginInfo(),
+      { repositoriesEnabled: repositoriesEnabled() });
     const data = Object.entries(restore.data.pluginData).map(([id, part]) => ({ id, label: part.label }));
     return {
       success: true,

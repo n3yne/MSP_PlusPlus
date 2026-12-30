@@ -623,6 +623,8 @@ function createPluginDirectory(opts) {
     indexTimeoutMs = 20000,
     getUpdateStage = () => PluginStages.DEFAULT_UPDATE_STAGE,
     hasStageOverride = () => false,
+    // Off: added repositories are ignored and none can be added.
+    repositoriesEnabled = true,
   } = opts;
   const userAgent = "MSP-PP/" + appVersion;
 
@@ -643,8 +645,11 @@ function createPluginDirectory(opts) {
     logger,
     timeoutMs: indexTimeoutMs,
   });
-  // A repository's index, checked like MSP++'s own.
-  const parseRepositoryIndex = (json, url) => parseIndex(json, url, logger).plugins;
+  // A repository's index, checked like MSP++'s own. Its names go into native
+  // dialogs and notices, so none may add lines or reorder text.
+  const oneLine = (value) => value.replace(/[\s\p{C}]+/gu, " ").trim();
+  const parseRepositoryIndex = (json, url) => parseIndex(json, url, logger).plugins
+    .map((p) => Object.assign(p, { name: oneLine(p.name) || p.id, category: oneLine(p.category) }));
 
   async function fetchIndex() {
     const headers = { "User-Agent": userAgent, Accept: "application/json" };
@@ -756,7 +761,7 @@ function createPluginDirectory(opts) {
   // Every added repository with its plugins (x- ids, so never MSP++'s own).
   function describeRepositories(installed, pending, pins) {
     const registry = readRegistry(userData);
-    return repositories.list().map((repo) => {
+    return (repositoriesEnabled ? repositories.list() : []).map((repo) => {
       const { entries, error, fetchedAt, keyChange } = repositories.state(repo.id);
       const plugins = entries.map((e) => {
         const p = describeEntry(e, installed, pending, pins);
@@ -794,6 +799,8 @@ function createPluginDirectory(opts) {
   }
 
   function removedFrom(installed, pending, repos) {
+    // Switched off, none are listed, which isn't the same as removed.
+    if (!repositoriesEnabled) return [];
     const registry = readRegistry(userData);
     return [...installed.keys()]
       .map(id => [id, origin(id, pending, registry)])
@@ -844,6 +851,7 @@ function createPluginDirectory(opts) {
         .map(p => ({ id: p.id, name: p.name, version: p.version, stage: p.stage, installedVersion: p.installedVersion })),
       pinned: pins,
       repositories: repos,
+      repositoriesEnabled,
       // Installed from a repository that isn't added any more: kept, not updated.
       fromRemovedRepositories: removedFrom(installed, pending, repos),
       // Not from a repository whose key has changed, until that's accepted.
@@ -1136,8 +1144,25 @@ function createPluginDirectory(opts) {
   // Installs or updates a repository's plugin, with what it needs from the same
   // repository or MSP++'s directory. A copy installed from somewhere else is
   // only replaced when the user said so (replace).
-  async function installFromRepository(repoId, id, { replace = false } = {}) {
+  async function installFromRepository(repoId, id, { replace = false, expect } = {}) {
     const failed = (error) => ({ success: false, staged: [], error });
+    const planned = await planRepositoryInstall(repoId, id, { replace });
+    if (planned.error) return failed(planned.error);
+    // What the user was asked about, when they were.
+    if (expect && planKey(planned.items) !== expect) {
+      return failed(`${planned.repository.name} changed. Try again.`);
+    }
+    return stagePlan([id], planned.plan, false, replace === true ? id : "");
+  }
+
+  const planKey = (items) => items.map((i) => `${i.id}@${i.version}#${i.sha256}`).join(",");
+
+  // What installFromRepository would stage, saving nothing: { error } or
+  // { repository: { id, name, url }, plugin, items, key, plan }. items:
+  // { id, name, version, sha256, stage, deprecated, repository (false: MSP++'s
+  // directory), isNew (nothing from this repository is installed under the id) }.
+  async function planRepositoryInstall(repoId, id, { replace = false } = {}) {
+    const failed = (error) => ({ error });
     if (typeof id !== "string" || !ID_PATTERN.test(id)) return failed("Invalid plugin id");
     if (!index.plugins.length) await refresh();
     const state = getState();
@@ -1154,7 +1179,28 @@ function createPluginDirectory(opts) {
       plugins: index.plugins, installed: installedMap(), pending: readPending(userData), pins: readPins(userData),
     });
     context.plugins = context.plugins.map(p => (p.repositoryId === repo.id ? Object.assign({}, p, { repository: from }) : p));
-    return stagePlan([id], planInstall([id], context, false), false, replace === true ? id : "");
+    const plan = planInstall([id], context, false);
+    if (plan.missing.length) return failed(`Not in the plugin directory: ${plan.missing.join(", ")}`);
+    const installed = installedMap();
+    const registry = readRegistry(userData);
+    const pending = readPending(userData);
+    const items = plan.order.map((e) => ({
+      id: e.id,
+      name: e.name,
+      version: e.version,
+      sha256: e.sha256,
+      stage: e.stage,
+      deprecated: e.deprecated === true,
+      repository: Boolean(e.repository),
+      isNew: !(installed.has(e.id) && fromRepository(origin(e.id, pending, registry), repo)),
+    }));
+    return {
+      repository: { id: repo.id, name: repo.name, url: repo.url },
+      plugin: { id: plugin.id, name: plugin.name, replaces: plugin.status === "elsewhere" },
+      items,
+      key: planKey(items),
+      plan,
+    };
   }
 
   // Forgets a repository. Its plugins stay, without updates; a download from it
@@ -1252,11 +1298,16 @@ function createPluginDirectory(opts) {
     getState,
     install,
     updateAll,
-    previewRepository: (address) => repositories.preview(address, parseRepositoryIndex),
+    previewRepository: async (address) => {
+      if (!repositoriesEnabled) throw new Error("Plugin repositories aren't available in this copy of MSP++");
+      return repositories.preview(address, parseRepositoryIndex);
+    },
     addRepository: (token) => repositories.add(token),
     removeRepository,
     acceptRepositoryKey,
-    refreshRepositories: (onChange) => repositories.refresh(parseRepositoryIndex, onChange),
+    refreshRepositories: (onChange) => (repositoriesEnabled
+      ? repositories.refresh(parseRepositoryIndex, onChange) : Promise.resolve()),
+    planRepositoryInstall,
     installFromRepository,
     repositorySources,
     importPackage,

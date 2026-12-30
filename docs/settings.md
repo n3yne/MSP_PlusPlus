@@ -197,6 +197,10 @@ Sign-ins to sites and Microsoft 365 are never in the file.
 
 Every plugin has an **Enabled** switch at the top of its settings tab. Plugin changes need a restart; Settings shows **Restart Now**.
 
+## Plugin repositories
+
+*App 0.9.4+.* **Plugins → Browse → Repositories** adds and removes other developers' plugin repositories. They can do anything MSP++ can, so only add ones you trust: see [Plugin repositories](plugin-repositories.md).
+
 ## Window
 
 The main window reopens at its last size and position, checked against your connected screens so it never opens off-screen.

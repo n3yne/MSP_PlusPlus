@@ -2488,6 +2488,15 @@ body[data-theme="light"] .downloads-panel {
   color: #3498db;
 }
 
+.plugin-badge-thirdparty {
+  background: rgba(127, 140, 141, 0.25);
+  color: var(--text-muted);
+}
+
+.plugin-repositories { margin: 16px 0; }
+.plugin-repositories input[type="text"] { flex: 1; min-width: 200px; }
+.plugin-repository-error { color: #e74c3c; }
+
 .plugin-badge-user {
   background: rgba(46, 204, 113, 0.2);
   color: #2ecc71;

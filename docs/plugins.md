@@ -1046,7 +1046,7 @@ Plugin source stays in `plugins/` in this repo, tested like every other plugin. 
 | `"changelog"` | What this version changed. Required for a new plugin and every new version. See [Change notes](#change-notes). |
 | `"stage"` | How finished this version is: `pre-alpha`, `alpha`, `beta`, `rc` or `stable` (default). Users aren't offered updates below their chosen stage automatically (default "Beta or better"). See [Plugin release stages](plugin-release-stages.md). |
 
-Ids starting with `x-` are kept for other developers' plugin repositories, and the build refuses them here. To publish from your own repository, start from [the repository template](plugin-repository-template/README.md).
+Ids starting with `x-` are kept for other developers' plugin repositories, and the build refuses them here. To publish from your own repository, start from [the repository template](plugin-repository-template/README.md). [Plugin repositories](plugin-repositories.md) says how users add one and which parts of the plugin API you can rely on.
 
 A directory plugin must also be left out of the app build: add `"!plugins/<id>/**"` to `build.files` in `package.json` (a test checks the list matches).
 

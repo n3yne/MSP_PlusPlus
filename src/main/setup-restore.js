@@ -18,7 +18,7 @@ function isSite(p) {
 //   backup     parseSettingsExport().data
 //   directory  pluginDirectory.getState().plugins
 //   installed  pluginManager.getPluginInfo()
-function planPlugins(backup, directory, installed) {
+function planPlugins(backup, directory, installed, { repositoriesEnabled = true } = {}) {
   const byId = new Map((directory || []).map((p) => [p.id, p]));
   const here = new Set((installed || []).map((p) => p.id));
   const details = (backup && backup.pluginDetails) || {};
@@ -57,6 +57,7 @@ function planPlugins(backup, directory, installed) {
       enabled: states[id] !== false,
       source: saved.source || "",
       repository: saved.repository || null,
+      repositoriesOff: !repositoriesEnabled,
       status,
     };
   });

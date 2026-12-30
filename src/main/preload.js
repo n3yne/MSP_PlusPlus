@@ -129,6 +129,11 @@ contextBridge.exposeInMainWorld("backupAPI", {
   checkPluginDirectory: () => ipcRenderer.invoke("plugin-directory-check"),
   installFromDirectory: (ids) => ipcRenderer.invoke("plugin-directory-install", ids),
   updateAllPlugins: () => ipcRenderer.invoke("plugin-directory-update-all"),
+  addRepository: (address) => ipcRenderer.invoke("repository-add", { address }),
+  removeRepository: (id) => ipcRenderer.invoke("repository-remove", { id }),
+  acceptRepositoryKey: (id) => ipcRenderer.invoke("repository-accept-key", { id }),
+  installFromRepository: (repositoryId, id, replace) =>
+    ipcRenderer.invoke("repository-install", { repositoryId, id, replace: replace === true }),
   dismissMovedPlugins: (ids) => ipcRenderer.invoke("plugin-directory-dismiss-moved", ids),
   onPluginDirectoryStatus: (callback) =>
     onIpc("plugin-directory-status", (event, state) => callback(state)),

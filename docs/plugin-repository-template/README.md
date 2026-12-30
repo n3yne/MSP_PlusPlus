@@ -2,7 +2,7 @@
 
 Copy this folder into a new GitHub repository to publish your own MSP++ plugins.
 
-Adding a repository inside MSP++ comes in a later version of the app. Until then you can build and publish, but nobody can add it yet. A plugin can also be installed by hand: download its `.mspplugin` file and use **Settings → Plugins → Installed → Import Plugin File**.
+Users add it in MSP++ 0.9.4 or newer under **Settings → Plugins → Browse → Repositories**, with your repository's `owner/repo`. See [Plugin repositories](https://github.com/n3yne/MSP_PlusPlus/blob/main/docs/plugin-repositories.md).
 
 ## Set up
 

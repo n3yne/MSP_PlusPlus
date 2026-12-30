@@ -88,6 +88,10 @@
     for (const r of Array.isArray(rows) ? rows : []) {
       if (r.status === "installed") {
         here.push(r.name);
+      } else if (r.status === "repository") {
+        const address = r.repository && r.repository.address;
+        unavailable.push({ name: r.name, reason: "from another repository: add it in Settings first" +
+          (address ? " (" + address + ")" : "") });
       } else if (r.status === "missing") {
         unavailable.push({ name: r.name, reason: r.source === "imported"
           ? "it was added from a file, so add it again by hand"

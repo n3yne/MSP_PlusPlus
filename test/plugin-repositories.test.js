@@ -427,6 +427,8 @@ describe("installing from a repository", () => {
     expect(state.fromRemovedRepositories).toEqual([{ id: "x-one", repositoryName: "Dev" }]);
     expect(state.pending.install).toEqual([]);
     expect(env.installed.map((p) => p.id)).toEqual(["x-one"]);
+    // A backup still knows where it came from.
+    expect(env.dir.repositorySources()).toEqual({ "x-one": { name: "Dev", address: A + "repository.json" } });
     await env.add(A);
     expect(status(env, "x-one")).toBe("installed");
     expect(env.dir.getState().fromRemovedRepositories).toEqual([]);

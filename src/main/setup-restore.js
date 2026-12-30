@@ -13,7 +13,8 @@ function isSite(p) {
 //     minAppVersion, enabled, status }
 // status: "available" (in the directory), "replaced" (deprecated: its
 // replacement is installed instead), "installed" (already here), "incompatible"
-// (needs a newer MSP++) or "missing" (not in the directory).
+// (needs a newer MSP++), "missing" (not in the directory) or "repository" (from
+// another developer's repository, which a backup never adds or installs from).
 //   backup     parseSettingsExport().data
 //   directory  pluginDirectory.getState().plugins
 //   installed  pluginManager.getPluginInfo()
@@ -30,7 +31,10 @@ function planPlugins(backup, directory, installed) {
     let installId = id;
     let replacedName = "";
     if (here.has(id)) status = "installed";
-    else if (!entry) status = "missing";
+    else if (saved.source === "repository") {
+      status = "repository";
+      entry = undefined;
+    } else if (!entry) status = "missing";
     else if (entry.deprecated && entry.replacedBy && (byId.has(entry.replacedBy) || here.has(entry.replacedBy))) {
       replacedName = entry.name;
       installId = entry.replacedBy;
@@ -52,6 +56,7 @@ function planPlugins(backup, directory, installed) {
       minAppVersion: (entry && entry.minAppVersion) || "",
       enabled: states[id] !== false,
       source: saved.source || "",
+      repository: saved.repository || null,
       status,
     };
   });

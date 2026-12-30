@@ -70,7 +70,11 @@ function text(value, max) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-// { [id]: { name, version, source, hasKey } }, known fields only.
+function oneLine(value, max) {
+  return text(value, max).replace(/[\s\p{C}]+/gu, " ");
+}
+
+// { [id]: { name, version, source, hasKey, repository? } }, known fields only.
 function cleanPluginDetails(details) {
   const out = {};
   for (const [id, d] of Object.entries(isPlainObject(details) ? details : {})) {
@@ -81,13 +85,18 @@ function cleanPluginDetails(details) {
       source: PLUGIN_SOURCES.has(d.source) ? d.source : "",
       hasKey: d.hasKey === true,
     };
+    // Where to add it from again. Shown on the restore screen, never added.
+    if (out[id].source === "repository" && isPlainObject(d.repository)) {
+      out[id].repository = { name: oneLine(d.repository.name, 80), address: oneLine(d.repository.address, 500) };
+    }
   }
   return out;
 }
 
 // pluginDetails for the installed plugins. plugins: pluginManager.getPluginInfo().
 // Only whether a key is saved is recorded, never the key.
-function describePlugins(rawSettings, plugins, credentialFields) {
+// repositories: pluginDirectory.repositorySources().
+function describePlugins(rawSettings, plugins, credentialFields, repositories = {}) {
   const raw = isPlainObject(rawSettings) ? rawSettings : {};
   const details = {};
   for (const p of plugins || []) {
@@ -95,9 +104,18 @@ function describePlugins(rawSettings, plugins, credentialFields) {
     const own = new Set(p.credentials || []);
     const hasKey = (credentialFields || []).some((c) => own.has(c.plain) &&
       typeof raw[c.encrypted] === "string" && raw[c.encrypted] !== "");
-    details[p.id] = { name: p.name, version: p.version, source: p.source, hasKey };
+    details[p.id] = { name: p.name, version: p.version, source: p.source, hasKey, repository: repositories[p.id] };
   }
   return cleanPluginDetails(details);
+}
+
+// The backup's repository plugins that aren't installed here, as "Name
+// (address)", for Import Settings to mention. It never installs them.
+function missingFromRepositories(details, installed) {
+  const here = new Set((installed || []).map((p) => p.id));
+  return Object.entries(details || {})
+    .filter(([id, d]) => d.source === "repository" && !here.has(id))
+    .map(([, d]) => d.name + (d.repository && d.repository.address ? " (" + d.repository.address + ")" : ""));
 }
 
 const TOKEN_PARAMS = ["access_token", "id_token", "code"];
@@ -206,7 +224,7 @@ function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion,
     settings,
     plugins: pluginStates,
   };
-  const details = describePlugins(rawSettings, plugins, credentialFields);
+  const details = describePlugins(rawSettings, plugins, credentialFields, extras.repositories);
   if (Object.keys(details).length) out.pluginDetails = details;
   const openTabs = cleanOpenTabs(extras.openTabs);
   if (openTabs.length) out.openTabs = openTabs;
@@ -377,6 +395,7 @@ module.exports = {
   buildSettingsExport,
   parseSettingsExport,
   describePlugins,
+  missingFromRepositories,
   cleanOpenTabs,
   cleanSounds,
   cleanPluginData,

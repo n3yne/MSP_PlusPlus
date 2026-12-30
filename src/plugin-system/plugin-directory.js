@@ -399,6 +399,7 @@ function applyPending(userData, logger = console) {
           repository: info.repository,
           repositoryKey: String(info.repositoryKey || ""),
           repositoryName: String(info.repositoryName || ""),
+          repositoryUrl: String(info.repositoryUrl || ""),
           requires: Array.isArray(info.requires) ? info.requires : [],
         });
       }
@@ -779,6 +780,19 @@ function createPluginDirectory(opts) {
     });
   }
 
+  // { [plugin id]: { name, address } } for plugins installed from a repository,
+  // for backups. The address is the one used now, or at install once removed.
+  function repositorySources() {
+    const added = repositories.list();
+    return Object.fromEntries(Object.entries(readRegistry(userData))
+      .filter(([, info]) => info.source === "repository")
+      .map(([id, info]) => {
+        const repo = added.find(r => fromRepository(info, r));
+        return [id, { name: repo ? repo.name : info.repositoryName || "",
+          address: repo ? repo.url : info.repositoryUrl || "" }];
+      }));
+  }
+
   function removedFrom(installed, pending, repos) {
     const registry = readRegistry(userData);
     return [...installed.keys()]
@@ -1011,7 +1025,8 @@ function createPluginDirectory(opts) {
     }
     const repo = entry.repository ? checkStillAllowed(entry, replaceId) : null;
     stagePackage(userData, files, manifest, repo ? "repository" : "directory", entry.sha256, repo
-      ? { repository: repo.id, repositoryKey: repo.fingerprint, repositoryName: repo.name, requires: entry.requires }
+      ? { repository: repo.id, repositoryKey: repo.fingerprint, repositoryName: repo.name,
+          repositoryUrl: repo.url, requires: entry.requires }
       : {});
     return { id: entry.id, name: entry.name, version: entry.version };
   }
@@ -1243,6 +1258,7 @@ function createPluginDirectory(opts) {
     acceptRepositoryKey,
     refreshRepositories: (onChange) => repositories.refresh(parseRepositoryIndex, onChange),
     installFromRepository,
+    repositorySources,
     importPackage,
     remove,
     cancel: (id) => cancelPending(userData, id),

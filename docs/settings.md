@@ -176,7 +176,7 @@ If a ticked item couldn't be put in the file, the line under the button names it
 
 Importing adds this data to what's on the PC and keeps the PC's own copy where both have one. The exception is size limits: the oldest unpinned recent tickets (past 200) and time log entries (past 5,000) make room. Timers, reminders, recent tickets, the tab tree, notifications, chats and open tabs are added when MSP++ restarts.
 
-**On a new PC** (app 0.9.2+), pick **Import settings from backup…** on [Choose your plugins](getting-started.md#first-start-choose-your-plugins). It also installs the plugins that were installed when you exported. It gets the current version of each from the plugin directory; one added from a file has to be added again by hand. Backups made before 0.9.2 work too, but hold none of the new data.
+**On a new PC** (app 0.9.2+), pick **Import settings from backup…** on [Choose your plugins](getting-started.md#first-start-choose-your-plugins). It also installs the plugins that were installed when you exported. It gets the current version of each from the plugin directory; one added from a file has to be added again by hand. One from another developer's repository isn't installed (app 0.9.4+): the screen names it and the repository's address. A backup never adds a repository. Backups made before 0.9.2 work too, but hold none of the new data.
 
 Sign-ins to sites and Microsoft 365 are never in the file.
 

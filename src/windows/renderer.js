@@ -968,6 +968,28 @@ document.addEventListener("DOMContentLoaded", function () {
     updateNotificationsBadge();
   }
 
+  // After two failed starts, other developers' plugins sit this one out.
+  function showSkippedPlugins(plugins) {
+    const names = (Array.isArray(plugins) ? plugins : []).filter((p) => p.skipped).map((p) => p.name);
+    if (!names.length) return;
+    addUniqueNotification({
+      id: notifNextId++,
+      type: "plugins-skipped",
+      key: names.join(","),
+      title: "Some Plugins Weren't Started",
+      desc: `MSP++ didn't start properly twice in a row, so ${names.join(", ")} ${names.length === 1 ? "was" : "were"} ` +
+        "skipped this time. They'll start again next time unless you turn them off or remove them.",
+      action: {
+        label: "Installed Plugins",
+        kind: "callback",
+        onClick: () => window.backupAPI.openSettingsWindow({ panel: "plugins" }),
+      },
+    }, "app:plugins");
+    renderNotifications();
+    updateNotificationsBadge();
+  }
+
+  window.backupAPI.getPluginInfo().then(showSkippedPlugins);
   window.backupAPI.onPluginDirectoryStatus(showPluginDirectoryStatus);
   // Moved plugins are known right after startup, before the first directory check.
   setTimeout(() => {

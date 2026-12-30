@@ -46,6 +46,10 @@ Problems with one plugin are also covered on that plugin's page, under **Limits 
 - **A plugin change didn't take effect** – Plugins load at start-up. Click **Restart Now** in Settings.
 - **Windows notifications don't appear** – Check that notifications are on for MSP++ in Windows Settings → System → Notifications. Notifications under the bell show either way.
 
+## MSP++ says some plugins weren't started
+
+From app 0.9.4, when MSP++ doesn't finish starting twice in a row (it crashed, hung or was closed by force), the next start skips plugins that came from a repository or a file, so you can get to **Settings → Plugins**. Turn off or remove the one causing it. They aren't turned off for you, and start again the time after. A PC that shuts down just after MSP++ starts, twice running, has the same effect.
+
 ## Reporting a problem
 
 From MSP++ 0.8.13, click **Copy Diagnostics** in Settings → Backup & Help → Troubleshooting (or **Help → Copy Diagnostics**) and paste the result into your message or GitHub issue. It copies:

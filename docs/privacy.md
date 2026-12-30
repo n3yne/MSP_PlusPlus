@@ -2,7 +2,7 @@
 
 [Docs home](README.md) › Privacy policy
 
-*Last updated: December 27, 2026. Applies to MSP++ 0.8.9 and later, including the Microsoft Store version.*
+*Last updated: December 30, 2026. Applies to MSP++ 0.8.9 and later, including the Microsoft Store version.*
 
 MSP++ is a free, open-source desktop app published by Esscey (GitHub: [n3yne](https://github.com/n3yne)). This page explains what information MSP++ handles and where it goes.
 
@@ -39,13 +39,14 @@ MSP++ only connects to:
 - **AI services you set up**, if you use an AI plugin: Hatz AI, OpenAI, Anthropic, Azure OpenAI, Microsoft 365 Copilot or the Copilot website. When you ask for a summary, a suggested note or a chat answer, the text you send and the ticket details needed for it go to that service under your own account. In the AI Assistant that includes any files or pictures you attach to a question. **Sort with AI** in [Work Queue](plugins/work-queue.md) sends your open tickets' numbers, subjects, priority, urgency, status, dates and, unless you turn it off, the start of each description, only when you click it. With the AI Assistant's optional **web search** turned on (off by default), the AI may also send short search words to the web: with Azure OpenAI MSP++ sends only the words (cleaned of emails, IP addresses and long numbers) to Azure's web search, and with Microsoft 365 Copilot and the Copilot website Copilot sends its own search words to Bing, outside Microsoft 365's enterprise data protection terms. Nothing goes to an AI service until you set one up and use it. Their own privacy policies apply.
 - **Microsoft sign-in pages**, on Windows with **Use Windows Device Sign-On** on. MSP++ asks Windows for a short-lived proof that the PC is registered with your organisation and sends it only to Microsoft's sign-in pages, the same way Microsoft Edge does. You can turn this off in Settings → Sign-In & Permissions.
 - **GitHub**, to download plugins from the MSP++ plugin directory and, outside the Microsoft Store version, to check for app updates. GitHub sees a normal download request (such as your IP address). MSP++ sends no personal information with it.
+- **Plugin repositories you add** (app 0.9.4+), from other developers. MSP++ asks each one's host for its list of plugins and downloads from it, so the host sees those requests (such as your IP address).
 - **Microsoft Store** (Store version only). MSP++ asks Windows' Store service whether there is a newer version, at startup and every 6 hours. Windows handles the request with the Store account signed in on the PC; MSP++ sends no information of its own.
 
 MSP++ doesn't sell, rent or share your information with anyone else, and doesn't use it for advertising.
 
 ## Plugins
 
-Features in MSP++ come from plugins in the MSP++ plugin directory, published by the same developer and covered by this policy. If you install a plugin from somewhere else, that plugin's author is responsible for what it does.
+Features in MSP++ come from plugins in the MSP++ plugin directory, published by the same developer and covered by this policy. If you install a plugin from somewhere else, including a plugin repository you add, that plugin's developer is responsible for what it does.
 
 ## Children
 

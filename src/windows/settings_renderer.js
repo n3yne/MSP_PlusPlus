@@ -2534,6 +2534,14 @@ document.addEventListener("DOMContentLoaded", function () {
     metaEl.textContent = meta.join(" · ");
     if (entry.changelog) metaEl.title = entry.changelog;
     info.appendChild(metaEl);
+    function note(text) {
+      const el = document.createElement("div");
+      el.className = "plugin-item-note";
+      el.textContent = text;
+      info.appendChild(el);
+    }
+    if (entry.status === "update" && entry.changelog) note("What's new: " + entry.changelog);
+    if (entry.blockedReason && !entry.pinned) note(entry.blockedReason);
     if (entry.installedVersion && entry.installedSource !== "bundled" && entry.pendingAction !== "remove") {
       info.appendChild(buildPinToggle(entry.id, entry.name));
     }

@@ -39,6 +39,7 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const MAX_INDEX_BYTES = 1024 * 1024;
 const MAX_INDEX_ENTRIES = 500;
 const MAX_REQUIRES = 10;
+const MAX_MIN_PLUGIN_VERSIONS = 10;
 
 const INSTALLED_DIR = "installed-plugins";
 const PENDING_DIR = ".pending";
@@ -82,8 +83,28 @@ function parseSensitive(list) {
   return out;
 }
 
-// Package URLs are resolved against the index URL and must stay inside the same
-// release folder.
+// An entry's "minPluginVersions": { "<other plugin id>": "<version>" }, checked.
+function parseMinPluginVersions(value, ownId) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value)
+    .filter(([id, v]) => ID_PATTERN.test(id) && id !== ownId && typeof v === "string" && VERSION_PATTERN.test(v))
+    .slice(0, MAX_MIN_PLUGIN_VERSIONS));
+}
+
+// Whether a package address (already resolved against the index URL) may be
+// downloaded. The released index can point at any https host, because the
+// download has to match the index's size and SHA-256 whoever serves it. A
+// development file: index can only name files in its own folder.
+function allowedPackageUrl(url, indexUrl) {
+  if (url.includes("#")) return false;
+  const parsed = new URL(url);
+  if (indexUrl.startsWith("file:")) {
+    return url.startsWith(indexUrl.slice(0, indexUrl.lastIndexOf("/") + 1)) && !url.includes("?");
+  }
+  return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+}
+
+// Package URLs are resolved against the index URL (see allowedPackageUrl).
 function parseIndex(json, indexUrl, logger = console) {
   if (!json || typeof json !== "object" || !Array.isArray(json.plugins)) {
     throw new Error("The plugin directory's index isn't in the expected format");
@@ -106,7 +127,7 @@ function parseIndex(json, indexUrl, logger = console) {
     try {
       url = new URL(String(e.url || ""), base).href;
     } catch { problem("invalid url"); continue; }
-    if (!url.startsWith(base) || url.includes("?") || url.includes("#")) { problem("url outside the directory"); continue; }
+    if (!allowedPackageUrl(url, indexUrl)) { problem("url not allowed"); continue; }
     const requires = Array.isArray(e.requires)
       ? e.requires.filter(r => typeof r === "string" && ID_PATTERN.test(r) && r !== e.id).slice(0, MAX_REQUIRES)
       : [];
@@ -119,6 +140,7 @@ function parseIndex(json, indexUrl, logger = console) {
       version: e.version,
       minAppVersion: e.minAppVersion || "",
       requires,
+      minPluginVersions: parseMinPluginVersions(e.minPluginVersions, e.id),
       url,
       sha256: e.sha256.toLowerCase(),
       size: e.size,
@@ -693,15 +715,25 @@ function createPluginDirectory(opts) {
         pendingVersion: pending.install[e.id] ? pending.install[e.id].version || "" : "",
       });
     });
+    // An update that would have to bring along a plugin that's pinned or held
+    // back isn't automatic either; its card says why.
+    const context = { plugins, installed, pending, pins };
+    for (const p of plugins) {
+      const blocked = p.status === "update" && !p.pendingAction
+        ? planInstall([p.id], context, true).blocked[0] : null;
+      p.blockedReason = blocked ? blocked.message : "";
+    }
     // A plugin set to stay on its version isn't counted, announced or
     // installed automatically; "Update Anyway" installs it by id.
-    const updates = plugins.filter(p => p.status === "update" && !p.pendingAction && !p.belowUpdateStage && !p.pinned);
+    const updates = plugins.filter(p => p.status === "update" && !p.pendingAction && !p.belowUpdateStage && !p.pinned &&
+      !p.blockedReason);
     return {
       indexUrl,
       fetchedAt,
       error: lastError,
       plugins,
-      updates: updates.map(p => ({ id: p.id, name: p.name, version: p.version, installedVersion: p.installedVersion, stage: p.stage })),
+      updates: updates.map(p => Object.assign({ id: p.id, name: p.name, version: p.version, installedVersion: p.installedVersion, stage: p.stage },
+        p.changelog ? { changelog: p.changelog } : {})),
       // Updates waiting for a version at the user's update stage.
       heldBack: plugins.filter(p => p.belowUpdateStage && !p.pendingAction && !p.pinned)
         .map(p => ({ id: p.id, name: p.name, version: p.version, stage: p.stage, installedVersion: p.installedVersion, updateStage: p.updateStage })),
@@ -733,31 +765,104 @@ function createPluginDirectory(opts) {
     moved = moved.filter(m => !done.includes(m.id));
   }
 
-  // The ids to install for `ids`, with everything they require, in an order where
-  // requirements come first. Already-installed requirements are left out.
-  function resolveInstallSet(ids) {
-    const byId = new Map(index.plugins.map(p => [p.id, p]));
-    const installed = installedMap();
-    const pending = readPending(userData);
+  // The version of a plugin that will be there after the next start, or null.
+  function versionAfterRestart(id, installed, pending) {
+    if (pending.remove[id]) return null;
+    if (pending.install[id]) return pending.install[id].version || "";
+    return installed.has(id) ? installed.get(id).version || "" : null;
+  }
+
+  // The [id, version] pairs of an entry's minPluginVersions that the copy of the
+  // other plugin (installed, or waiting for restart) is too old for. A plugin
+  // that isn't installed is never too old: minPluginVersions doesn't install it.
+  function tooOld(entry, installed, pending) {
+    return Object.entries(entry.minPluginVersions).filter(([id, min]) => {
+      const have = versionAfterRestart(id, installed, pending);
+      return have !== null && compareVersions(have, min) < 0;
+    });
+  }
+
+  // What installing `ids` takes. `context` is { plugins (index entries; with
+  // getState's fields when automatic), installed, pending, pins }. With
+  // `automatic`, nothing pinned or below the user's update stage is brought along.
+  // Returns { order (entries, requirements first), missing (ids not in the
+  // directory), blocked: [{ id (requested), message }] }.
+  function planInstall(ids, { plugins, installed, pending, pins }, automatic) {
+    const byId = new Map(plugins.map(p => [p.id, p]));
     const order = [];
     const visiting = new Set();
     const missing = [];
-    function visit(id, isRequirement) {
-      if (order.includes(id) || visiting.has(id)) return;
-      if (isRequirement && (installed.has(id) || pending.install[id]) && !pending.remove[id]) return;
-      const entry = byId.get(id);
-      if (!entry) { missing.push(id); return; }
-      visiting.add(id);
-      for (const r of entry.requires) visit(r, true);
-      visiting.delete(id);
-      order.push(id);
+
+    // Why `dep` can't be brought up to `min` for `entry`, or "".
+    function refusal(entry, depId, min) {
+      const dep = byId.get(depId);
+      const have = versionAfterRestart(depId, installed, pending);
+      const name = dep ? dep.name : (installed.get(depId) || {}).name || depId;
+      const needs = `${entry.name} needs ${name} ${min} or later`;
+      // Asked for by name as well: the user's own choice, pinned or not.
+      const asked = ids.includes(depId);
+      if (pins.includes(depId) && !asked) return `${needs}, but it’s set to stay on ${have}.`;
+      if (!dep || compareVersions(dep.version, min) < 0) return `${needs}, which isn’t in the plugin directory.`;
+      if (dep.minAppVersion && compareVersions(appVersion, dep.minAppVersion) < 0) {
+        return `${needs}, which needs MSP++ ${dep.minAppVersion}.`;
+      }
+      if (automatic && !asked) {
+        const staged = pending.install[depId];
+        if (staged && staged.source === "imported") return `${needs}, but version ${have} you imported is waiting for restart.`;
+        if (dep.belowUpdateStage) {
+          return `${needs}, which is below your update stage. Updating ${entry.name} yourself updates ${name} too.`;
+        }
+      }
+      return "";
     }
-    for (const id of ids) visit(id, false);
-    return { order: order.map(id => byId.get(id)), missing };
+
+    // Adds `id` and what it needs to `order`. Returns "" or why it can't be.
+    function visit(id, isRequirement) {
+      if (order.includes(id) || visiting.has(id)) return "";
+      if (isRequirement && (installed.has(id) || pending.install[id]) && !pending.remove[id]) return "";
+      const entry = byId.get(id);
+      if (!entry) { missing.push(id); return ""; }
+      const stale = tooOld(entry, installed, pending);
+      for (const [depId, min] of stale) {
+        const why = refusal(entry, depId, min);
+        if (why) return why;
+      }
+      visiting.add(id);
+      let why = "";
+      for (const [depId] of stale) why = why || visit(depId, false);
+      for (const r of entry.requires) why = why || visit(r, true);
+      visiting.delete(id);
+      if (!why) order.push(id);
+      return why;
+    }
+
+    const blocked = [];
+    for (const id of ids) {
+      const before = order.length;
+      const message = visit(id, false);
+      if (message) {
+        order.length = before;
+        blocked.push({ id, message });
+      }
+    }
+    return { order: order.map(id => byId.get(id)), missing, blocked };
+  }
+
+  // The ids to install for `ids`, with everything they require, in an order where
+  // requirements come first. Already-installed requirements are left out, unless
+  // they're older than minPluginVersions asks for.
+  function resolveInstallSet(ids, { automatic = false } = {}) {
+    return planInstall(ids, {
+      plugins: automatic ? getState().plugins : index.plugins,
+      installed: installedMap(),
+      pending: readPending(userData),
+      pins: readPins(userData),
+    }, automatic);
   }
 
   async function download(entry) {
-    const resp = await fetchImpl(entry.url, { headers: { "User-Agent": userAgent } });
+    // No cookies: a package can live on any host (allowedPackageUrl).
+    const resp = await fetchImpl(entry.url, { headers: { "User-Agent": userAgent }, credentials: "omit" });
     if (!resp.ok) throw new Error(`Download of ${entry.name} failed (error ${resp.status})`);
     const mismatch = `${entry.name} didn't match the directory's checksum, so it wasn't installed`;
     // entry.size is at most MAX_PACKAGE_BYTES (parseIndex); a longer download can't match.
@@ -798,14 +903,15 @@ function createPluginDirectory(opts) {
       return { success: false, staged: [], error: "Invalid plugin id" };
     }
     if (!index.plugins.length) await refresh();
-    const { order, missing } = resolveInstallSet(ids);
+    // respectPins marks an automatic install (updateAll).
+    const { order, missing, blocked } = resolveInstallSet(ids, { automatic: respectPins });
     if (missing.length) {
       return { success: false, staged: [], error: `Not in the plugin directory: ${missing.join(", ")}` };
     }
     // One failure doesn't stop the rest: each plugin is staged on its own, and
     // the ones that failed are named so they can be tried again.
     const staged = [];
-    const errors = [];
+    const errors = blocked.slice();
     for (const entry of order) {
       const needs = entry.requires.filter(r => errors.some(e => e.id === r));
       if (needs.length) {
@@ -817,6 +923,23 @@ function createPluginDirectory(opts) {
         if (done) staged.push(done);
       } catch (err) {
         errors.push({ id: entry.id, message: err.message || String(err) });
+      }
+    }
+    // A plugin whose minimum for another one still isn't met (that one failed to
+    // download, or was pinned meanwhile) is taken back out. Repeated, because two
+    // plugins can name each other.
+    for (let again = true; again;) {
+      again = false;
+      for (const done of staged.slice()) {
+        const entry = order.find(e => e.id === done.id);
+        const [unmet] = tooOld(entry, installedMap(), readPending(userData));
+        if (!unmet) continue;
+        cancelPending(userData, done.id);
+        staged.splice(staged.indexOf(done), 1);
+        const other = order.find(e => e.id === unmet[0]);
+        errors.push({ id: done.id, message:
+          `${entry.name} wasn't installed because it needs ${other ? other.name : unmet[0]} ${unmet[1]} or later` });
+        again = true;
       }
     }
     if (errors.length) {

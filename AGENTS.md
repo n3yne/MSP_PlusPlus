@@ -37,6 +37,7 @@ MSP++ is an Electron desktop browser (Windows first) for MSP and ticketing web a
 
 - App: stay on **0.9.x** and bump the patch number (1.0 is not near). `package.json`, `package-lock.json` (top two entries) and bundled plugin manifests carry the app version.
 - **Plugin version = the LIVE (published) app version + one more number, starting at .0**, for example live app 0.8.12 gives plugins 0.8.12.0, 0.8.12.1, and so on. Main may already be at an unreleased 0.8.13; that does not count. Check the latest published release and open PRs for plugin bumps, and take the next free number. `plugins.yml` refuses a version that is already published. Four-part versions need `minAppVersion` of 0.8.7 or higher. Details: [docs/plugins.md](docs/plugins.md#plugin-version-numbers).
+- **Every new plugin and plugin version needs a new `changelog` in its manifest** (one to three plain sentences, at most 500 characters); `plugins.yml` refuses it otherwise. If a plugin needs a newer version of another one, set `minPluginVersions`. Details: [docs/plugins.md](docs/plugins.md#change-notes).
 - Plugins have a `stage` (pre-alpha, alpha, beta, RC, stable; missing means stable, `deprecated` is also a stage). Default update filter is "Beta or better". See [docs/plugin-release-stages.md](docs/plugin-release-stages.md).
 
 ## Publishing plugins

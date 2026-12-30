@@ -44,6 +44,8 @@ const PLUGIN_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:\.\d+)?$/;
 const APP_VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 // First app version that understands four-part plugin versions.
 const FOUR_PART_MIN_APP = "0.8.7";
+const MAX_CHANGELOG = 500;
+const MAX_MIN_PLUGIN_VERSIONS = 10;
 
 // Every plugin folder's manifest, with its distribution ("bundled" when not set).
 function readPluginManifests(root = ROOT) {
@@ -66,6 +68,7 @@ function readPluginManifests(root = ROOT) {
 function checkManifests(plugins) {
   const problems = [];
   const ids = new Set(plugins.map((p) => p.manifest.id));
+  const published = new Map(plugins.filter((p) => p.distribution === "directory").map((p) => [p.manifest.id, p.manifest.version]));
   for (const p of plugins) {
     const m = p.manifest;
     if (m.distribution !== undefined && m.distribution !== "bundled" && m.distribution !== "directory") {
@@ -80,6 +83,28 @@ function checkManifests(plugins) {
           else if (!ids.has(r)) problems.push(`${p.folder}: requires "${r}", which isn't a plugin in this repo`);
         }
       }
+    }
+    if (m.minPluginVersions !== undefined) {
+      const list = m.minPluginVersions;
+      if (!list || typeof list !== "object" || Array.isArray(list)) {
+        problems.push(`${p.folder}: "minPluginVersions" must be an object like { "freshservice": "0.9.2.2" }`);
+      } else {
+        if (Object.keys(list).length > MAX_MIN_PLUGIN_VERSIONS) {
+          problems.push(`${p.folder}: "minPluginVersions" can name at most ${MAX_MIN_PLUGIN_VERSIONS} plugins`);
+        }
+        for (const [id, version] of Object.entries(list)) {
+          if (id === m.id) problems.push(`${p.folder}: "minPluginVersions" names itself`);
+          else if (!published.has(id)) problems.push(`${p.folder}: "minPluginVersions" names "${id}", which isn't a directory plugin in this repo`);
+          else if (typeof version !== "string" || !PLUGIN_VERSION_PATTERN.test(version)) {
+            problems.push(`${p.folder}: "minPluginVersions" needs a version like 1.2.3 for "${id}"`);
+          } else if (compareVersions(version, published.get(id)) > 0) {
+            problems.push(`${p.folder}: needs ${id} ${version}, but plugins/${id} is at ${published.get(id)}`);
+          }
+        }
+      }
+    }
+    if (m.changelog !== undefined && (typeof m.changelog !== "string" || m.changelog.trim().length > MAX_CHANGELOG)) {
+      problems.push(`${p.folder}: "changelog" must be text of at most ${MAX_CHANGELOG} characters`);
     }
     if (m.stage !== undefined && !PluginStages.isStage(m.stage) && m.stage !== PluginStages.DEPRECATED) {
       problems.push(`${p.folder}: "stage" must be one of ${PluginStages.STAGES.map((s) => s.id).concat(PluginStages.DEPRECATED).join(", ")}`);
@@ -145,6 +170,7 @@ function buildDirectory({ root = ROOT, outDir = path.join(ROOT, "dist-plugins") 
       size: buf.length,
     };
     if (m.minAppVersion) entry.minAppVersion = m.minAppVersion;
+    if (m.minPluginVersions && Object.keys(m.minPluginVersions).length) entry.minPluginVersions = m.minPluginVersions;
     if (m.site) entry.site = true;
     const sensitive = sensitiveEntries(p);
     if (sensitive.length) entry.sensitiveSettings = sensitive;
@@ -171,8 +197,14 @@ function checkAgainstPublished(published, built) {
   for (const e of (published && Array.isArray(published.plugins) ? published.plugins : [])) {
     if (e && typeof e.id === "string") before.set(e.id, e);
   }
+  const note = (e) => (e && typeof e.changelog === "string" ? e.changelog.trim() : "");
   for (const e of built.plugins) {
     const old = before.get(e.id);
+    // A new plugin or version says what changed. Nothing is published before
+    // the first run, so there's nothing to compare then.
+    if (published && (!old || old.version !== e.version) && (!note(e) || note(e) === note(old))) {
+      problems.push(`${e.id} ${e.version} needs a new "changelog" in plugins/${e.id}/manifest.json saying what changed`);
+    }
     if (old && old.version === e.version && old.sha256 !== e.sha256) {
       problems.push(`${e.id} ${e.version} changed but is already published as ${e.version}: bump its version in plugins/${e.id}/manifest.json`);
     } else if (old && typeof old.version === "string" && compareVersions(e.version, old.version) < 0) {
@@ -203,12 +235,21 @@ function holdForLiveApp(built, published, liveApp) {
   }
   // A plugin can't go out while something it requires isn't in the index at all.
   const missing = (id) => held.has(id) && !before.has(id);
+  // Nor while a held plugin's published copy is older than it asks for.
+  const stale = ([id, min]) => held.has(id) &&
+    (!before.has(id) || compareVersions(before.get(id).version, min) < 0);
   for (let changed = true; changed;) {
     changed = false;
     for (const e of built.plugins) {
       const need = !held.has(e.id) && e.requires.find(missing);
       if (need) {
         held.set(e.id, `requires ${need}, which isn't published yet`);
+        changed = true;
+        continue;
+      }
+      const old = !held.has(e.id) && Object.entries(e.minPluginVersions || {}).find(stale);
+      if (old) {
+        held.set(e.id, `needs ${old[0]} ${old[1]}, which isn't published yet`);
         changed = true;
       }
     }

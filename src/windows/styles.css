@@ -2192,6 +2192,13 @@ body[data-theme="light"] .downloads-panel {
   margin-top: 3px;
 }
 
+/* What's new in an update, and why one isn't installed automatically. */
+.plugin-item-note {
+  font-size: 12px;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
 .plugin-item-actions {
   display: flex;
   align-items: center;

@@ -68,6 +68,31 @@ describe("checkManifests", () => {
   });
 });
 
+describe("checkManifests change notes and minimum plugin versions", () => {
+  const dirPlugin = (id, extra = {}) => ({
+    folder: id,
+    manifest: Object.assign({ id, name: id, description: "d", category: "Tickets", distribution: "directory", version: "0.9.2" }, extra),
+    distribution: "directory",
+  });
+  const problemsFor = (extra) => checkManifests([dirPlugin("p", extra), dirPlugin("q")]).join("\n");
+
+  test("accepts a version that's in the repo", () => {
+    expect(problemsFor({ minPluginVersions: { q: "0.9.2" }, changelog: "x".repeat(500) })).toBe("");
+  });
+
+  test("refuses bad ones", () => {
+    expect(problemsFor({ changelog: "x".repeat(501) })).toMatch(/at most 500/);
+    expect(problemsFor({ changelog: ["x"] })).toMatch(/must be text/);
+    expect(problemsFor({ minPluginVersions: ["q"] })).toMatch(/must be an object/);
+    expect(problemsFor({ minPluginVersions: { p: "0.9.2" } })).toMatch(/names itself/);
+    expect(problemsFor({ minPluginVersions: { nope: "0.9.2" } })).toMatch(/isn't a directory plugin/);
+    expect(problemsFor({ minPluginVersions: { q: "0.9" } })).toMatch(/needs a version like/);
+    expect(problemsFor({ minPluginVersions: { q: "0.9.3" } })).toMatch(/needs q 0\.9\.3, but plugins\/q is at 0\.9\.2/);
+    const many = Object.fromEntries(Array.from({ length: 11 }, (_, i) => ["q" + i, "0.9.2"]));
+    expect(problemsFor({ minPluginVersions: many })).toMatch(/at most 10/);
+  });
+});
+
 describe("checkManifests versions", () => {
   const dirPlugin = (version, extra = {}) => ({
     folder: "p",
@@ -201,7 +226,7 @@ describe("buildDirectory", () => {
 
 describe("checkAgainstPublished", () => {
   const { checkAgainstPublished, parseArgs } = require("../scripts/build-plugin-directory");
-  const entry = (id, version, sha) => ({ id, version, sha256: sha.repeat(64) });
+  const entry = (id, version, sha) => ({ id, version, sha256: sha.repeat(64), changelog: `Changes in ${version}.` });
 
   test("passes when nothing published yet, or versions are new or unchanged", () => {
     const built = { plugins: [entry("a", "1.0.1", "b"), entry("c", "1.0.0", "c"), entry("d", "1.0.0", "d")] };
@@ -225,6 +250,19 @@ describe("checkAgainstPublished", () => {
     expect(checkAgainstPublished(published, { plugins: [entry("a", "0.8.7.1", "b")] })).toEqual([]);
   });
 
+  test("wants a new changelog for a new plugin or version, and leaves unchanged ones alone", () => {
+    const published = { plugins: [Object.assign(entry("a", "1.0.0", "a"), { changelog: "Old." }), entry("c", "1.0.0", "c")] };
+    const built = (a) => ({ plugins: [a, Object.assign(entry("c", "1.0.0", "c"), { changelog: undefined })] });
+    for (const changelog of [undefined, "  ", "Old."]) {
+      const problems = checkAgainstPublished(published, built(Object.assign(entry("a", "1.0.1", "b"), { changelog })));
+      expect(problems).toEqual([expect.stringMatching(/a 1\.0\.1 needs a new "changelog"/)]);
+    }
+    expect(checkAgainstPublished(published, built(entry("a", "1.0.1", "b")))).toEqual([]);
+    const added = { plugins: [Object.assign(entry("new", "1.0.0", "n"), { changelog: undefined })] };
+    expect(checkAgainstPublished(published, added)).toHaveLength(1);
+    expect(checkAgainstPublished(null, added)).toEqual([]);
+  });
+
   test("parseArgs reads the out folder and --published", () => {
     expect(parseArgs(["out", "--published", "idx.json"])).toEqual({ outDir: "out", published: "idx.json", liveApp: null });
     expect(parseArgs(["--published", "idx.json"]).published).toBe("idx.json");
@@ -241,7 +279,7 @@ describe("checkAgainstPublished", () => {
 describe("holdForLiveApp", () => {
   const { holdForLiveApp, checkAgainstPublished } = require("../scripts/build-plugin-directory");
   const entry = (id, version, extra = {}) =>
-    Object.assign({ id, version, requires: [], url: `${id}-${version}.mspplugin`, sha256: "a".repeat(64) }, extra);
+    Object.assign({ id, version, requires: [], url: `${id}-${version}.mspplugin`, sha256: "a".repeat(64), changelog: `Changes in ${version}.` }, extra);
 
   test("keeps the published entry of a plugin that needs a newer app", () => {
     const old = entry("a", "0.9.2.0", { minAppVersion: "0.8.7" });
@@ -278,6 +316,18 @@ describe("holdForLiveApp", () => {
     ] };
     const result = holdForLiveApp(built, { plugins: [entry("a", "0.9.2")] }, "0.9.2");
     expect(result.index.plugins.map((p) => `${p.id} ${p.version}`)).toEqual(["a 0.9.2", "b 1.0.0"]);
+  });
+
+  test("holds a plugin that needs a newer version of a held one", () => {
+    const built = { schema: 1, plugins: [
+      entry("a", "0.9.3", { minAppVersion: "0.9.3" }),
+      entry("b", "1.0.0", { minPluginVersions: { a: "0.9.3" } }),
+      entry("c", "1.0.0", { minPluginVersions: { a: "0.9.2" } }),
+      entry("d", "1.0.0", { requires: ["b"] }),
+    ] };
+    const result = holdForLiveApp(built, { plugins: [entry("a", "0.9.2")] }, "0.9.2");
+    expect(result.index.plugins.map((p) => `${p.id} ${p.version}`)).toEqual(["a 0.9.2", "c 1.0.0"]);
+    expect(result.warnings[1]).toMatch(/b 1\.0\.0 held back \(needs a 0\.9\.3, which isn't published yet\)/);
   });
 
   test("changes nothing once the app is released", () => {

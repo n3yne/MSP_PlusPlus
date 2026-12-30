@@ -110,20 +110,52 @@ describe("parseIndex", () => {
     expect(plugins[0].requires).toEqual([]);
   });
 
-  test("drops entries with bad ids, hashes, sizes or URLs outside the directory", () => {
+  test("drops entries with bad ids, hashes, sizes or URLs that aren't allowed", () => {
     const { plugins } = PluginDirectory.parseIndex({
       plugins: [
         Object.assign({}, good, { id: "Bad Id" }),
         Object.assign({}, good, { id: "nohash", sha256: "xyz" }),
         Object.assign({}, good, { id: "huge", size: PluginPackage.MAX_PACKAGE_BYTES + 1 }),
-        Object.assign({}, good, { id: "elsewhere", url: "https://evil.test/x.mspplugin" }),
-        Object.assign({}, good, { id: "upone", url: "../other/x.mspplugin" }),
+        Object.assign({}, good, { id: "plain", url: "http://example.com/x.mspplugin" }),
+        Object.assign({}, good, { id: "local", url: "file:///etc/x.mspplugin" }),
+        Object.assign({}, good, { id: "login", url: "https://user:pw@example.com/x.mspplugin" }),
+        Object.assign({}, good, { id: "hash", url: "https://example.com/x.mspplugin#part" }),
         Object.assign({}, good, { id: "badver", version: "one" }),
         good,
         Object.assign({}, good, { name: "Duplicate" }),
       ],
     }, INDEX_URL, quiet);
     expect(plugins.map((p) => p.id)).toEqual(["ok"]);
+  });
+
+  test("accepts a package on any https host, with or without a query", () => {
+    const { plugins } = PluginDirectory.parseIndex({ plugins: [
+      Object.assign({}, good, { url: "https://downloads.example.org/x.mspplugin?build=2" }),
+    ] }, INDEX_URL, quiet);
+    expect(plugins[0].url).toBe("https://downloads.example.org/x.mspplugin?build=2");
+  });
+
+  test("keeps a development file: index to its own folder", () => {
+    const { plugins } = PluginDirectory.parseIndex({ plugins: [
+      good,
+      Object.assign({}, good, { id: "up", url: "../x.mspplugin" }),
+      Object.assign({}, good, { id: "web", url: "https://example.com/x.mspplugin" }),
+      Object.assign({}, good, { id: "query", url: "x.mspplugin?a=1" }),
+    ] }, "file:///tmp/dev/index.json", quiet);
+    expect(plugins.map((p) => p.url)).toEqual(["file:///tmp/dev/ok-1.0.0.mspplugin"]);
+  });
+
+  test("keeps only good minPluginVersions, at most 10", () => {
+    const bad = { ok: "1.0.0", "Bad Id": "1.0.0", other: "one", third: 3, fine: "0.9.2.2" };
+    const many = Object.fromEntries(Array.from({ length: 12 }, (_, i) => ["p" + i, "1.0.0"]));
+    const { plugins } = PluginDirectory.parseIndex({ plugins: [
+      Object.assign({}, good, { minPluginVersions: bad }),
+      Object.assign({}, good, { id: "two", minPluginVersions: ["freshservice"] }),
+      Object.assign({}, good, { id: "three", minPluginVersions: many }),
+    ] }, INDEX_URL, quiet);
+    expect(plugins[0].minPluginVersions).toEqual({ fine: "0.9.2.2" });
+    expect(plugins[1].minPluginVersions).toEqual({});
+    expect(Object.keys(plugins[2].minPluginVersions)).toHaveLength(10);
   });
 
   test("keeps four-part versions", () => {
@@ -753,5 +785,110 @@ describe("Stay on this version", () => {
     await dir.importPackage({ buffer: oldPkg, confirm: () => ({ pin: true }) });
     expect(await dir.install(["held"])).toMatchObject({ success: true, staged: [] });
     expect(PluginDirectory.readPending(userData).install.held.version).toBe("1.0.0");
+  });
+});
+
+describe("packages on another host", () => {
+  const manifest = { id: "away", name: "Away", version: "1.0.0" };
+  const url = "https://downloads.example.org/away.mspplugin";
+
+  test("installs a matching file and refuses a wrong one", async () => {
+    const pkg = makePackage(manifest);
+    const env = setup({ entries: [entryFor(manifest, pkg, { url })], packages: {} });
+    env.files[url] = makePackage(Object.assign({}, manifest, { name: "Something else" }));
+    expect((await env.dir.install(["away"])).error).toMatch(/checksum/);
+    env.files[url] = pkg;
+    expect((await env.dir.install(["away"])).success).toBe(true);
+    expect(env.calls.find((c) => c.url === url).opts.credentials).toBe("omit");
+  });
+});
+
+describe("minPluginVersions", () => {
+  const fs2 = { id: "freshservice", name: "Freshservice", version: "0.9.2.2" };
+  const queue = { id: "work-queue", name: "Work Queue", version: "0.9.2.1" };
+
+  function env({ have, queueHave, fsMore = {}, queueMore = {}, ...rest } = {}) {
+    const fsPkg = makePackage(fs2);
+    const queuePkg = makePackage(queue);
+    const installed = [];
+    if (have) installed.push({ id: "freshservice", name: "Freshservice", version: have, source: "directory" });
+    if (queueHave) installed.push({ id: "work-queue", name: "Work Queue", version: queueHave, source: "directory" });
+    return setup({
+      installed,
+      entries: [
+        entryFor(fs2, fsPkg, fsMore),
+        entryFor(queue, queuePkg, Object.assign({ minPluginVersions: { freshservice: "0.9.2.2" } }, queueMore)),
+      ],
+      packages: { "freshservice-0.9.2.2.mspplugin": fsPkg, "work-queue-0.9.2.1.mspplugin": queuePkg },
+      ...rest,
+    });
+  }
+  const ids = (result) => result.staged.map((s) => s.id);
+
+  test("leaves a new enough copy alone", async () => {
+    const { dir } = env({ have: "0.9.2.2" });
+    expect(ids(await dir.install(["work-queue"]))).toEqual(["work-queue"]);
+  });
+
+  test("doesn't install a plugin that isn't there", async () => {
+    const { dir } = env();
+    expect(ids(await dir.install(["work-queue"]))).toEqual(["work-queue"]);
+  });
+
+  test("updates a copy that's too old, first", async () => {
+    const { dir } = env({ have: "0.9.2.1" });
+    expect(ids(await dir.install(["work-queue"]))).toEqual(["freshservice", "work-queue"]);
+  });
+
+  test("counts a newer copy waiting for restart", async () => {
+    const { dir } = env({ have: "0.9.2.1" });
+    await dir.install(["freshservice"]);
+    expect(ids(await dir.install(["work-queue"]))).toEqual(["work-queue"]);
+  });
+
+  test("refuses when the other plugin is pinned", async () => {
+    const { dir } = env({ have: "0.9.2.1", queueHave: "0.9.2.0" });
+    await dir.refresh();
+    dir.setPinned("freshservice", true);
+    const message = "Work Queue needs Freshservice 0.9.2.2 or later, but it’s set to stay on 0.9.2.1.";
+    expect(await dir.install(["work-queue"])).toEqual({ success: false, staged: [], error: message });
+    const state = dir.getState();
+    expect(state.updates).toEqual([]);
+    expect(state.plugins.find((p) => p.id === "work-queue").blockedReason).toBe(message);
+    expect(await dir.updateAll()).toMatchObject({ success: true, staged: [] });
+  });
+
+  test("doesn't bring a held-back update along automatically, but does by hand", async () => {
+    const { dir } = env({ have: "0.9.2.1", queueHave: "0.9.2.0", fsMore: { stage: "alpha" }, hasStageOverride: () => true });
+    await dir.refresh();
+    const state = dir.getState();
+    expect(state.updates).toEqual([]);
+    expect(state.plugins.find((p) => p.id === "work-queue").blockedReason).toMatch(/below your update stage/);
+    expect((await dir.updateAll()).staged).toEqual([]);
+    expect(ids(await dir.install(["work-queue"]))).toEqual(["freshservice", "work-queue"]);
+  });
+
+  test("Update All takes both when nothing holds them", async () => {
+    const { dir } = env({ have: "0.9.2.1", queueHave: "0.9.2.0" });
+    await dir.refresh();
+    expect(ids(await dir.updateAll())).toEqual(["freshservice", "work-queue"]);
+  });
+
+  test("leaves the plugin out when the other one fails to download", async () => {
+    const e = env({ have: "0.9.2.1" });
+    delete e.files[BASE + "freshservice-0.9.2.2.mspplugin"];
+    const result = await e.dir.install(["work-queue"]);
+    expect(result).toMatchObject({ success: false, staged: [] });
+    expect(result.error).toMatch(/Work Queue wasn't installed because it needs Freshservice 0\.9\.2\.2/);
+    expect(e.dir.getState().pending.install).toEqual([]);
+  });
+
+  test("handles two plugins naming each other", async () => {
+    const { dir } = env({
+      have: "0.9.2.1", queueHave: "0.9.2.0",
+      fsMore: { minPluginVersions: { "work-queue": "0.9.2.1" } },
+    });
+    await dir.refresh();
+    expect(ids(await dir.updateAll()).sort()).toEqual(["freshservice", "work-queue"]);
   });
 });

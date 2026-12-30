@@ -5,5 +5,5 @@
   "description": "MSP++ Windows Hello: a small Node-API addon over Windows' KeyCredentialManager",
   "main": "index.js",
   "gypfile": true,
-  "license": "MIT"
+  "license": "GPL-3.0-only"
 }

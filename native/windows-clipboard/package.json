@@ -5,5 +5,5 @@
   "description": "MSP++ private clipboard: a small Node-API addon that copies text Windows keeps out of clipboard history and cloud sync",
   "main": "index.js",
   "gypfile": true,
-  "license": "MIT"
+  "license": "GPL-3.0-only"
 }

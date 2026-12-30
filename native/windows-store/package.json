@@ -5,5 +5,5 @@
   "description": "MSP++ Store updates: a small Node-API addon over Windows' StoreContext",
   "main": "index.js",
   "gypfile": true,
-  "license": "MIT"
+  "license": "GPL-3.0-only"
 }

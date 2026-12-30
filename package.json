@@ -15,7 +15,7 @@
     "build-store": "node scripts/build-native.js && electron-builder --win appx"
   },
   "author": "",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "devDependencies": {
     "@eslint/js": "^10.0.0",
     "electron": "^45.7.0",

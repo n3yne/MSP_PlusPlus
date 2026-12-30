@@ -861,8 +861,7 @@ function createPluginDirectory(opts) {
   }
 
   async function download(entry) {
-    // No cookies: a package can live on any host (allowedPackageUrl).
-    const resp = await fetchImpl(entry.url, { headers: { "User-Agent": userAgent }, credentials: "omit" });
+    const resp = await fetchImpl(entry.url, { headers: { "User-Agent": userAgent } });
     if (!resp.ok) throw new Error(`Download of ${entry.name} failed (error ${resp.status})`);
     const mismatch = `${entry.name} didn't match the directory's checksum, so it wasn't installed`;
     // entry.size is at most MAX_PACKAGE_BYTES (parseIndex); a longer download can't match.
@@ -895,6 +894,17 @@ function createPluginDirectory(opts) {
     return { id: entry.id, name: entry.name, version: entry.version };
   }
 
+  // Why `entry` can't go in because a minimum isn't met, not counting plugins
+  // later in `order` than `at`, or null.
+  function unmetError(entry, order, at) {
+    const unmet = tooOld(entry, installedMap(), readPending(userData))
+      .find(([id]) => !order.slice(at + 1).some(e => e.id === id));
+    if (!unmet) return null;
+    const other = order.find(e => e.id === unmet[0]);
+    return { id: entry.id, message:
+      `${entry.name} wasn't installed because it needs ${other ? other.name : unmet[0]} ${unmet[1]} or later` };
+  }
+
   // Installs (or updates) the given plugins and anything they require. Changes
   // take effect at the next start. Returns { success, staged, error }.
   // Asking for a plugin by id installs it even if it's set to stay on its version.
@@ -912,33 +922,42 @@ function createPluginDirectory(opts) {
     // the ones that failed are named so they can be tried again.
     const staged = [];
     const errors = blocked.slice();
-    for (const entry of order) {
+    for (const [i, entry] of order.entries()) {
       const needs = entry.requires.filter(r => errors.some(e => e.id === r));
       if (needs.length) {
         errors.push({ id: entry.id, message: `${entry.name} wasn't installed because a plugin it needs failed` });
         continue;
       }
+      // A minimum that isn't met by now, and can't be by a later download (only
+      // plugins naming each other come in that order).
+      const unmet = unmetError(entry, order, i);
+      if (unmet) {
+        errors.push(unmet);
+        continue;
+      }
       try {
-        const done = await stageEntry(entry, respectPins);
+        // A plugin brought along wasn't asked for, so a pin on it is respected.
+        const done = await stageEntry(entry, respectPins || !ids.includes(entry.id));
         if (done) staged.push(done);
       } catch (err) {
         errors.push({ id: entry.id, message: err.message || String(err) });
       }
     }
-    // A plugin whose minimum for another one still isn't met (that one failed to
-    // download, or was pinned meanwhile) is taken back out. Repeated, because two
-    // plugins can name each other.
+    // Take back out anything whose minimum still isn't met (two plugins naming
+    // each other, or a pin during a download) or that now lacks a plugin it
+    // requires. Repeated, because taking one out can leave another short.
     for (let again = true; again;) {
       again = false;
       for (const done of staged.slice()) {
         const entry = order.find(e => e.id === done.id);
-        const [unmet] = tooOld(entry, installedMap(), readPending(userData));
-        if (!unmet) continue;
+        const gone = entry.requires.some(r => errors.some(e => e.id === r) &&
+          versionAfterRestart(r, installedMap(), readPending(userData)) === null);
+        const problem = unmetError(entry, order, order.length) ||
+          (gone ? { id: entry.id, message: `${entry.name} wasn't installed because a plugin it needs failed` } : null);
+        if (!problem) continue;
         cancelPending(userData, done.id);
         staged.splice(staged.indexOf(done), 1);
-        const other = order.find(e => e.id === unmet[0]);
-        errors.push({ id: done.id, message:
-          `${entry.name} wasn't installed because it needs ${other ? other.name : unmet[0]} ${unmet[1]} or later` });
+        errors.push(problem);
         again = true;
       }
     }

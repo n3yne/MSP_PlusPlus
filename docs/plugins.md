@@ -1081,7 +1081,7 @@ To go back to an older version:
 The app never offers a lower version, so pointing the directory back at an old package doesn't help anyone who already updated. Publish the old code under a higher version instead:
 
 1. Restore the plugin's folder from the last good commit.
-2. Give it a version above the bad one.
+2. Give it a version above the bad one and a new `changelog` (the build refuses the restored one).
 3. Merge and publish.
 
 Until that's out, a user can go back to an [older version](#older-versions).

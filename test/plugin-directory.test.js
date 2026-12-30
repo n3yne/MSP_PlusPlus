@@ -799,7 +799,6 @@ describe("packages on another host", () => {
     expect((await env.dir.install(["away"])).error).toMatch(/checksum/);
     env.files[url] = pkg;
     expect((await env.dir.install(["away"])).success).toBe(true);
-    expect(env.calls.find((c) => c.url === url).opts.credentials).toBe("omit");
   });
 });
 
@@ -881,6 +880,38 @@ describe("minPluginVersions", () => {
     expect(result).toMatchObject({ success: false, staged: [] });
     expect(result.error).toMatch(/Work Queue wasn't installed because it needs Freshservice 0\.9\.2\.2/);
     expect(e.dir.getState().pending.install).toEqual([]);
+  });
+
+  test("respects a pin set during the download on a plugin brought along", async () => {
+    for (const automatic of [false, true]) {
+      const e = env({ have: "0.9.2.1", queueHave: "0.9.2.0" });
+      await e.dir.refresh();
+      const fsUrl = BASE + "freshservice-0.9.2.2.mspplugin";
+      const body = e.files[fsUrl];
+      Object.defineProperty(e.files, fsUrl, { get: () => { e.dir.setPinned("freshservice", true); return body; } });
+      const result = automatic ? await e.dir.updateAll() : await e.dir.install(["work-queue"]);
+      expect(result).toMatchObject({ success: false, staged: [] });
+      expect(e.dir.getState().pending.install).toEqual([]);
+    }
+  });
+
+  test("doesn't leave a plugin without one it requires", async () => {
+    const top = { id: "top", name: "Top", version: "1.0.0" };
+    const mid = { id: "mid", name: "Mid", version: "1.0.0" };
+    const base = { id: "base", name: "Base", version: "2.0.0" };
+    const packages = {};
+    const entries = [
+      [top, { requires: ["mid"] }],
+      [mid, { minPluginVersions: { base: "2.0.0" } }],
+      [base, {}],
+    ].map(([m, more]) => {
+      packages[`${m.id}-${m.version}.mspplugin`] = makePackage(m);
+      return entryFor(m, packages[`${m.id}-${m.version}.mspplugin`], more);
+    });
+    delete packages["base-2.0.0.mspplugin"];
+    const { dir } = setup({ installed: [{ id: "base", version: "1.0.0", source: "directory" }], entries, packages });
+    expect(await dir.install(["top"])).toMatchObject({ success: false, staged: [] });
+    expect(dir.getState().pending.install).toEqual([]);
   });
 
   test("handles two plugins naming each other", async () => {

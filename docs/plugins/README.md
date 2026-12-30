@@ -98,6 +98,10 @@ Plugin versions match the app release they belong to. A fix to a plugin between 
 
 Plugin code goes in `installed-plugins\<id>\` and each plugin's data in `plugins\<id>\`, both in the [data folder](../data-files.md#the-data-folder). Some plugins keep their settings in `settings.json` instead. Each plugin page has a **Data** section, and [Files and folders](../data-files.md) lists everything.
 
+## Plugins from other developers
+
+From app 0.9.4 you can add other developers' repositories in **Settings → Plugins → Browse**. MSP++ doesn't check their plugins: see [Plugin repositories](../plugin-repositories.md).
+
 ## Writing your own
 
 See the [Plugin development guide](../plugins.md) and, for a new ticketing site, [Site plugins](../sites.md).

@@ -627,6 +627,20 @@
 
               <div id="plugin-browse-list" class="plugin-list"></div>
 
+              <section id="plugin-repositories" class="plugin-repositories" hidden>
+                <h4 class="plugin-category-title">Repositories</h4>
+                <p class="settings-description">
+                  Other developers can publish plugins from their own repository. MSP++ doesn't check them.
+                </p>
+                <div id="plugin-repository-list"></div>
+                <div class="plugin-import-row">
+                  <input type="text" id="plugin-repository-address" class="settings-input" spellcheck="false"
+                    placeholder="https://… or owner/repo" aria-label="Repository address" />
+                  <button type="button" id="btn-plugin-repository-add" class="btn btn-small btn-secondary">Add Repository</button>
+                  <span id="plugin-repository-status" class="plugin-import-status"></span>
+                </div>
+              </section>
+
               <p class="settings-description">
                 Update settings (automatic installs and which stage to update to) are under
                 <a href="#" data-settings-target='{"panel":"updates","section":"section-plugin-updates"}'>Updates</a>.

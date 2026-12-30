@@ -138,6 +138,15 @@ document.addEventListener("DOMContentLoaded", function () {
         push(el, elementText(el), title, "");
       });
     });
+    const addRepository = document.getElementById("btn-plugin-repository-add");
+    if (addRepository && directoryState && directoryState.repositoriesEnabled) {
+      entries.push({
+        label: "Add Repository", page: "Plugins", section: "Repositories",
+        description: "Install plugins from another developer's repository.",
+        keywords: ["third party", "third-party", "plugin repository", "repositories", "source", "remove repository"],
+        panel: "plugins", view: "browse", el: addRepository,
+      });
+    }
     plugins.forEach(function (p) {
       const ids = pluginPanelIds.get(p.id);
       const panel = ids && ids.length ? document.getElementById("panel-plugin-" + ids[0]) : null;
@@ -171,6 +180,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function openSearchResult(entry) {
     clearSearch();
     switchPanel(entry.panel);
+    if (entry.view) showPluginView(entry.view);
     const node = entry.el;
     for (let n = node; n; n = n.parentElement) { if (n.tagName === "DETAILS") n.open = true; }
     node.scrollIntoView({ block: "center" });
@@ -1108,6 +1118,24 @@ document.addEventListener("DOMContentLoaded", function () {
     return label;
   }
 
+  // A plugin as listed: MSP++'s own, or one installed from a repository that
+  // offers it.
+  function directoryEntry(id) {
+    if (!directoryState) return null;
+    const match = function (p) { return p.id === id && p.status !== "elsewhere"; };
+    let found = directoryState.plugins.find(match);
+    (directoryState.repositories || []).forEach(function (repo) {
+      if (!found) found = repo.plugins.find(match);
+    });
+    return found || null;
+  }
+
+  function installEntry(entry, replace) {
+    return entry.repositoryId
+      ? window.backupAPI.installFromRepository(entry.repositoryId, entry.id, replace === true)
+      : window.backupAPI.installFromDirectory([entry.id]);
+  }
+
   // The toggle in a plugin's settings tab, with "Update Anyway" when it's held
   // back from a newer version. Filled again whenever the directory changes.
   function fillPinRow(row) {
@@ -1125,7 +1153,7 @@ document.addEventListener("DOMContentLoaded", function () {
       error.textContent = pinErrors.get(id);
       row.appendChild(error);
     }
-    const entry = directoryState && directoryState.plugins.find(function (p) { return p.id === id; });
+    const entry = directoryEntry(id);
     if (!entry || !isPinned(id)) return;
     const state = document.createElement("span");
     state.className = "plugin-item-state";
@@ -1141,8 +1169,9 @@ document.addEventListener("DOMContentLoaded", function () {
         btn.disabled = true;
         state.textContent = "Downloading…";
         pinErrors.delete(id);
-        window.backupAPI.installFromDirectory([id]).then(function (result) {
+        installEntry(entry).then(function (result) {
           if (result && result.success) showRestartNotice();
+          else if (result && result.cancelled) return;
           else pinErrors.set(id, (result && result.error) || "Install failed.");
         }).catch(function (err) {
           pinErrors.set(id, "Install error: " + (err.message || err));
@@ -1663,6 +1692,14 @@ document.addEventListener("DOMContentLoaded", function () {
       ? source.title + " It replaces the bundled v" + plugin.replacesBundled + "."
       : source.title + repositoryName;
     frag.appendChild(sourceBadge);
+    const removed = (directoryState && directoryState.fromRemovedRepositories) || [];
+    if (removed.some(function (p) { return p.id === plugin.id; })) {
+      const gone = document.createElement("span");
+      gone.className = "plugin-badge plugin-badge-disabled";
+      gone.textContent = "Repository removed";
+      gone.title = "It stays installed but gets no updates. Adding the repository again reconnects it.";
+      frag.appendChild(gone);
+    }
 
     const pendingLabel = pendingBadgeText(plugin.id);
     if (pendingLabel) {
@@ -1692,7 +1729,7 @@ document.addEventListener("DOMContentLoaded", function () {
     directory: { label: "Directory", className: "plugin-badge-directory", title: "Installed from the plugin directory." },
     imported: { label: "Imported", className: "plugin-badge-user", title: "Imported from a file or folder." },
     repository: {
-      label: "Third-party", className: "plugin-badge-user",
+      label: "Third-party", className: "plugin-badge-thirdparty",
       title: "Installed from another developer's plugin repository. MSP++ doesn't check it.",
     },
     user: {
@@ -2298,7 +2335,9 @@ document.addEventListener("DOMContentLoaded", function () {
     });
     if (view === "browse" && !browseChecked) {
       browseChecked = true;
-      if (!directoryState || !directoryState.fetchedAt) checkDirectory();
+      const unchecked = ((directoryState && directoryState.repositories) || [])
+        .some(function (repo) { return !repo.fetchedAt && !repo.error; });
+      if (!directoryState || !directoryState.fetchedAt || unchecked) checkDirectory();
     }
   }
 
@@ -2336,11 +2375,12 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!state) return;
     directoryState = state;
     const count = state.updates.length;
+    const total = count + (state.repositoryUpdates || []).length;
     pluginUpdateCounts.forEach(function (el) {
       if (!el) return;
-      el.hidden = count === 0;
-      el.textContent = String(count);
-      el.title = count + (count === 1 ? " plugin update" : " plugin updates");
+      el.hidden = total === 0;
+      el.textContent = String(total);
+      el.title = total + (total === 1 ? " plugin update" : " plugin updates");
     });
     if (btnPluginUpdateAll) {
       btnPluginUpdateAll.hidden = count === 0;
@@ -2354,7 +2394,10 @@ document.addEventListener("DOMContentLoaded", function () {
     if (state.pending.install.length || state.pending.remove.length) showRestartNotice();
     renderMovedBox();
     renderBrowseList();
+    renderRepositories();
     renderPluginList();
+    // Settings tabs show "Repository removed" too.
+    document.querySelectorAll(".plugin-panel-header").forEach(updatePanelHeaderState);
     document.querySelectorAll(".plugin-pin-row").forEach(fillPinRow);
   }
 
@@ -2384,6 +2427,10 @@ document.addEventListener("DOMContentLoaded", function () {
     pluginBrowseList.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
     if (btnPluginUpdateAll) btnPluginUpdateAll.disabled = true;
     return promise.then(function (result) {
+      if (result && result.cancelled) {
+        pluginBrowseStatus.textContent = "";
+        return;
+      }
       const names = (result && result.staged || []).map(function (s) { return s.name + " " + s.version; });
       if (result && result.success) {
         pluginBrowseStatus.textContent = names.length
@@ -2413,10 +2460,12 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function directoryName(id) {
-    const e = directoryState && directoryState.plugins.find(function (p) { return p.id === id; });
-    if (e) return e.name;
     const p = findPlugin(id);
-    return p ? p.name || id : id;
+    const e = directoryState && directoryState.plugins.find(function (x) { return x.id === id; });
+    if (e) return e.name;
+    if (p) return p.name || id;
+    const other = directoryEntry(id);
+    return other ? other.name : id;
   }
 
   // The button (or state text) on the right of a directory card.
@@ -2443,17 +2492,23 @@ document.addEventListener("DOMContentLoaded", function () {
       const label = needs.length
         ? "Downloading " + entry.name + " and " + needs.map(directoryName).join(", ") + "…"
         : "Downloading " + entry.name + "…";
-      reportInstall(window.backupAPI.installFromDirectory([entry.id]), label);
+      reportInstall(installEntry(entry, entry.status === "elsewhere"), label);
     };
     // Below stable, or deprecated, asks first.
     const install = function () {
+      // A new repository plugin is asked about in a native dialog, stage and all.
+      if (entry.repositoryId && entry.status !== "update") { doInstall(); return; }
       // (Updating a deprecated plugin you have to its last version doesn't.)
       const warnDeprecated = entry.deprecated === true && entry.status !== "update";
       if (!warnDeprecated && window.PluginStages.isStable(entry.stage)) { doInstall(); return; }
       showStageConfirm(item, entry, entry.status === "update" ? "Update" : "Install", doInstall);
     };
 
-    if (entry.pendingAction === "remove") {
+    if (entry.status === "elsewhere") {
+      // The copy that's here (or waiting) isn't this repository's to change.
+      stateText("Installed from somewhere else");
+      if (entry.compatible) button("Replace", "btn-secondary", doInstall);
+    } else if (entry.pendingAction === "remove") {
       stateText("Removed on restart");
       button("Keep", "btn-secondary", function () { cancelPluginChange(entry.id); });
     } else if (entry.pendingAction) {
@@ -2523,6 +2578,13 @@ document.addEventListener("DOMContentLoaded", function () {
       b.textContent = "Bundled";
       header.appendChild(b);
     }
+    if (entry.repositoryId) {
+      const third = document.createElement("span");
+      third.className = "plugin-badge " + SOURCE_BADGES.repository.className;
+      third.textContent = SOURCE_BADGES.repository.label;
+      third.title = "From another developer's plugin repository. MSP++ doesn't check it.";
+      header.appendChild(third);
+    }
     info.appendChild(header);
 
     if (entry.description) {
@@ -2547,7 +2609,8 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     if (entry.status === "update" && entry.changelog) note("What's new: " + entry.changelog);
     if (entry.blockedReason && !entry.pinned) note(entry.blockedReason);
-    if (entry.installedVersion && entry.installedSource !== "bundled" && entry.pendingAction !== "remove") {
+    if (entry.installedVersion && entry.installedSource !== "bundled" && entry.pendingAction !== "remove" &&
+      entry.status !== "elsewhere") {
       info.appendChild(buildPinToggle(entry.id, entry.name));
     }
 
@@ -2627,6 +2690,35 @@ document.addEventListener("DOMContentLoaded", function () {
     pluginMovedBox.appendChild(row);
   }
 
+  // The same filter for both kinds of list.
+  function browseShows(e) {
+    // Deprecated plugins are only listed for people who have them, unless
+    // Advanced settings > Show Deprecated Plugins is on.
+    if (e.deprecated && appSettings.pluginShowDeprecated !== true && e.status !== "installed" &&
+      e.status !== "update" && !e.pendingAction) return false;
+    if (browseFilter === "available") return e.status === "available" || e.status === "incompatible";
+    if (browseFilter === "updates") return e.status === "update";
+    return true;
+  }
+
+  function appendRepositoryPlugins() {
+    ((directoryState && directoryState.repositories) || []).forEach(function (repo) {
+      // Nothing is offered from a changed key until it's accepted.
+      if (repo.keyChange) return;
+      const visible = repo.plugins.filter(browseShows);
+      if (!visible.length) return;
+      const have = repo.plugins.filter(function (p) { return p.status === "installed" || p.status === "update"; }).length;
+      const section = buildCategorySection("browse", repo.name, have + " of " + repo.plugins.length + " installed",
+        have === 0 ? "all-off" : "");
+      section.classList.add("plugin-repository-plugins");
+      const items = document.createElement("div");
+      items.className = "plugin-category-items";
+      visible.forEach(function (e) { items.appendChild(buildBrowseItem(e)); });
+      section.appendChild(items);
+      pluginBrowseList.appendChild(section);
+    });
+  }
+
   function renderBrowseList() {
     if (!pluginBrowseList) return;
     pluginBrowseList.innerHTML = "";
@@ -2638,23 +2730,16 @@ document.addEventListener("DOMContentLoaded", function () {
         ? "The plugin directory couldn't be loaded. Your installed plugins still work."
         : directoryState && directoryState.fetchedAt ? "The plugin directory is empty." : "Loading the plugin directory…";
       pluginBrowseList.appendChild(empty);
+      appendRepositoryPlugins();
       return;
     }
     // groupPlugins counts "enabled"; here that means installed.
     const forGrouping = entries.map(function (e) {
       return Object.assign({}, e, { enabled: e.status === "installed" || e.status === "update" });
     });
-    const showDeprecated = appSettings.pluginShowDeprecated === true;
     let shown = 0;
     window.PluginCategories.groupPlugins(forGrouping).forEach(function (group) {
-      const visible = group.plugins.filter(function (e) {
-        // Deprecated plugins are only listed for people who have them, unless
-        // Advanced settings > Show Deprecated Plugins is on.
-        if (e.deprecated && !showDeprecated && e.status !== "installed" && e.status !== "update" && !e.pendingAction) return false;
-        if (browseFilter === "available") return e.status === "available" || e.status === "incompatible";
-        if (browseFilter === "updates") return e.status === "update";
-        return true;
-      });
+      const visible = group.plugins.filter(browseShows);
       if (visible.length === 0) return;
       shown += visible.length;
       const section = buildCategorySection("browse", group.name,
@@ -2672,6 +2757,113 @@ document.addEventListener("DOMContentLoaded", function () {
       empty.textContent = browseFilter === "updates" ? "Your plugins are up to date." : "You've installed everything in the directory.";
       pluginBrowseList.appendChild(empty);
     }
+    appendRepositoryPlugins();
+  }
+
+  // ---- Repositories ----
+
+  const repositorySection = document.getElementById("plugin-repositories");
+  const repositoryList = document.getElementById("plugin-repository-list");
+  const repositoryAddress = document.getElementById("plugin-repository-address");
+  const btnRepositoryAdd = document.getElementById("btn-plugin-repository-add");
+  const repositoryStatus = document.getElementById("plugin-repository-status");
+
+  function setRepositoryStatus(text, cls) {
+    repositoryStatus.textContent = text;
+    repositoryStatus.className = "plugin-import-status" + (cls ? " " + cls : "");
+  }
+
+  // Runs one repository change and says how it went. done: the message for success.
+  function changeRepository(button, promise, done) {
+    button.disabled = true;
+    return promise.then(function (result) {
+      if (result && result.success) setRepositoryStatus(done ? done(result) : "", "success");
+      else if (result && result.cancelled) setRepositoryStatus("");
+      else setRepositoryStatus((result && result.error) || "That didn't work.", "error");
+      return result;
+    }).catch(function (err) {
+      setRepositoryStatus(err.message || String(err), "error");
+    }).finally(function () {
+      button.disabled = false;
+      refreshDirectoryState();
+    });
+  }
+
+  function repositoryRow(name, lines, error) {
+    const row = document.createElement("div");
+    row.className = "plugin-list-item";
+    const info = document.createElement("div");
+    info.className = "plugin-item-info";
+    const title = document.createElement("span");
+    title.className = "plugin-item-name";
+    title.textContent = name;
+    info.appendChild(title);
+    lines.forEach(function (text) {
+      const el = document.createElement("div");
+      el.className = "plugin-item-meta";
+      el.textContent = text;
+      info.appendChild(el);
+    });
+    if (error) {
+      const el = document.createElement("div");
+      el.className = "plugin-item-note plugin-repository-error";
+      el.textContent = error;
+      info.appendChild(el);
+    }
+    row.appendChild(info);
+    return row;
+  }
+
+  function renderRepositories() {
+    if (!repositorySection) return;
+    repositorySection.hidden = !(directoryState && directoryState.repositoriesEnabled);
+    if (repositorySection.hidden) return;
+    repositoryList.innerHTML = "";
+    const checked = function (at) { return at ? "Checked " + formatAgo(at) : "Not checked yet"; };
+    repositoryList.appendChild(repositoryRow("MSP++ plugin directory",
+      ["Always here. " + checked(directoryState.fetchedAt)], directoryState.error));
+    directoryState.repositories.forEach(function (repo) {
+      const row = repositoryRow(repo.name, [repo.url, checked(repo.fetchedAt)], repo.error);
+      const actions = document.createElement("div");
+      actions.className = "plugin-item-actions";
+      function button(label, onClick) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-small btn-secondary";
+        btn.textContent = label;
+        btn.addEventListener("click", function () { onClick(btn); });
+        actions.appendChild(btn);
+      }
+      if (repo.keyChange) {
+        button("Review New Key", function (btn) {
+          changeRepository(btn, window.backupAPI.acceptRepositoryKey(repo.id));
+        });
+      }
+      button("Remove", function (btn) {
+        changeRepository(btn, window.backupAPI.removeRepository(repo.id), function () {
+          return "Removed " + repo.name + ". Plugins you installed from it stay, without updates.";
+        });
+      });
+      row.appendChild(actions);
+      repositoryList.appendChild(row);
+    });
+  }
+
+  function addRepositoryFromInput() {
+    const address = repositoryAddress.value.trim();
+    if (!address) { setRepositoryStatus("Enter the repository's address.", "error"); return; }
+    setRepositoryStatus("Checking the repository…");
+    changeRepository(btnRepositoryAdd, window.backupAPI.addRepository(address), function (result) {
+      repositoryAddress.value = "";
+      return "Added " + result.name + ".";
+    });
+  }
+
+  if (btnRepositoryAdd) {
+    btnRepositoryAdd.addEventListener("click", addRepositoryFromInput);
+    repositoryAddress.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); addRepositoryFromInput(); }
+    });
   }
 
   window.backupAPI.onPluginDirectoryStatus(function (state) {

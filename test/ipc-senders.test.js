@@ -31,6 +31,13 @@ describe("ipc sender table", () => {
     }
   });
 
+  test("plugin repository changes are for Settings only", () => {
+    for (const ch of ["repository-add", "repository-remove", "repository-accept-key", "repository-install"]) {
+      expect(senderAllowed(ch, "settings")).toBe(true);
+      expect(senderAllowed(ch, "main")).toBe(false);
+    }
+  });
+
   test("open-in-new-window is for the main window", () => {
     expect(senderAllowed("open-in-new-window", "main")).toBe(true);
     expect(senderAllowed("open-in-new-window", "settings")).toBe(false);

@@ -39,6 +39,14 @@ describe("backups with a plugin from a repository", () => {
     expect(lines({ pending: ["x-tool"] })).toEqual([]);
   });
 
+  test("where repositories are switched off, neither says to add one", () => {
+    const { pluginDetails } = backup();
+    expect(repositoryPluginLines(pluginDetails, { installed: [], pending: [], added: [], enabled: false })[0])
+      .toContain("this copy of MSP++ can't add one");
+    const plan = planPlugins(backup(), [], [], { repositoriesEnabled: false });
+    expect(SetupPicker.restoreChoices(plan).unavailable[0].reason).toContain("this copy of MSP++ can't add");
+  });
+
   test("leaves a signed link's secret out, both ways", () => {
     const file = buildSettingsExport({}, installed, [], "0.9.4", undefined, {},
       { repositories: { "x-tool": { name: "Dev", address: "https://u:p@example.test/r.json?sig=secret#a" } } });

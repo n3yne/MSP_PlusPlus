@@ -33,6 +33,7 @@ const { createRepositoryActions } = require("./repository-actions");
 // Plugin repositories from other developers in the Microsoft Store copy. Set
 // to false if Store certification objects: the section is then hidden there.
 const REPOSITORIES_IN_STORE = true;
+const repositoriesEnabled = () => !process.windowsStore || REPOSITORIES_IN_STORE;
 const safeFile = require("./safe-file");
 const SoundLibrary = require("./sound-library");
 const Logger = require("./logger");
@@ -1904,7 +1905,7 @@ function startPluginDirectory() {
   // A different index for development and testing only, never in a release build.
   const override = !electron.app.isPackaged && process.env.MSP_PLUGIN_DIRECTORY_URL;
   pluginDirectory = PluginDirectory.createPluginDirectory({
-    repositoriesEnabled: !process.windowsStore || REPOSITORIES_IN_STORE,
+    repositoriesEnabled: repositoriesEnabled(),
     userData: electron.app.getPath("userData"),
     appVersion: electron.app.getVersion(),
     getInstalled: () => pluginManager.getPluginInfo(),
@@ -2416,6 +2417,7 @@ function registerIpcHandlers() {
         installed: pluginManager.getPluginInfo(),
         pending: Object.keys(PluginDirectory.readPending(electron.app.getPath("userData")).install),
         added: pluginDirectory ? pluginDirectory.getState().repositories.map((r) => r.url) : [],
+        enabled: repositoriesEnabled(),
       }));
       dataMessages = credentialTransfer.summary(applied.keys, credentialPluginName).concat(dataMessages);
       return { success: true, restartNeeded: staged || changes.some((c) => c.installed), dataMessages };
@@ -2677,7 +2679,8 @@ function registerIpcHandlers() {
     const restore = pluginSetup.restore;
     const state = await pluginDirectory.refresh();
     if (state.error && !state.plugins.length) return { success: false, offline: true, error: state.error };
-    restore.plan = SetupRestore.planPlugins(restore.data, state.plugins, pluginManager.getPluginInfo());
+    restore.plan = SetupRestore.planPlugins(restore.data, state.plugins, pluginManager.getPluginInfo(),
+      { repositoriesEnabled: repositoriesEnabled() });
     const data = Object.entries(restore.data.pluginData).map(([id, part]) => ({ id, label: part.label }));
     return {
       success: true,

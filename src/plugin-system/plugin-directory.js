@@ -799,6 +799,8 @@ function createPluginDirectory(opts) {
   }
 
   function removedFrom(installed, pending, repos) {
+    // Switched off, none are listed, which isn't the same as removed.
+    if (!repositoriesEnabled) return [];
     const registry = readRegistry(userData);
     return [...installed.keys()]
       .map(id => [id, origin(id, pending, registry)])
@@ -1148,16 +1150,16 @@ function createPluginDirectory(opts) {
     if (planned.error) return failed(planned.error);
     // What the user was asked about, when they were.
     if (expect && planKey(planned.items) !== expect) {
-      return failed(`${planned.repository.name} changed while you were answering. Try again.`);
+      return failed(`${planned.repository.name} changed. Try again.`);
     }
     return stagePlan([id], planned.plan, false, replace === true ? id : "");
   }
 
-  const planKey = (items) => items.map((i) => `${i.id}@${i.version}`).join(",");
+  const planKey = (items) => items.map((i) => `${i.id}@${i.version}#${i.sha256}`).join(",");
 
   // What installFromRepository would stage, saving nothing: { error } or
   // { repository: { id, name, url }, plugin, items, key, plan }. items:
-  // { id, name, version, stage, deprecated, repository (false: MSP++'s
+  // { id, name, version, sha256, stage, deprecated, repository (false: MSP++'s
   // directory), isNew (nothing from this repository is installed under the id) }.
   async function planRepositoryInstall(repoId, id, { replace = false } = {}) {
     const failed = (error) => ({ error });
@@ -1186,6 +1188,7 @@ function createPluginDirectory(opts) {
       id: e.id,
       name: e.name,
       version: e.version,
+      sha256: e.sha256,
       stage: e.stage,
       deprecated: e.deprecated === true,
       repository: Boolean(e.repository),

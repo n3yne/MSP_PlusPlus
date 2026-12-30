@@ -135,7 +135,8 @@ document.addEventListener("DOMContentLoaded", function () {
           push(el, elementText(label) || elementText(btn), title, descriptionAfter(el));
           return;
         }
-        push(el, elementText(el), title, "");
+        // Listed below, whether or not Browse is the open view.
+        if (el.id !== "btn-plugin-repository-add") push(el, elementText(el), title, "");
       });
     });
     const addRepository = document.getElementById("btn-plugin-repository-add");
@@ -1822,7 +1823,7 @@ document.addEventListener("DOMContentLoaded", function () {
     note.className = "plugin-deprecated-note";
     const name = plugin.name || plugin.id;
     const pendingRemove = directoryState && directoryState.pending.remove.includes(plugin.id);
-    const replacement = plugin.replacedBy ? replacementName(plugin.replacedBy) : "";
+    const replacement = plugin.replacedBy ? replacementName(plugin) : "";
     const text = document.createElement("span");
     text.textContent = pendingRemove
       ? name + " is no longer supported and will be removed when MSP++ restarts."
@@ -1858,12 +1859,24 @@ document.addEventListener("DOMContentLoaded", function () {
     return note;
   }
 
-  // The replacement's name, from what's installed or the directory.
-  function replacementName(id) {
-    const installed = findPlugin(id);
-    if (installed) return installed.name || id;
-    const entry = directoryState && directoryState.plugins.find(function (e) { return e.id === id; });
-    return entry ? entry.name : id;
+  // The listing of a plugin's replacement: in the repository the plugin came
+  // from, or MSP++'s directory.
+  function replacementEntry(plugin) {
+    const target = plugin.replacedBy;
+    const named = function (e) { return e.id === target; };
+    const repo = ((directoryState && directoryState.repositories) || []).find(function (r) {
+      return r.plugins.some(function (p) { return p.id === plugin.id && p.status !== "elsewhere"; });
+    });
+    return (repo && repo.plugins.find(named)) ||
+      (directoryState && directoryState.plugins.find(named)) || null;
+  }
+
+  // The replacement's name, from what's installed or listed.
+  function replacementName(plugin) {
+    const installed = findPlugin(plugin.replacedBy);
+    if (installed) return installed.name || plugin.replacedBy;
+    const entry = replacementEntry(plugin);
+    return entry ? entry.name : plugin.replacedBy;
   }
 
   // Installs the replacement (or turns it on) and stages the deprecated
@@ -1878,11 +1891,14 @@ document.addEventListener("DOMContentLoaded", function () {
         ? window.backupAPI.setPluginEnabled(target, true).then(function () { have.enabled = true; return { success: true }; })
         : Promise.resolve({ success: true });
     } else {
-      step = window.backupAPI.installFromDirectory([target]);
+      const entry = replacementEntry(plugin);
+      step = entry ? installEntry(entry) : window.backupAPI.installFromDirectory([target]);
     }
     return step.then(function (res) {
+      // Said no to the question: nothing changes.
+      if (res && res.cancelled) return { ok: false, message: "" };
       if (!res || !res.success) {
-        return { ok: false, message: replacementName(target) + " couldn't be installed: " + ((res && res.error) || "unknown error") };
+        return { ok: false, message: replacementName(plugin) + " couldn't be installed: " + ((res && res.error) || "unknown error") };
       }
       return window.backupAPI.removePlugin(plugin.id, false).then(function (removed) {
         if (!removed || !removed.success) {
@@ -1981,11 +1997,12 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   // A category section with a header button that collapses and expands it.
-  function buildCategorySection(view, name, countText, countClass) {
+  // key: what its collapsed state is saved under, when not the name shown.
+  function buildCategorySection(view, name, countText, countClass, key = name) {
     const section = document.createElement("section");
     section.className = "plugin-category";
-    section.dataset.category = name;
-    const collapsed = collapsedCategories(view).has(name);
+    section.dataset.category = key;
+    const collapsed = collapsedCategories(view).has(key);
     if (collapsed) section.classList.add("collapsed");
 
     const head = document.createElement("button");
@@ -2014,7 +2031,7 @@ document.addEventListener("DOMContentLoaded", function () {
       section.classList.toggle("collapsed", nowCollapsed);
       head.setAttribute("aria-expanded", nowCollapsed ? "false" : "true");
       head.title = nowCollapsed ? "Show " + name : "Hide " + name;
-      setCategoryCollapsed(view, name, nowCollapsed);
+      setCategoryCollapsed(view, key, nowCollapsed);
     });
     section.appendChild(head);
     return section;
@@ -2701,15 +2718,18 @@ document.addEventListener("DOMContentLoaded", function () {
     return true;
   }
 
+  // Returns how many it listed.
   function appendRepositoryPlugins() {
+    let count = 0;
     ((directoryState && directoryState.repositories) || []).forEach(function (repo) {
       // Nothing is offered from a changed key until it's accepted.
       if (repo.keyChange) return;
       const visible = repo.plugins.filter(browseShows);
       if (!visible.length) return;
+      count += visible.length;
       const have = repo.plugins.filter(function (p) { return p.status === "installed" || p.status === "update"; }).length;
-      const section = buildCategorySection("browse", repo.name, have + " of " + repo.plugins.length + " installed",
-        have === 0 ? "all-off" : "");
+      const section = buildCategorySection("browse", "Third-party: " + repo.name,
+        have + " of " + repo.plugins.length + " installed", have === 0 ? "all-off" : "", "repository:" + repo.id);
       section.classList.add("plugin-repository-plugins");
       const items = document.createElement("div");
       items.className = "plugin-category-items";
@@ -2717,6 +2737,7 @@ document.addEventListener("DOMContentLoaded", function () {
       section.appendChild(items);
       pluginBrowseList.appendChild(section);
     });
+    return count;
   }
 
   function renderBrowseList() {
@@ -2751,13 +2772,13 @@ document.addEventListener("DOMContentLoaded", function () {
       section.appendChild(items);
       pluginBrowseList.appendChild(section);
     });
+    shown += appendRepositoryPlugins();
     if (shown === 0) {
       const empty = document.createElement("p");
       empty.className = "plugin-list-empty";
       empty.textContent = browseFilter === "updates" ? "Your plugins are up to date." : "You've installed everything in the directory.";
       pluginBrowseList.appendChild(empty);
     }
-    appendRepositoryPlugins();
   }
 
   // ---- Repositories ----

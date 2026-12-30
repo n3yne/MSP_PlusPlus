@@ -10,6 +10,8 @@ const WARNING = "Plugins from this repository can read the pages and tickets you
   "and run code on this PC, the same as MSP++ itself. MSP++ doesn't check them. " +
   "Only add a repository from someone you trust.";
 
+const MAX_LISTED = 15;
+
 // getDirectory()  the plugin directory service
 // ask(options)    electron.dialog.showMessageBox on the Settings window
 // changed()       tells the windows the state changed
@@ -19,7 +21,7 @@ function createRepositoryActions({ getDirectory, ask, changed }) {
 
   // One at a time, and every failure comes back as { success: false, error }.
   async function one(run) {
-    if (asking) return failed("Answer the open question first");
+    if (asking) return failed("Wait for the current change to finish");
     asking = true;
     try {
       return await run(getDirectory());
@@ -86,18 +88,19 @@ function createRepositoryActions({ getDirectory, ask, changed }) {
     const planned = await directory.planRepositoryInstall(repositoryId, id, { replace });
     if (planned.error) return failed(planned.error);
     const { repository, plugin, items } = planned;
-    let expect;
     if (items.some((i) => i.repository && i.isNew)) {
       const ok = await confirmed("Install Third-party Plugin", plugin.replaces ? "Replace Plugin" : "Install Plugin",
         `Install ${plugin.name} from ${repository.name}?`,
-        `Repository address: ${repository.url}\n\nThis installs:\n` +
-        items.map((i) => line(i, repository.name)).join("\n") + "\n\n" +
+        // The warning first: a long list can't push it off the screen.
+        `${WARNING}\n\nRepository address: ${repository.url}\n\n` +
         (plugin.replaces ? `It replaces the copy of ${plugin.name} installed from somewhere else.\n\n` : "") +
-        WARNING);
+        "This installs:\n" +
+        items.slice(0, MAX_LISTED).map((i) => line(i, repository.name)).join("\n") +
+        (items.length > MAX_LISTED ? `\n• and ${items.length - MAX_LISTED} more` : ""));
       if (!ok) return { cancelled: true };
-      expect = planned.key;
     }
-    const result = await directory.installFromRepository(repositoryId, id, { replace, expect });
+    // Asked or not, only what was planned here goes in.
+    const result = await directory.installFromRepository(repositoryId, id, { replace, expect: planned.key });
     changed();
     return result;
   });

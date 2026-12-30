@@ -90,7 +90,8 @@
         here.push(r.name);
       } else if (r.status === "repository") {
         const address = r.repository && r.repository.address;
-        unavailable.push({ name: r.name, reason: "from another repository: add it in Settings first" +
+        unavailable.push({ name: r.name, reason: "from another repository" +
+          (r.repositoriesOff ? ", which this copy of MSP++ can't add" : ": add it in Settings first") +
           (address ? " (" + address + ")" : "") });
       } else if (r.status === "missing") {
         unavailable.push({ name: r.name, reason: r.source === "imported"

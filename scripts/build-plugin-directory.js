@@ -36,7 +36,7 @@ const path = require("path");
 const PluginPackage = require("../src/plugin-system/plugin-package");
 const PluginCategories = require("../src/shared/plugin-categories");
 const PluginStages = require("../src/shared/plugin-stages");
-const { THIRD_PARTY_PREFIX } = require("../src/plugin-system/plugin-repository");
+const { THIRD_PARTY_PREFIX, THIRD_PARTY_ID } = require("../src/plugin-system/plugin-repository");
 const { compareVersions } = require("../src/plugin-system/plugin-directory");
 
 const ROOT = path.join(__dirname, "..");
@@ -78,6 +78,9 @@ function checkManifests(plugins, { thirdParty = false, official = [] } = {}) {
       problems.push(thirdParty
         ? `${p.folder}: the id of a plugin in your own repository must start with "${THIRD_PARTY_PREFIX}"`
         : `${p.folder}: ids starting with "${THIRD_PARTY_PREFIX}" are kept for other developers' repositories`);
+    }
+    if (thirdParty && String(m.id).startsWith(THIRD_PARTY_PREFIX) && !THIRD_PARTY_ID.test(m.id)) {
+      problems.push(`${p.folder}: the id needs letters, numbers, - or _ after "${THIRD_PARTY_PREFIX}"`);
     }
     if (m.distribution !== undefined && m.distribution !== "bundled" && m.distribution !== "directory") {
       problems.push(`${p.folder}: "distribution" must be "bundled" or "directory"`);

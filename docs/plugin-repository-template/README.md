@@ -10,7 +10,7 @@ Adding a repository inside MSP++ comes in a later version of the app. Until then
 2. Make your signing key: `node MSP_PlusPlus/scripts/build-plugin-repository.js --new-key`. It writes `repository-key.txt` and prints the key's fingerprint.
 3. In your repository on GitHub, add an Actions secret called `MSPP_REPOSITORY_KEY` with the contents of that file. Keep a copy somewhere safe, and never commit it.
 4. Set your repository's name and homepage in `repository-info.json`.
-5. In `.github/workflows/publish.yml`, set `ref:` to the newest MSP++ release that has `scripts/build-plugin-repository.js`.
+5. In `.github/workflows/publish.yml`, set both `ref:` lines to the newest MSP++ release that has `scripts/build-plugin-repository.js`. The scripts handle your key, so you can use that release's commit hash instead of its tag, which can never move.
 6. Push to `main`. The workflow publishes `repository.json` and your packages to a release called `plugin-directory`. Your repository has to be public.
 
 Publish the fingerprint where your users can see it, such as your README. MSP++ shows it when they add your repository.
@@ -28,9 +28,11 @@ Each plugin is a folder in `plugins/`, with a `manifest.json` as described in [M
 ## Building on your computer
 
 ```sh
-export MSPP_REPOSITORY_KEY="$(cat repository-key.txt)"
-node path/to/MSP_PlusPlus/scripts/build-plugin-repository.js . dist-repository
+node path/to/MSP_PlusPlus/scripts/build-plugin-repository.js build . dist-repository
+MSPP_REPOSITORY_KEY="$(cat repository-key.txt)" node path/to/MSP_PlusPlus/scripts/build-plugin-repository.js sign dist-repository
 ```
+
+Building can run your plugins' code, so don't have the key in your environment while you do it.
 
 ## If you change or lose your key
 

@@ -9,7 +9,7 @@ const { execFileSync } = require("child_process");
 const Repository = require("../src/plugin-system/plugin-repository");
 const PluginPackage = require("../src/plugin-system/plugin-package");
 const { checkManifests } = require("../scripts/build-plugin-directory");
-const { buildRepository, newKey } = require("../scripts/build-plugin-repository");
+const { buildRepository, signRepository, newKey } = require("../scripts/build-plugin-repository");
 const { planUploads } = require("../scripts/upload-plugin-packages");
 
 const keys = Repository.generateKeyPair();
@@ -65,6 +65,21 @@ describe("readEnvelope", () => {
     expect(read.repository.homepage).toBe("");
   });
 
+  test("refuses too many entries before looking at them, and a padded key", () => {
+    const plugins = Array.from({ length: Repository.MAX_PLUGINS + 1 }, (_, i) => ({ id: "x-p" + i }));
+    expect(() => Repository.readEnvelope(file(signed(index({ plugins }))))).toThrow(/more than 500/);
+    const padded = Buffer.concat([Buffer.from(keys.publicKey, "base64"), Buffer.from([0, 0, 0])]).toString("base64");
+    expect(() => Repository.readEnvelope(file(Object.assign(signed(), { publicKey: padded })))).toThrow(/public key/);
+  });
+
+  test("skips a bad id, and keeps the name to one plain line", () => {
+    const read = Repository.readEnvelope(file(signed(index({
+      repository: { name: "A\n\u202eB", serial: 1 }, plugins: [{ id: { toString: 1 } }],
+    }))));
+    expect(read.repository.name).toBe("A B");
+    expect(read.skipped).toHaveLength(1);
+  });
+
   test("drops ids without x-, and whatever needs a plugin that isn't there", () => {
     const read = Repository.readEnvelope(file(signed(index({ plugins: [
       { id: "freshservice" },
@@ -95,8 +110,11 @@ describe("buildRepository", () => {
     }
     return root;
   }
-  const build = (root, more = {}) => buildRepository(Object.assign(
-    { source: root, outDir: path.join(root, "out"), privateKey: keys.privateKey, now: 1000000 }, more));
+  const build = (root, more = {}) => {
+    const outDir = more.outDir || path.join(root, "out");
+    buildRepository({ source: root, outDir });
+    return signRepository(Object.assign({ outDir, privateKey: keys.privateKey, now: 1000000 }, more));
+  };
   const output = (root) => fs.readFileSync(path.join(root, "out", "repository.json"));
 
   test("writes packages and a file readEnvelope reads back", () => {
@@ -108,7 +126,7 @@ describe("buildRepository", () => {
     const buf = fs.readFileSync(path.join(root, "out", entry.url));
     expect(crypto.createHash("sha256").update(buf).digest("hex")).toBe(entry.sha256);
     expect(PluginPackage.readPackage(buf).manifest.id).toBe("x-a");
-    expect(fs.readdirSync(path.join(root, "out")).sort()).toEqual(["repository.json", "x-a-1.0.0.mspplugin"]);
+    expect(fs.readdirSync(path.join(root, "out")).sort()).toEqual(["index.json", "repository.json", "x-a-1.0.0.mspplugin"]);
     expect(output(root).toString()).not.toContain(keys.privateKey);
   });
 
@@ -140,6 +158,49 @@ describe("buildRepository", () => {
     fs.writeFileSync(path.join(other, "keep.txt"), "x");
     expect(() => build(root, { outDir: other })).toThrow(/keep\.txt/);
     expect(fs.existsSync(path.join(other, "keep.txt"))).toBe(true);
+    const keyFile = path.join(tmp(), "repository-key.txt");
+    fs.writeFileSync(keyFile, "secret");
+    expect(() => build(root, { outDir: keyFile })).toThrow(/output folder/);
+    expect(fs.readFileSync(keyFile, "utf8")).toBe("secret");
+    const folder = tmp();
+    fs.mkdirSync(path.join(folder, "z.mspplugin"));
+    fs.writeFileSync(path.join(folder, "z.mspplugin", "keep.txt"), "x");
+    expect(() => build(root, { outDir: folder })).toThrow(/z\.mspplugin/);
+    expect(fs.existsSync(path.join(folder, "z.mspplugin", "keep.txt"))).toBe(true);
+  });
+
+  test("refuses an empty id after x-, a long name, and a key left in a plugin", () => {
+    expect(() => build(source({ "x-": {} }))).toThrow(/after "x-"/);
+    const long = source({ "x-a": {} });
+    fs.writeFileSync(path.join(long, "repository-info.json"), JSON.stringify({ name: "n".repeat(81) }));
+    expect(() => build(long)).toThrow(/at most 80/);
+    const leaky = source({ "x-a": {} });
+    fs.writeFileSync(path.join(leaky, "plugins", "x-a", "repository-key.txt"), keys.privateKey + "\n");
+    expect(() => build(leaky)).toThrow(/holds your private key/);
+    expect(fs.existsSync(path.join(leaky, "out", "repository.json"))).toBe(false);
+  });
+
+  test("signs only what build made", () => {
+    const root = source({ "x-a": {} });
+    const outDir = path.join(root, "out");
+    buildRepository({ source: root, outDir });
+    fs.appendFileSync(path.join(outDir, "x-a-1.0.0.mspplugin"), "x");
+    expect(() => signRepository({ outDir, privateKey: keys.privateKey })).toThrow(/doesn't match/);
+  });
+
+  test("signing never runs a plugin's code, and building doesn't need the key", () => {
+    const ran = path.join(tmp(), "ran");
+    const root = source({ "x-a": { main: "main.js", sensitiveSettings: { host: "Host" } } });
+    fs.writeFileSync(path.join(root, "plugins", "x-a", "main.js"),
+      `require("fs").appendFileSync(${JSON.stringify(ran)}, "x");\nmodule.exports = function () {};\n`);
+    const script = path.join(__dirname, "..", "scripts", "build-plugin-repository.js");
+    const out = path.join(root, "out");
+    execFileSync(process.execPath, [script, "build", root, out]);
+    expect(fs.readFileSync(ran, "utf8")).toBe("x");
+    const log = execFileSync(process.execPath, [script, "sign", out, "--published", path.join(root, "nope.json")],
+      { encoding: "utf8", env: Object.assign({}, process.env, { MSPP_REPOSITORY_KEY: keys.privateKey }) });
+    expect(log).toMatch(/version checks are skipped/);
+    expect(fs.readFileSync(ran, "utf8")).toBe("x");
   });
 
   test("--new-key writes a usable key once, and never prints it", () => {
@@ -150,7 +211,8 @@ describe("buildRepository", () => {
     const key = fs.readFileSync(keyFile, "utf8").trim();
     expect(log).not.toContain(key);
     expect(() => newKey(keyFile)).toThrow();
-    const built = execFileSync(process.execPath, [script, root, path.join(root, "out")],
+    execFileSync(process.execPath, [script, "build", root, path.join(root, "out")]);
+    const built = execFileSync(process.execPath, [script, "sign", path.join(root, "out")],
       { encoding: "utf8", env: Object.assign({}, process.env, { MSPP_REPOSITORY_KEY: key }) });
     expect(built).not.toContain(key);
     expect(Repository.readEnvelope(output(root)).repository.name).toBe("Dev");
@@ -163,7 +225,8 @@ describe("the template", () => {
 
   test("builds", () => {
     const out = tmp();
-    const result = buildRepository({ source: template, outDir: out, privateKey: keys.privateKey });
+    buildRepository({ source: template, outDir: out });
+    const result = signRepository({ outDir: out, privateKey: keys.privateKey });
     expect(result.plugins.map((p) => p.id)).toEqual(["x-example"]);
   });
 
@@ -171,8 +234,17 @@ describe("the template", () => {
     const uses = yml.match(/uses: \S+/g);
     expect(uses.length).toBeGreaterThan(0);
     for (const u of uses) expect(u).toMatch(/@[a-f0-9]{40}$/);
-    expect(yml).toMatch(/repository: n3yne\/MSP_PlusPlus\n {10}ref: v\d+\.\d+\.\d+\n/);
+    expect(yml.match(/repository: n3yne\/MSP_PlusPlus\n {10}ref: v\d+\.\d+\.\d+\n/g)).toHaveLength(2);
     expect(yml.match(/secrets\.MSPP_REPOSITORY_KEY/g)).toHaveLength(1);
+  });
+
+  test("builds in a job without the key, and signs in one that runs no plugin code", () => {
+    const [build, publish] = yml.slice(yml.indexOf("\n  build:")).split("\n  publish:");
+    expect(build).not.toMatch(/secrets\.|contents: write/);
+    expect(build).toMatch(/build-plugin-repository\.js build /);
+    expect(publish).toMatch(/needs: build\n/);
+    expect(publish).toMatch(/build-plugin-repository\.js sign /);
+    expect(publish).not.toMatch(/repository\.js build |Checkout your plugins/);
   });
 
   test("uploads repository.json last, replacing only it", () => {

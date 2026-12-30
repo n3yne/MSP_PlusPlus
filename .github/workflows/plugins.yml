@@ -29,6 +29,7 @@ on:
     paths:
       - "plugins/**"
       - "src/plugin-system/plugin-package.js"
+      - "src/plugin-system/plugin-repository.js"
       - "src/shared/plugin-categories.js"
       - "scripts/build-plugin-directory.js"
       - "scripts/prepare-live-app.js"
@@ -40,6 +41,7 @@ on:
     paths:
       - "plugins/**"
       - "src/plugin-system/plugin-package.js"
+      - "src/plugin-system/plugin-repository.js"
       - "src/shared/plugin-categories.js"
       - "scripts/build-plugin-directory.js"
       - "scripts/prepare-live-app.js"

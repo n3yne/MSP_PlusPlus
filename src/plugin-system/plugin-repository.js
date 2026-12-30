@@ -20,6 +20,7 @@ const crypto = require("crypto");
 
 const FORMAT = 1;
 const MAX_REPOSITORY_BYTES = 1.5 * 1024 * 1024;
+const MAX_PLUGINS = 500;
 // Ids in someone else's repository start with this, and MSP++'s own plugins
 // never do, so the two can't clash.
 const THIRD_PARTY_PREFIX = "x-";
@@ -38,7 +39,9 @@ function publicKeyObject(publicKey) {
   try {
     if (der) key = crypto.createPublicKey({ key: der, format: "der", type: "spki" });
   } catch { /* not a key */ }
-  if (!key) throw new Error("The repository's public key can't be read");
+  // Node also reads a key with extra bytes after it. Only the exact form is
+  // accepted, so one key is always the same string.
+  if (!key || exportPublic(key) !== publicKey) throw new Error("The repository's public key can't be read");
   if (key.asymmetricKeyType !== "ed25519") throw new Error("The repository's key isn't an Ed25519 key");
   return key;
 }
@@ -82,6 +85,10 @@ function signIndex(index, privateKey) {
 const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const text = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
+// One line of plain text: the name is shown in a native dialog, where line
+// breaks and text-direction characters could rewrite what the question says.
+const oneLine = (v, max) => text(typeof v === "string" ? v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ") : v, max);
+
 function homepageUrl(value) {
   try {
     const url = new URL(text(value, 300));
@@ -98,7 +105,7 @@ function allowedEntries(entries) {
   const skipped = [];
   let plugins = entries.filter((e) => {
     const ok = isObject(e) && typeof e.id === "string" && THIRD_PARTY_ID.test(e.id);
-    if (!ok) skipped.push({ id: isObject(e) ? String(e.id) : "", why: `its id doesn't start with "${THIRD_PARTY_PREFIX}"` });
+    if (!ok) skipped.push({ id: isObject(e) && typeof e.id === "string" ? e.id : "", why: `its id doesn't start with "${THIRD_PARTY_PREFIX}"` });
     return ok;
   });
   for (let again = true; again;) {
@@ -138,7 +145,9 @@ function readEnvelope(bytes) {
   try { index = JSON.parse(payload.toString("utf8")); } catch { index = null; }
   const info = isObject(index) && isObject(index.repository) ? index.repository : null;
   if (!info || !Array.isArray(index.plugins)) throw new Error("The repository's index isn't in the expected format");
-  const name = text(info.name, 80);
+  // Before anything that looks entries up in each other.
+  if (index.plugins.length > MAX_PLUGINS) throw new Error(`The repository lists more than ${MAX_PLUGINS} plugins`);
+  const name = oneLine(info.name, 80);
   if (!name) throw new Error("The repository has no name");
   if (!Number.isSafeInteger(info.serial) || info.serial <= 0) throw new Error("The repository has no serial number");
   const { plugins, skipped } = allowedEntries(index.plugins);
@@ -153,6 +162,7 @@ function readEnvelope(bytes) {
 
 module.exports = {
   MAX_REPOSITORY_BYTES,
+  MAX_PLUGINS,
   THIRD_PARTY_PREFIX,
   THIRD_PARTY_ID,
   fingerprint,

@@ -1046,6 +1046,8 @@ Plugin source stays in `plugins/` in this repo, tested like every other plugin. 
 | `"changelog"` | What this version changed. Required for a new plugin and every new version. See [Change notes](#change-notes). |
 | `"stage"` | How finished this version is: `pre-alpha`, `alpha`, `beta`, `rc` or `stable` (default). Users aren't offered updates below their chosen stage automatically (default "Beta or better"). See [Plugin release stages](plugin-release-stages.md). |
 
+Ids starting with `x-` are kept for other developers' plugin repositories, and the build refuses them here. To publish from your own repository, start from [the repository template](plugin-repository-template/README.md).
+
 A directory plugin must also be left out of the app build: add `"!plugins/<id>/**"` to `build.files` in `package.json` (a test checks the list matches).
 
 Publishing is automatic. When a change to `plugins/` reaches `main`, the **Plugin directory** workflow (`.github/workflows/plugins.yml`) runs the tests, builds every directory plugin with `node scripts/build-plugin-directory.js`, and uploads the packages and `index.json` to the `plugin-directory` release, creating it the first time. It can also be run by hand from the Actions tab. Run the script locally to see what it would publish; it writes to `dist-plugins/`.

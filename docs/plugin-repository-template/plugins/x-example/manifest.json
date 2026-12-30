@@ -1,0 +1,10 @@
+{
+  "id": "x-example",
+  "name": "Example",
+  "version": "1.0.0",
+  "description": "A starting point for your own plugin. It writes a line to the log when MSP++ starts.",
+  "category": "Tools",
+  "main": "main.js",
+  "minAppVersion": "0.9.4",
+  "changelog": "First version."
+}

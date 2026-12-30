@@ -3,7 +3,10 @@
 // Uploads a built plugin directory to the "plugin-directory" release, sending
 // only what's new (the publish job in .github/workflows/plugins.yml):
 //
-//   node scripts/upload-plugin-packages.js <built folder> [--dry-run]
+//   node scripts/upload-plugin-packages.js <built folder> [--dry-run] [--index repository.json]
+//
+// --index names the file that lists the packages, for a third-party repository
+// (build-plugin-repository.js).
 //
 // A package whose SHA-256 matches the one on the release is left alone, because
 // replacing a file deletes it first and a download can fail in that moment. A
@@ -24,7 +27,7 @@ const INDEX = "index.json";
 // What to do with each built file. `files` are { name, sha256 }, `assets` the
 // release's assets (each with the sha256 filled in as `digest`). Throws rather
 // than change a package that's there.
-function planUploads(files, assets) {
+function planUploads(files, assets, index = INDEX) {
   const byName = new Map(assets.map((a) => [a.name, a]));
   const plan = { add: [], replace: [], skip: [] };
   for (const f of files) {
@@ -33,14 +36,14 @@ function planUploads(files, assets) {
     // A half-finished upload has no usable contents.
     else if (asset.state && asset.state !== "uploaded") plan.replace.push(f.name);
     else if (digestOf(asset) === f.sha256) plan.skip.push(f.name);
-    else if (f.name === INDEX) plan.replace.push(f.name);
+    else if (f.name === index) plan.replace.push(f.name);
     else throw new Error(`${f.name} is already on the release with different contents: bump the plugin's version`);
   }
   return plan;
 }
 
-function uploadDirectory({ api, dir, dryRun = false, log = console.log }) {
-  const names = fs.readdirSync(dir).filter((n) => n.endsWith(".mspplugin")).sort().concat(INDEX);
+function uploadDirectory({ api, dir, dryRun = false, log = console.log, index = INDEX }) {
+  const names = fs.readdirSync(dir).filter((n) => n.endsWith(".mspplugin")).sort().concat(index);
   const files = names.map((name) => ({ name, sha256: sha256(fs.readFileSync(path.join(dir, name))) }));
   const release = api.getRelease(TAG);
   if (!release) throw new Error(`There is no ${TAG} release`);
@@ -49,7 +52,7 @@ function uploadDirectory({ api, dir, dryRun = false, log = console.log }) {
     if (digestOf(a) || (a.state && a.state !== "uploaded") || !names.includes(a.name)) return a;
     return Object.assign({}, a, { digest: "sha256:" + sha256(api.download(a)) });
   });
-  const plan = planUploads(files, assets);
+  const plan = planUploads(files, assets, index);
   for (const name of names) {
     const replace = plan.replace.includes(name);
     if (!replace && !plan.add.includes(name)) continue;
@@ -65,13 +68,16 @@ if (require.main === module) {
     const argv = process.argv.slice(2);
     let dir = null;
     let dryRun = false;
-    for (const a of argv) {
+    let index;
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
       if (a === "--dry-run") dryRun = true;
+      else if (a === "--index" && argv[i + 1]) index = argv[++i];
       else if (a.startsWith("--")) throw new Error("Unknown option: " + a);
       else dir = a;
     }
     if (!dir) throw new Error("Usage: node scripts/upload-plugin-packages.js <built folder> [--dry-run]");
-    uploadDirectory({ api: github(process.env.GH_REPO), dir, dryRun });
+    uploadDirectory({ api: github(process.env.GH_REPO), dir, dryRun, index });
   } catch (err) {
     console.error(err.stderr ? String(err.stderr) : err.message || err);
     process.exit(1);

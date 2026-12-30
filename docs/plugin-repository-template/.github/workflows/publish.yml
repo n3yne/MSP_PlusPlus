@@ -1,0 +1,118 @@
+name: Publish plugins
+
+# Builds the plugins in plugins/ and publishes them, with a signed
+# repository.json, to this repository's "plugin-directory" release.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "plugins/**"
+      - "repository-info.json"
+      - ".github/workflows/publish.yml"
+  workflow_dispatch:
+
+# One publish at a time, and never cancel one halfway through an upload.
+concurrency:
+  group: publish-plugins
+  cancel-in-progress: false
+
+# Two jobs on two machines. Building can run your plugins' code, so it never
+# sees the signing key; signing and uploading run only MSP++'s scripts.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout your plugins
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The build script. A fixed release, so it only changes when you change
+      # this line (and the one like it below).
+      - name: Checkout MSP++
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: n3yne/MSP_PlusPlus
+          ref: v0.9.4
+          path: .msp
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Build
+        run: node .msp/scripts/build-plugin-repository.js build . dist-repository
+
+      - name: Hand the packages to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist-repository/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout MSP++
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: n3yne/MSP_PlusPlus
+          ref: v0.9.4
+          path: .msp
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist-repository
+
+      - name: Create the release if it isn't there yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view plugin-directory > /dev/null 2>&1; then
+            gh release create plugin-directory --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Plugin repository" --notes "MSP++ plugins. Updated automatically."
+          fi
+
+      - name: Fetch the published repository file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view plugin-directory --json assets --jq '.assets[].name' > asset-names.txt
+          if grep -qx repository.json asset-names.txt; then
+            gh release download plugin-directory --pattern repository.json --output published-repository.json
+          fi
+
+      # The only step that sees the key.
+      - name: Sign
+        env:
+          MSPP_REPOSITORY_KEY: ${{ secrets.MSPP_REPOSITORY_KEY }}
+        run: node .msp/scripts/build-plugin-repository.js sign dist-repository --published published-repository.json
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node .msp/scripts/upload-plugin-packages.js dist-repository --index repository.json

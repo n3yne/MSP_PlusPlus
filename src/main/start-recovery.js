@@ -15,8 +15,11 @@ const FAILED_STARTS = 2;
 function createStartRecovery(userData) {
   const file = path.join(userData, FILE_NAME);
   let armed = false; // this process wrote the marker and hasn't removed it
-  let checking = false; // the window hasn't answered yet
+  let answered = false; // the main window has run code
+  let checking = false; // waiting for it to answer again
+  let steady = false; // and it did, STEADY_MS after it was ready
   let unresponsive = false;
+  let broken = false; // its page crashed
   let timer = null;
 
   // Call before plugins load. True: skip them this time.
@@ -54,28 +57,38 @@ function createStartRecovery(userData) {
   // code, so a hung page keeps the marker.
   function windowReady(isAlive) {
     if (!armed || timer) return;
+    const ask = () => Promise.resolve().then(isAlive);
+    ask().then(() => { answered = true; }, () => {});
     timer = setTimeout(async () => {
       checking = true;
       try {
-        await isAlive();
+        await ask();
       } catch {
         return;
       }
       checking = false;
-      if (!unresponsive) clear();
+      steady = true;
+      if (!unresponsive && !broken) clear();
     }, STEADY_MS);
   }
 
-  // A normal quit. Closing a hung window isn't one.
+  // A normal quit. Quitting before the window has worked, or closing one that
+  // crashed or hung, isn't one.
   function quitting() {
-    if (!checking && !unresponsive) clear();
+    if (answered && !checking && !unresponsive && !broken) clear();
   }
 
   function setUnresponsive(value) {
     unresponsive = value === true;
+    // Slow to start, but fine now: a shutdown wouldn't call quitting().
+    if (!unresponsive && steady && !broken) clear();
   }
 
-  return { begin, windowReady, quitting, setUnresponsive };
+  function pageCrashed() {
+    broken = true;
+  }
+
+  return { begin, windowReady, quitting, setUnresponsive, pageCrashed };
 }
 
 module.exports = { createStartRecovery, FILE_NAME, STEADY_MS };

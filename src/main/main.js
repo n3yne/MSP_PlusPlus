@@ -434,7 +434,7 @@ function showRestoreReport(win) {
   electron.dialog.showMessageBox(win, {
     type: report.failed ? "warning" : "info",
     title: "Import Settings",
-    message: report.failed ? "Your backup wasn't fully restored." : "Your backup was restored.",
+    message: report.message ? report.message : report.failed ? "Your backup wasn't fully restored." : "Your backup was restored.",
     detail: report.lines.join("\n"),
     buttons: ["OK"],
   }).catch(() => {});
@@ -515,7 +515,10 @@ function createWindow() {
   lockDownWindow(mainWindow);
   // Links wait until the (re)loaded page says its tabs are open again.
   mainWindow.webContents.on("did-navigate", () => { if (appLinks) appLinks.rendererGone(); });
-  mainWindow.webContents.on("render-process-gone", () => { if (appLinks) appLinks.rendererGone(); });
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    if (startRecovery && details && details.reason !== "clean-exit") startRecovery.pageCrashed();
+    if (appLinks) appLinks.rendererGone();
+  });
   mainWindow.on("closed", () => { if (appLinks) appLinks.rendererGone(); });
   mainWindow.loadFile(path.join(__dirname, "..", "windows", "index.html"));
 
@@ -2211,10 +2214,10 @@ function registerIpcHandlers() {
     const defaults = {};
     for (const s of official) if (s.default !== undefined) defaults[s.key] = s.default;
     // Another developer's "default" is not taken: it would keep the value from
-    // being asked about. Their label goes in a native dialog, so on one line.
+    // being asked about.
     const thirdParty = (state ? state.repositories : []).flatMap((r) => r.plugins)
       .flatMap((p) => p.sensitiveSettings || [])
-      .map((s) => ({ key: s.key, label: s.label.replace(/[\s\p{C}]+/gu, " ") }));
+      .map((s) => ({ key: s.key, label: s.label }));
     return { watched: official.concat(thirdParty), defaults };
   }
 
@@ -2369,7 +2372,8 @@ function registerIpcHandlers() {
           if (later.has(id)) waiting[id] = part;
           else byId[id] = part.data;
         }
-        dataMessages = settingsTransfer.describeDataImport(await pluginManager.importTransferData(byId), imported.pluginData);
+        const skipped = new Set(pluginManager.getPluginInfo().filter((p) => p.skipped).map((p) => p.id));
+        dataMessages = settingsTransfer.describeDataImport(await pluginManager.importTransferData(byId), imported.pluginData, skipped);
         if (imported.sounds.length) {
           try {
             dataMessages.push(...await addBackupSounds(imported.sounds));
@@ -2402,10 +2406,11 @@ function registerIpcHandlers() {
         if (!win.isDestroyed()) win.webContents.send("settings-changed", publicSettings);
       });
       // Another developer's plugin is never installed from a file.
-      const fromRepositories = settingsTransfer.missingFromRepositories(imported.pluginDetails, pluginManager.getPluginInfo());
-      if (fromRepositories.length) {
-        dataMessages.push("From another repository: add it in Settings first: " + fromRepositories.join(", ") + ".");
-      }
+      dataMessages.push(...settingsTransfer.repositoryPluginLines(imported.pluginDetails, {
+        installed: pluginManager.getPluginInfo(),
+        pending: Object.keys(PluginDirectory.readPending(electron.app.getPath("userData")).install),
+        added: pluginDirectory ? pluginDirectory.getState().repositories.map((r) => r.url) : [],
+      }));
       dataMessages = credentialTransfer.summary(applied.keys, credentialPluginName).concat(dataMessages);
       return { success: true, restartNeeded: staged || changes.some((c) => c.installed), dataMessages };
     });
@@ -3547,9 +3552,15 @@ electron.app.whenReady().then(async () => {
   let initialSettings = applySettingsDefaults(effectiveRaw);
   pluginManager.updateSettings(initialSettings);
   // Data waiting for a plugin that was skipped waits for the next start.
-  const restored = pluginManager.getPluginInfo().some((p) => p.skipped)
-    ? { settings: initialSettings, report: null }
-    : await applyStagedImport(initialSettings);
+  const skippedPlugins = pluginManager.getPluginInfo().some((p) => p.skipped);
+  const restored = !skippedPlugins ? await applyStagedImport(initialSettings) : {
+    settings: initialSettings,
+    report: pendingImportStore().waiting() ? {
+      failed: true,
+      message: "Part of your backup is still waiting.",
+      lines: ["Some plugins weren't started this time, so it will be added at the next start that loads them all, over changes you make to those settings before then."],
+    } : null,
+  };
   initialSettings = restored.settings;
   restoreReport = restored.report;
   appLinks = createLinkHandling();
@@ -3646,7 +3657,8 @@ electron.app.whenReady().then(async () => {
   for (const early of earlyLinks.splice(0)) receiveLink(early.link, early.keep, early.checked);
   // A restore's result is shown in the window, so it isn't started hidden.
   // Nor is one started by clicking a link.
-  startHidden = restoreReport || hasStartLink ? false : await decideStartHidden(initialSettings);
+  // Nor after skipping plugins, so the notice about it is seen.
+  startHidden = restoreReport || hasStartLink || skippedPlugins ? false : await decideStartHidden(initialSettings);
   createWindow();
   updater.start();
   startPluginDirectory();

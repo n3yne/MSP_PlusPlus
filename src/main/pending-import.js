@@ -116,7 +116,7 @@ function createPendingImport(file, { rename = fs.renameSync } = {}) {
     return { data, crashed, damaged: !data };
   }
 
-  return { stage, take, done: () => remove(running), clear: () => remove(file) };
+  return { stage, take, done: () => remove(running), clear: () => remove(file), waiting: () => fs.existsSync(file) };
 }
 
 // Adds the backup's tabs to the saved tab list, skipping any already in it (the

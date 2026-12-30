@@ -32,11 +32,43 @@ describe("start recovery", () => {
     expect(start().skip).toBe(true);
   });
 
-  test("a normal quit removes the marker", () => {
+  const ready = async (recovery, isAlive = async () => true) => {
+    recovery.windowReady(isAlive);
+    await jest.advanceTimersByTimeAsync(0);
+  };
+
+  test("a normal quit removes the marker", async () => {
     start();
-    start().recovery.quitting();
+    const { recovery } = start();
+    await ready(recovery);
+    recovery.quitting();
     expect(fs.existsSync(marker())).toBe(false);
     expect(start().skip).toBe(false);
+  });
+
+  test("quitting before the window is ready keeps the marker", () => {
+    start().recovery.quitting();
+    start().recovery.quitting();
+    expect(start().skip).toBe(true);
+  });
+
+  test("a page that crashes and is closed at 10 s keeps the marker", async () => {
+    const { recovery } = start();
+    await ready(recovery);
+    recovery.pageCrashed();
+    await jest.advanceTimersByTimeAsync(10000);
+    recovery.quitting();
+    expect(fs.existsSync(marker())).toBe(true);
+  });
+
+  test("a window that's slow at 15 s clears the marker once it responds", async () => {
+    const { recovery } = start();
+    await ready(recovery);
+    recovery.setUnresponsive(true);
+    await jest.advanceTimersByTimeAsync(STEADY_MS);
+    expect(fs.existsSync(marker())).toBe(true);
+    recovery.setUnresponsive(false);
+    expect(fs.existsSync(marker())).toBe(false);
   });
 
   test("a recovery start that works goes back to normal", async () => {
@@ -69,8 +101,9 @@ describe("start recovery", () => {
     expect(fs.existsSync(marker())).toBe(true);
   });
 
-  test("closing an unresponsive window isn't a normal quit", () => {
+  test("closing an unresponsive window isn't a normal quit", async () => {
     const { recovery } = start();
+    await ready(recovery);
     recovery.setUnresponsive(true);
     recovery.quitting();
     expect(fs.existsSync(marker())).toBe(true);

@@ -2,7 +2,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const pluginManager = require("../src/plugin-system/plugin-manager");
-const { buildSettingsExport, parseSettingsExport, missingFromRepositories } = require("../src/main/settings-transfer");
+const { buildSettingsExport, parseSettingsExport, repositoryPluginLines, describeDataImport, sensitiveChanges } = require("../src/main/settings-transfer");
 const { planPlugins, installable, enabledStates } = require("../src/main/setup-restore");
 const SetupPicker = require("../src/shared/setup-picker");
 
@@ -30,10 +30,31 @@ describe("backups with a plugin from a repository", () => {
     ] });
   });
 
-  test("Import Settings names it only when it isn't installed", () => {
+  test("Import Settings names it only when it isn't installed or waiting", () => {
     const { pluginDetails } = backup();
-    expect(missingFromRepositories(pluginDetails, [])).toEqual(["Tool (" + address + ")"]);
-    expect(missingFromRepositories(pluginDetails, installed)).toEqual([]);
+    const lines = (over) => repositoryPluginLines(pluginDetails, Object.assign({ installed: [], pending: [], added: [] }, over));
+    expect(lines()).toEqual(["From another repository: add it in Settings first: Tool (" + address + ")."]);
+    expect(lines({ added: [address + "?sig=abc"] })).toEqual(["From a repository you've added: install from Browse: Tool."]);
+    expect(lines({ installed })).toEqual([]);
+    expect(lines({ pending: ["x-tool"] })).toEqual([]);
+  });
+
+  test("leaves a signed link's secret out, both ways", () => {
+    const file = buildSettingsExport({}, installed, [], "0.9.4", undefined, {},
+      { repositories: { "x-tool": { name: "Dev", address: "https://u:p@example.test/r.json?sig=secret#a" } } });
+    expect(file.pluginDetails["x-tool"].repository.address).toBe("https://example.test/r.json");
+    file.pluginDetails["x-tool"].repository.address = address + "?sig=secret";
+    expect(parseSettingsExport(JSON.stringify(file), []).data.pluginDetails["x-tool"].repository.address).toBe(address);
+  });
+
+  test("the import prompt keeps each setting on one line", () => {
+    expect(sensitiveChanges({}, { aliasHost: "a\n• b" }, [{ key: "aliasHost", label: "Alias\nhost" }]))
+      .toEqual([{ key: "aliasHost", label: "Alias host", display: "a • b" }]);
+  });
+
+  test("data for a plugin that was skipped says to restart", () => {
+    expect(describeDataImport([{ id: "x-tool", ok: false }], {}, new Set(["x-tool"]))[0])
+      .toMatch(/wasn't started this time. Restart MSP\+\+/);
   });
 });
 

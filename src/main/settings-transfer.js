@@ -87,7 +87,7 @@ function cleanPluginDetails(details) {
     };
     // Where to add it from again. Shown on the restore screen, never added.
     if (out[id].source === "repository" && isPlainObject(d.repository)) {
-      out[id].repository = { name: oneLine(d.repository.name, 80), address: oneLine(d.repository.address, 500) };
+      out[id].repository = { name: oneLine(d.repository.name, 80), address: oneLine(bareAddress(d.repository.address), 500) };
     }
   }
   return out;
@@ -109,13 +109,41 @@ function describePlugins(rawSettings, plugins, credentialFields, repositories = 
   return cleanPluginDetails(details);
 }
 
-// The backup's repository plugins that aren't installed here, as "Name
-// (address)", for Import Settings to mention. It never installs them.
-function missingFromRepositories(details, installed) {
-  const here = new Set((installed || []).map((p) => p.id));
-  return Object.entries(details || {})
-    .filter(([id, d]) => d.source === "repository" && !here.has(id))
-    .map(([, d]) => d.name + (d.repository && d.repository.address ? " (" + d.repository.address + ")" : ""));
+// Without a user name, password, query or "#": a signed link's secret must not
+// end up in a backup.
+function bareAddress(address) {
+  try {
+    const url = new URL(address);
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+// What Import Settings says about the backup's repository plugins that aren't
+// installed or waiting to be. It never installs them.
+//   installed  pluginManager.getPluginInfo()
+//   pending    ids waiting for a restart
+//   added      addresses of the repositories added here
+function repositoryPluginLines(details, { installed, pending, added }) {
+  const here = new Set((installed || []).map((p) => p.id).concat(pending || []));
+  const known = new Set((added || []).map(bareAddress));
+  const toAdd = [];
+  const toInstall = [];
+  for (const [id, d] of Object.entries(details || {})) {
+    if (d.source !== "repository" || here.has(id)) continue;
+    const address = (d.repository && d.repository.address) || "";
+    if (address && known.has(address)) toInstall.push(d.name);
+    else toAdd.push(d.name + (address ? " (" + address + ")" : ""));
+  }
+  const lines = [];
+  if (toAdd.length) lines.push("From another repository: add it in Settings first: " + toAdd.join(", ") + ".");
+  if (toInstall.length) lines.push("From a repository you've added: install from Browse: " + toInstall.join(", ") + ".");
+  return lines;
 }
 
 const TOKEN_PARAMS = ["access_token", "id_token", "code"];
@@ -310,7 +338,8 @@ function sensitiveChanges(existingRaw, importedSettings, watched) {
     if (value === "" || value === false || value === null || value === undefined) continue;
     if (JSON.stringify(value) === JSON.stringify(existing[w.key])) continue;
     const display = value === true ? "on" : typeof value === "string" ? value : JSON.stringify(value);
-    out.push({ key: w.key, label: String(w.label || w.key), display: display.slice(0, 200) });
+    // Both are shown in a native dialog, so neither may add lines to it.
+    out.push({ key: w.key, label: oneLine(String(w.label || w.key), 80), display: oneLine(display, 200) });
   }
   return out;
 }
@@ -336,12 +365,14 @@ function inSentence(label) {
 
 // The status line after an import: what each plugin said it did with its data,
 // and the parts nothing here could take. results from pluginManager.importTransferData.
-function describeDataImport(results, pluginData) {
+// skipped: ids not started this time (start-recovery.js).
+function describeDataImport(results, pluginData, skipped = new Set()) {
   const lines = [];
   for (const r of results || []) {
     const label = r.label || (pluginData && pluginData[r.id] && pluginData[r.id].label) || r.id;
     if (r.ok) lines.push(r.message || label + " imported.");
     else if (r.label) lines.push("Couldn't import " + inSentence(label) + (r.message ? ": " + r.message : "."));
+    else if (skipped.has(r.id)) lines.push("Didn't import " + inSentence(label) + ": its plugin wasn't started this time. Restart MSP++, then use Import Settings in Settings > Backup & Help with the same file.");
     else lines.push("Didn't import " + inSentence(label) + ": install and turn on the plugin it belongs to (" + r.id + "), restart MSP++, then use Import Settings in Settings > Backup & Help with the same file.");
   }
   return lines;
@@ -395,7 +426,7 @@ module.exports = {
   buildSettingsExport,
   parseSettingsExport,
   describePlugins,
-  missingFromRepositories,
+  repositoryPluginLines,
   cleanOpenTabs,
   cleanSounds,
   cleanPluginData,

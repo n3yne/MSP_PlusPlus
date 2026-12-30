@@ -5,5 +5,5 @@
   "description": "MSP++ Windows device sign-on: a small Node-API addon over Windows' IProofOfPossessionCookieInfoManager",
   "main": "index.js",
   "gypfile": true,
-  "license": "MIT"
+  "license": "GPL-3.0-only"
 }

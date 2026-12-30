@@ -19,7 +19,7 @@ Each release on the [Releases page](https://github.com/n3yne/MSP_PlusPlus/releas
 
 Both use the same [data folder](data-files.md#the-data-folder), so you can switch between them. Uninstall from Windows Settings → Apps; your data folder is kept.
 
-A macOS `.dmg` can be built from source (see [Building from source](building.md)).
+Releases also carry an unsigned Apple Silicon `.dmg` for macOS, which macOS may block. You can also [build it from source](building.md).
 
 ## First start: choose your plugins
 

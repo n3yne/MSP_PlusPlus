@@ -6,12 +6,21 @@ name: Plugin directory
 # "plugin-directory" release, which is a pre-release so the app updater (which
 # follows the latest release) never treats it as an app version.
 #
-# Runs when plugins change on main, or by hand from the Actions tab. Only main
-# publishes. There is no approval step: a merged plugin change goes out right away.
+# Runs when plugins change on main, on pull requests that change them (check
+# only, never publishes), or by hand from the Actions tab. Only main publishes.
+# There is no approval step: a merged plugin change goes out right away.
+#
+# Before anything goes out, the "live-app" job loads the plugins in the app
+# version users have now (the latest release). A plugin whose minAppVersion is
+# newer than that is held back, and its published version stays in the index.
+# A full app release runs this workflow again on main to let those out.
+#
 # Packages are rebuilt from scratch each time; an unchanged plugin gives the
 # same bytes, so re-uploading it changes nothing. A plugin that changed must
-# get a new version, or the build fails. Older packages stay on the release, so a
-# bad version can be rolled back by pointing index.json at the old file.
+# get a new version, or the build fails. Older packages stay on the release.
+#
+# Undoing a bad version: the app never offers a lower version, so publish the
+# old code again under a higher one (docs/plugins.md, "Undoing a bad version").
 on:
   push:
     branches:
@@ -21,12 +30,26 @@ on:
       - "src/plugin-system/plugin-package.js"
       - "src/shared/plugin-categories.js"
       - "scripts/build-plugin-directory.js"
+      - "scripts/prepare-live-app.js"
       - ".github/workflows/plugins.yml"
+  pull_request:
+    paths:
+      - "plugins/**"
+      - "src/plugin-system/plugin-package.js"
+      - "src/shared/plugin-categories.js"
+      - "scripts/build-plugin-directory.js"
+      - "scripts/prepare-live-app.js"
+      - ".github/workflows/plugins.yml"
+  # A full release, not a beta. See the after-release job.
+  release:
+    types: [released]
   workflow_dispatch:
 
-# One publish at a time, and never cancel one halfway through an upload.
+# One publish at a time, and never cancel one halfway through an upload. Pull
+# requests and release events get their own group, so they can't push a waiting
+# publish out of the queue.
 concurrency:
-  group: plugin-directory
+  group: ${{ (github.event_name == 'pull_request' || github.event_name == 'release') && format('plugin-directory-{0}', github.ref) || 'plugin-directory' }}
   cancel-in-progress: false
 
 # Actions are pinned to a commit, the same ones test.yml and build.yml use.
@@ -34,10 +57,36 @@ permissions:
   contents: read
 
 jobs:
+  # A release event runs on the release's tag, and only main may publish, so
+  # start a run on main instead of publishing from here.
+  after-release:
+    name: Publish plugins held for this release
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Run this workflow on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$TAG isn't an app release; nothing to do."
+            exit 0
+          fi
+          gh workflow run plugins.yml --ref main
+
   build:
     name: Test and build packages
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      live_tag: ${{ steps.live.outputs.tag }}
+      live_version: ${{ steps.live.outputs.version }}
 
     steps:
       - name: Checkout repository
@@ -56,24 +105,52 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
+      # test.yml already runs these two on every pull request.
       - name: Lint
+        if: github.event_name != 'pull_request'
         run: npm run lint
 
       - name: Test
+        if: github.event_name != 'pull_request'
         run: npm test -- --ci
 
+      # "latest" skips betas and the plugin-directory release (both pre-releases).
+      - name: Find the released app version
+        id: live
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          TAG=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The latest release is \"$TAG\", not a version like v1.2.3."
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
       # The index.json on the release now, so the build can refuse a plugin that
-      # changed without a new version number. Missing before the first publish.
+      # changed without a new version number, and keep a held plugin's entry.
+      # Missing before the first publish; any other failure stops the run,
+      # because held plugins would drop out of the index without it.
       - name: Fetch the published index
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release download plugin-directory --pattern index.json --output published-index.json \
-            || echo "No published index yet"
+          if gh api "repos/$GH_REPO/releases/tags/plugin-directory" > /dev/null 2> release-error.txt; then
+            gh release download plugin-directory --pattern index.json --output published-index.json
+          elif grep -q "HTTP 404" release-error.txt; then
+            echo "No published index yet"
+          else
+            cat release-error.txt
+            exit 1
+          fi
 
       - name: Build plugin packages and index.json
-        run: node scripts/build-plugin-directory.js dist-plugins --published published-index.json
+        env:
+          LIVE_VERSION: ${{ steps.live.outputs.version }}
+        run: node scripts/build-plugin-directory.js dist-plugins --published published-index.json --live-app "$LIVE_VERSION"
 
       - name: Keep the packages for the publish job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -83,12 +160,64 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The released app, started with this commit's plugins: its own smoke test
+  # checks that each one loads and shows in Settings with no errors in the log.
+  live-app:
+    name: Load the plugins in the released app
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout the released app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.build.outputs.live_tag }}
+          path: live
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      # With Electron this time. It is downloaded on first use, so fetch it here
+      # and keep the download out of the smoke test's time limit.
+      - name: Install the released app's dependencies
+        working-directory: live
+        run: |
+          npm ci
+          node -e "require('electron')"
+
+      - name: Copy in the plugins it can run
+        env:
+          LIVE_VERSION: ${{ needs.build.outputs.live_version }}
+        run: node scripts/prepare-live-app.js live "$LIVE_VERSION"
+
+      - name: Smoke test the released app
+        working-directory: live
+        run: xvfb-run -a node scripts/smoke-test.js --out smoke-test-output -- --no-sandbox
+
+      - name: Upload smoke test output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-app-smoke-test-output
+          path: live/smoke-test-output/
+          if-no-files-found: ignore
+          retention-days: 14
+
   publish:
     name: Publish to the plugin-directory release
-    needs: build
-    # Only main publishes. A hand-started run from another branch still builds
-    # and tests, but can't put that branch's plugins in front of users.
-    if: github.ref == 'refs/heads/main'
+    needs: [build, live-app]
+    # Only main publishes, and never for a pull request or a release event. A
+    # hand-started run from another branch still builds and checks, but can't
+    # put that branch's plugins in front of users.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     # The "plugin-directory" environment has no required reviewers (removed
     # 2026-12), so nothing waits for approval. Every installed MSP++ runs what this
     # job uploads, so treat each merged plugin version bump as a release.

@@ -267,8 +267,8 @@ jobs:
               --notes "Plugins you can install from inside MSP++ (Settings > Plugins > Browse). This release is updated automatically by the Plugin directory workflow; it is not an app version."
           fi
 
-      # The index being replaced: its packages must not change, and the
-      # archive job keeps them on this release.
+      # The index being replaced: the archive job keeps its packages on this
+      # release.
       - name: Fetch the index being replaced
         env:
           GH_TOKEN: ${{ github.token }}
@@ -280,13 +280,15 @@ jobs:
             gh release download plugin-directory --pattern index.json --dir previous
           fi
 
-      # Only what's new, packages first and index.json last.
+      # Only what's new, packages first and index.json last. Replacing
+      # index.json deletes it first: if that upload fails, new runs stop at
+      # "Fetch the published index". Re-run this failed job to put it back.
       - name: Upload packages and index.json
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          node scripts/upload-plugin-packages.js dist-plugins --published previous/index.json
+          node scripts/upload-plugin-packages.js dist-plugins
           cat dist-plugins/index.json
 
       - name: Keep the replaced index for the archive job

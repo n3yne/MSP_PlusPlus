@@ -3,27 +3,28 @@
 // Uploads a built plugin directory to the "plugin-directory" release, sending
 // only what's new (the publish job in .github/workflows/plugins.yml):
 //
-//   node scripts/upload-plugin-packages.js <built folder> [--published index.json] [--dry-run]
+//   node scripts/upload-plugin-packages.js <built folder> [--dry-run]
 //
 // A package whose SHA-256 matches the one on the release is left alone, because
 // replacing a file deletes it first and a download can fail in that moment. A
-// file that differs is only replaced when the published index doesn't list it:
-// a listed version must never change. index.json goes last, so it never names a
-// file that isn't uploaded yet. --published is the index on the release now.
-// GH_REPO names the repository.
+// package that differs is never replaced, listed in the index or not: it may
+// have been published once (a plugin since removed), and every published
+// package stays downloadable. Only index.json and half-finished uploads are
+// replaced. index.json goes last, so it never names a file that isn't uploaded
+// yet. GH_REPO names the repository.
 
 const fs = require("fs");
 const path = require("path");
 
-const { sha256, digestOf, indexedNames, readIndex, github } = require("./plugin-release-assets");
+const { sha256, digestOf, github } = require("./plugin-release-assets");
 
 const TAG = "plugin-directory";
 const INDEX = "index.json";
 
 // What to do with each built file. `files` are { name, sha256 }, `assets` the
-// release's assets (each with the sha256 filled in as `digest`), `listed` the
-// names in the published index. Throws rather than change a listed package.
-function planUploads(files, assets, listed) {
+// release's assets (each with the sha256 filled in as `digest`). Throws rather
+// than change a package that's there.
+function planUploads(files, assets) {
   const byName = new Map(assets.map((a) => [a.name, a]));
   const plan = { add: [], replace: [], skip: [] };
   for (const f of files) {
@@ -32,14 +33,13 @@ function planUploads(files, assets, listed) {
     // A half-finished upload has no usable contents.
     else if (asset.state && asset.state !== "uploaded") plan.replace.push(f.name);
     else if (digestOf(asset) === f.sha256) plan.skip.push(f.name);
-    else if (f.name !== INDEX && listed.has(f.name)) {
-      throw new Error(`${f.name} is already published with different contents: bump the plugin's version`);
-    } else plan.replace.push(f.name);
+    else if (f.name === INDEX) plan.replace.push(f.name);
+    else throw new Error(`${f.name} is already on the release with different contents: bump the plugin's version`);
   }
   return plan;
 }
 
-function uploadDirectory({ api, dir, published, dryRun = false, log = console.log }) {
+function uploadDirectory({ api, dir, dryRun = false, log = console.log }) {
   const names = fs.readdirSync(dir).filter((n) => n.endsWith(".mspplugin")).sort().concat(INDEX);
   const files = names.map((name) => ({ name, sha256: sha256(fs.readFileSync(path.join(dir, name))) }));
   const release = api.getRelease(TAG);
@@ -49,7 +49,7 @@ function uploadDirectory({ api, dir, published, dryRun = false, log = console.lo
     if (digestOf(a) || (a.state && a.state !== "uploaded") || !names.includes(a.name)) return a;
     return Object.assign({}, a, { digest: "sha256:" + sha256(api.download(a)) });
   });
-  const plan = planUploads(files, assets, indexedNames(published));
+  const plan = planUploads(files, assets);
   for (const name of names) {
     const replace = plan.replace.includes(name);
     if (!replace && !plan.add.includes(name)) continue;
@@ -64,15 +64,14 @@ if (require.main === module) {
   try {
     const argv = process.argv.slice(2);
     let dir = null;
-    let published = null;
     let dryRun = false;
-    for (let i = 0; i < argv.length; i++) {
-      if (argv[i] === "--published") published = argv[++i];
-      else if (argv[i] === "--dry-run") dryRun = true;
-      else dir = argv[i];
+    for (const a of argv) {
+      if (a === "--dry-run") dryRun = true;
+      else if (a.startsWith("--")) throw new Error("Unknown option: " + a);
+      else dir = a;
     }
-    if (!dir) throw new Error("Usage: node scripts/upload-plugin-packages.js <built folder> [--published index.json] [--dry-run]");
-    uploadDirectory({ api: github(process.env.GH_REPO), dir, published: readIndex(published), dryRun });
+    if (!dir) throw new Error("Usage: node scripts/upload-plugin-packages.js <built folder> [--dry-run]");
+    uploadDirectory({ api: github(process.env.GH_REPO), dir, dryRun });
   } catch (err) {
     console.error(err.stderr ? String(err.stderr) : err.message || err);
     process.exit(1);

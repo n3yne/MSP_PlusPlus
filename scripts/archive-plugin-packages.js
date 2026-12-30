@@ -3,7 +3,9 @@
 // Keeps the "plugin-directory" release under GitHub's limit of 1,000 files by
 // moving old plugin packages to "plugin-archive-1", "plugin-archive-2" and so
 // on. Nothing is ever thrown away: a file is removed from the main release only
-// after its copy in an archive has been read back and matches.
+// after its copy in an archive has been read back and matches. A name that an
+// archive already holds with different contents stays where it is; the rest
+// still move, and the run fails at the end so someone looks.
 //
 //   node scripts/archive-plugin-packages.js --index index.json [--previous old-index.json] [--dry-run]
 //
@@ -74,6 +76,7 @@ function archivePackages({ api, index, previous, dryRun = false, log = console.l
   for (const a of archives) for (const asset of a.assets) archived.set(asset.name, asset);
 
   const moved = [];
+  const conflicts = [];
   for (const asset of move) {
     if (dryRun) {
       log(`Would move ${asset.name}${archived.has(asset.name) ? " (already in an archive)" : ""}`);
@@ -92,8 +95,10 @@ function archivePackages({ api, index, previous, dryRun = false, log = console.l
       copy = null;
     }
     if (copy) {
+      // Stopping here would leave everything after it stuck on every run.
       if (!matches(api, copy, hash, asset.size)) {
-        throw new Error(`${asset.name} is in an archive with different contents; the original stays where it is`);
+        conflicts.push(asset.name);
+        continue;
       }
     } else {
       let archive = archives[archives.length - 1];
@@ -115,6 +120,9 @@ function archivePackages({ api, index, previous, dryRun = false, log = console.l
     api.deleteAsset(asset.id);
     log(`Moved ${asset.name}`);
     moved.push(asset.name);
+  }
+  if (conflicts.length) {
+    throw new Error(`In an archive with different contents, so the original stays where it is: ${conflicts.join(", ")}`);
   }
   return moved;
 }

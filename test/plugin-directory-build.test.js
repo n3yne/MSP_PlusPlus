@@ -348,7 +348,7 @@ describe("plugins.yml", () => {
   });
 
   test("uploads through the script and archives in a job of its own", () => {
-    expect(publish).toMatch(/upload-plugin-packages\.js dist-plugins --published previous\/index\.json/);
+    expect(publish).toMatch(/upload-plugin-packages\.js dist-plugins\n/);
     expect(publish).not.toMatch(/--clobber/);
     expect(publish).toMatch(/\n {2}archive:\n(?:.*\n){1,2} {4}needs: publish\n/);
   });

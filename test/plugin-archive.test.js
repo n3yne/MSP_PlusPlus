@@ -117,10 +117,11 @@ describe("archivePackages", () => {
     expect(gh.names("plugin-archive-2")).toEqual([eight[2]]);
   });
 
-  test("leaves the original when the archive holds different contents", () => {
+  test("keeps an original the archive holds differently, moves the rest, then fails", () => {
     const gh = fakeGitHub({ "plugin-directory": contents(big()), "plugin-archive-1": [[eight[1], "something else"]] });
-    expect(() => run(gh)).toThrow(/different contents/);
-    expect(gh.calls).toEqual([]);
+    expect(() => run(gh)).toThrow(new RegExp(`different contents.*${eight[1]}`));
+    expect(gh.calls).toEqual([`upload ${eight[2]}`, `delete ${eight[2]}`]);
+    expect(gh.names("plugin-directory")).toContain(eight[1]);
   });
 
   test("leaves the original, and removes its own bad copy, when an upload doesn't match", () => {
@@ -149,16 +150,15 @@ describe("uploading", () => {
   const asset = (name, text) => ({ name, state: "uploaded", digest: "sha256:" + hash(text) });
   const file = (name, text) => ({ name, sha256: hash(text) });
 
-  test("skips matching files, adds missing ones and replaces unlisted or half-uploaded ones", () => {
+  test("skips matching files, adds missing ones, replaces index.json and half-uploaded ones", () => {
     const plan = planUploads(
-      [file("same", "1"), file("new", "2"), file("unlisted", "3"), file("cut", "4"), file("index.json", "5")],
-      [asset("same", "1"), asset("unlisted", "old"), Object.assign(asset("cut", "4"), { state: "starter" }), asset("index.json", "old")],
-      new Set(["same", "index.json"]));
-    expect(plan).toEqual({ add: ["new"], replace: ["unlisted", "cut", "index.json"], skip: ["same"] });
+      [file("same", "1"), file("new", "2"), file("cut", "4"), file("index.json", "5")],
+      [asset("same", "1"), Object.assign(asset("cut", "4"), { state: "starter" }), asset("index.json", "old")]);
+    expect(plan).toEqual({ add: ["new"], replace: ["cut", "index.json"], skip: ["same"] });
   });
 
-  test("stops rather than change a published package", () => {
-    expect(() => planUploads([file("a", "new")], [asset("a", "old")], new Set(["a"]))).toThrow(/already published/);
+  test("never replaces a package, even one the index no longer lists", () => {
+    expect(() => planUploads([file("a", "new")], [asset("a", "old")])).toThrow(/bump the plugin's version/);
   });
 
   test("uploads only what changed, index.json last", () => {
@@ -170,7 +170,7 @@ describe("uploading", () => {
     const gh = fakeGitHub({ "plugin-directory": [["a-1.0.0.mspplugin", "a"], ["index.json", "old"]] });
     // As on old assets, with no digest to compare.
     gh.state.get("plugin-directory").assets[0].digest = null;
-    uploadDirectory({ api: gh.api, dir, published: index("a-1.0.0.mspplugin"), log: () => {} });
+    uploadDirectory({ api: gh.api, dir, log: () => {} });
     expect(gh.calls).toEqual(["add b-1.0.1.mspplugin", "replace index.json"]);
   });
 });

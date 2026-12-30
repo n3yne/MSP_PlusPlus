@@ -666,6 +666,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function dismissNotification(notif) {
     if (!notif) return;
     if (notif.type === "plugin-updates") dismissedPluginUpdates = notif.key;
+    if (notif.type.startsWith("stage-dropped:")) rememberStageDropped(notif);
     if (notif.type === "update" && !notif.ready) {
       appSettings.dismissedReleaseVersion = notif.version;
       window.backupAPI.saveSettings({ dismissedReleaseVersion: notif.version });
@@ -861,38 +862,57 @@ document.addEventListener("DOMContentLoaded", function () {
     return ` (${Stages.info(stage).label})`;
   }
 
-  // A plugin whose new version is at a less finished stage than the one the
-  // user takes updates at (plugin-directory.js stageDropped): said once per
-  // plugin and version, so updates don't just stop.
+  // A plugin whose new version is at a less finished stage than the copy the
+  // user has, and below their update stage (plugin-directory.js stageDropped):
+  // said once per plugin and version, so updates don't just stop. It counts as
+  // said once dismissed or acted on, so one nobody saw comes back.
+  function rememberStageDropped(notif) {
+    try { localStorage.setItem("msp:" + notif.type, notif.key); } catch { /* told again next start */ }
+  }
+
   function showStageDropped(state) {
     const dropped = state && Array.isArray(state.stageDropped) ? state.stageDropped : [];
     const current = new Map(dropped.map((p) => ["stage-dropped:" + p.id, p]));
-    // Drop notices that no longer hold (updated, pinned, a newer version).
+    // Drop notices that no longer hold (updated, pinned, a newer version),
+    // dismissed ones too, so they can't be put back.
+    const stale = (n) => n.type.startsWith("stage-dropped:") &&
+      (!current.has(n.type) || current.get(n.type).version !== n.key);
+    let changed = false;
     for (let i = pendingNotifications.length - 1; i >= 0; i--) {
-      const n = pendingNotifications[i];
-      if (!n.type.startsWith("stage-dropped:")) continue;
-      const now = current.get(n.type);
-      if (!now || now.version !== n.key) pendingNotifications.splice(i, 1);
+      if (!stale(pendingNotifications[i])) continue;
+      pendingNotifications.splice(i, 1);
+      changed = true;
+    }
+    for (const entry of dismissedNotifications.list()) {
+      if (!stale(entry.notif)) continue;
+      dismissedNotifications.dropType(entry.notif.type);
+      changed = true;
     }
     for (const p of dropped) {
-      const stored = "msp:stage-dropped:" + p.id;
-      try { if (localStorage.getItem(stored) === p.version) continue; } catch { /* tell them */ }
+      const type = "stage-dropped:" + p.id;
+      try { if (localStorage.getItem("msp:" + type) === p.version) continue; } catch { /* tell them */ }
       const stage = window.PluginStages.info(p.stage).label;
-      const added = addUniqueNotification({
+      const notif = {
         id: notifNextId++,
-        type: "stage-dropped:" + p.id,
+        type,
         key: p.version,
         title: `${p.name} v${p.version} is now ${stage}`,
         desc: `${p.name} v${p.version} is now ${stage}, so it isn't installed automatically.`,
-        action: {
-          label: "Open Plugins",
-          kind: "callback",
-          onClick: () => window.backupAPI.openSettingsWindow({ panel: "browse" }),
+      };
+      notif.action = {
+        label: "Open Plugins",
+        kind: "callback",
+        onClick: () => {
+          rememberStageDropped(notif);
+          window.backupAPI.openSettingsWindow({ panel: "browse" });
         },
-      }, "app:plugins");
-      if (added) {
-        try { localStorage.setItem(stored, p.version); } catch { /* told again next start */ }
-      }
+      };
+      if (addUniqueNotification(notif, "app:plugins")) changed = true;
+    }
+    // Here, because showPluginDirectoryStatus can return before it draws.
+    if (changed) {
+      renderNotifications();
+      updateNotificationsBadge();
     }
   }
 

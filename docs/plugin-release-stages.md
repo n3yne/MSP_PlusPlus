@@ -34,7 +34,7 @@ When a new version is held back:
 
 - It isn't counted in the update badge, isn't in **Update All**, doesn't get a notification, and isn't downloaded by **Install Plugin Updates Automatically**.
 - You stay on the version you have. The directory only lists each plugin's newest version, so you get the next update once a version at your stage comes out.
-- **If the plugin moved to a less finished stage** (you have it at your stage and the new version is below it), MSP++ says so once for that version, for example “ConnectWise Manage v0.9.2.0 is now Alpha, so it isn't installed automatically.” Its card in Browse then has **Keep Updating at Alpha**, which sets that plugin's **Updates** choice (0.9.4+).
+- **If the plugin moved to a less finished stage** (the new version is below your stage and less finished than the copy you have), MSP++ says so once for that version, for example “ConnectWise Manage v0.9.2.0 is now Alpha, so it isn't installed automatically.” Its card in Browse then has **Keep Updating at Alpha**, which sets that plugin's **Updates** choice (0.9.4+).
 - Browse still lists it as **Below your update stage**, with a button to install it anyway.
 
 ### For one plugin

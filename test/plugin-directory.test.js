@@ -498,12 +498,12 @@ describe("Windows file locks while staging", () => {
 describe("release stages and the installed copy", () => {
   const man = { id: "time-tracker", name: "Time Tracker", version: "0.8.2" };
   const pkg = makePackage(man);
-  const run = async ({ have, offered, override = false, deprecatedCopy = false, pinned = false }) => {
+  const run = async ({ have, offered, min = "beta", override = false, deprecatedCopy = false, pinned = false }) => {
     const env = setup({
       installed: [{ id: "time-tracker", version: "0.8.1", source: "directory", stage: have, deprecated: deprecatedCopy }],
       entries: [entryFor(man, pkg, { stage: offered })],
       packages: { "time-tracker-0.8.2.mspplugin": pkg },
-      getUpdateStage: () => "beta",
+      getUpdateStage: () => min,
       hasStageOverride: () => override,
     });
     await env.dir.refresh();
@@ -530,6 +530,19 @@ describe("release stages and the installed copy", () => {
   test("a choice made for the plugin is strict, and nothing to report", async () => {
     const { state, ids } = await run({ have: "alpha", offered: "alpha", override: true });
     expect(ids(state.updates)).toEqual([]);
+    expect(ids(state.heldBack)).toEqual(["time-tracker"]);
+    expect(ids(state.stageDropped)).toEqual([]);
+  });
+
+  test("a move down is reported even when the copy was already below the update stage", async () => {
+    for (const [have, offered, min] of [["beta", "alpha", "stable"], ["rc", "beta", "stable"]]) {
+      const { state, ids } = await run({ have, offered, min });
+      expect(ids(state.stageDropped)).toEqual(["time-tracker"]);
+    }
+  });
+
+  test("a move down with a choice made for the plugin isn't reported", async () => {
+    const { state, ids } = await run({ have: "beta", offered: "alpha", override: true });
     expect(ids(state.heldBack)).toEqual(["time-tracker"]);
     expect(ids(state.stageDropped)).toEqual([]);
   });

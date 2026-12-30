@@ -1057,12 +1057,21 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   // Takes this plugin's updates at `stage` from now on, as its Updates choice does.
+  // Resolves false, with the old choice back, when it couldn't be saved.
   function setStageOverride(id, stage) {
-    const next = Object.assign({}, appSettings.pluginUpdateStageOverrides || {});
+    const before = appSettings.pluginUpdateStageOverrides || {};
+    const next = Object.assign({}, before);
     next[id] = stage;
     appSettings.pluginUpdateStageOverrides = next;
-    saveSettings({ pluginUpdateStageOverrides: next });
     refreshStageOverrideSelects();
+    const undo = function () {
+      appSettings.pluginUpdateStageOverrides = before;
+      refreshStageOverrideSelects();
+      return false;
+    };
+    return saveSettings({ pluginUpdateStageOverrides: next }).then(function (result) {
+      return result && result.success === false ? undo() : true;
+    }, undo);
   }
 
   // ==================== Stay on this version ====================
@@ -2454,13 +2463,18 @@ document.addEventListener("DOMContentLoaded", function () {
       const st = window.PluginStages.info(entry.stage);
       stateText("Below your update stage");
       const btn = button("Update to " + st.label + " v" + entry.version, "btn-secondary", install);
-      btn.title = "v" + entry.version + " is " + st.label.toLowerCase() + ". Your plugins update to " +
-        window.PluginStages.info(entry.updateStage).minLabel.toLowerCase() +
-        ", so it isn't installed automatically. You can still install it yourself.";
+      const theirs = window.PluginStages.info(entry.updateStage).minLabel.toLowerCase();
+      btn.title = "v" + entry.version + " is " + st.label.toLowerCase() +
+        (entry.stageDropped
+          ? ", less finished than the version you have, and your plugins update to "
+          : ". Your plugins update to ") +
+        theirs + ", so it isn't installed automatically. You can still install it yourself.";
       if (entry.stageDropped) {
         const keep = button("Keep Updating at " + st.label, "btn-secondary", function () {
           keep.disabled = true;
-          setStageOverride(entry.id, entry.stage);
+          setStageOverride(entry.id, entry.stage).then(function (saved) {
+            if (!saved) keep.disabled = false;
+          });
         });
         keep.title = "Set this plugin's Updates choice to " + st.minLabel.toLowerCase() +
           ", so this and later versions count as updates.";

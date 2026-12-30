@@ -685,10 +685,9 @@ function createPluginDirectory(opts) {
         installedStage: have ? PluginStages.normalizeStage(have.stage) : "",
         updateStage,
         belowUpdateStage,
-        // Held back only because the plugin moved to a less finished stage:
-        // the copy they have is at their update stage.
-        stageDropped: belowUpdateStage && !stageOverride && have.deprecated !== true &&
-          PluginStages.meetsStage(have.stage, updateStage),
+        // Held back because the plugin moved to a less finished stage than the
+        // copy they have (which may itself be below their update stage).
+        stageDropped: belowUpdateStage && !stageOverride && have.deprecated !== true,
         pinned: pins.includes(e.id),
         pendingAction,
         pendingVersion: pending.install[e.id] ? pending.install[e.id].version || "" : "",

@@ -34,6 +34,12 @@ MSP++ is an independent project. It is not affiliated with, endorsed by or suppo
 - **Easy to move** – Export your settings, plugins and data, then restore them on a new PC from the first-start screen, with the file encrypted and your API keys included if you like. [Moving to another PC](docs/settings.md#move-settings-to-another-pc)
 - **Only what you need** – The app is a browser with a side panel; notes, ticket tools, AI and the rest are plugins you pick from the built-in plugin directory. Most are still Beta or Alpha. [All plugins](docs/plugins/README.md)
 
+## Add features with plugins
+
+Install, update, turn off or remove plugins under **Settings → Plugins**; **Browse** lists the built-in [plugin directory](docs/plugins/README.md).
+
+You can also write your own, including support for another ticketing site, and load it with **Import Folder** or **Import Plugin File**. See the [plugin development guide](docs/plugins.md), [site plugins](docs/sites.md) and the [example plugin](docs/example-plugin/).
+
 ## Get started
 
 You need Windows 10 or 11.

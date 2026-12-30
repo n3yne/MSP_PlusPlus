@@ -19,6 +19,10 @@ document.addEventListener("DOMContentLoaded", function () {
   const btnCloseNotifications = document.getElementById("btn-close-notifications");
   const notificationsFooter = document.getElementById("notifications-footer");
   const btnDismissAllNotifications = document.getElementById("btn-dismiss-all-notifications");
+  const notificationsTitle = document.getElementById("notifications-title");
+  const btnViewDismissed = document.getElementById("btn-view-dismissed-notifications");
+  const btnBackNotifications = document.getElementById("btn-back-notifications");
+  const btnClearDismissed = document.getElementById("btn-clear-dismissed-notifications");
 
   // --- Tab Management Elements ---
   const tabList = document.getElementById("tab-list");
@@ -429,6 +433,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
   const pendingNotifications = [];
   let notifNextId = 1;
+  // Dismissed ones can be seen again until MSP++ closes (dismissed-notifications.js).
+  const dismissedNotifications = window.DismissedNotifications.create();
+  let notificationsView = "active"; // or "dismissed"
 
   // Returns true when the entry was added (false: one of its type is listed).
   // The app's own notices pass their sound type, "app:..."; plugin notices are
@@ -436,6 +443,11 @@ document.addEventListener("DOMContentLoaded", function () {
   function addUniqueNotification(notif, soundType) {
     if (pendingNotifications.some((n) => n.type === notif.type)) return false;
     pendingNotifications.push(notif);
+    // A new app notice replaces a dismissed one of its kind, whose button may be
+    // out of date. Each plugin notice is its own message, so those stay.
+    if (!notif.type.startsWith("plugin:")) dismissedNotifications.dropType(notif.type);
+    // Keeps Put back hidden for the kind that just arrived.
+    if (notificationsView === "dismissed") renderNotifications();
     updateNotificationsBadge();
     if (notif.type === "update") openNotificationsPanel();
     if (soundType) notifier.notify(soundType);
@@ -467,39 +479,93 @@ document.addEventListener("DOMContentLoaded", function () {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
-  function renderNotifications() {
-    notificationsFooter.hidden = pendingNotifications.length === 0;
-    if (pendingNotifications.length === 0) {
-      notificationsList.innerHTML = '<div class="downloads-empty">No notifications</div>';
-      return;
-    }
-    notificationsList.innerHTML = pendingNotifications
-      .map((n) => {
-        const actionBtn = n.action
-          ? `<button class="btn btn-small btn-primary notif-btn-open" data-notif-id="${n.id}">${esc(n.action.label)}</button>`
-          : "";
-        const remindable = n.type === "update" && !n.ready;
-        const dismissLabel = remindable ? "Don't remind me" : n.type === "update" ? "Later" : "Dismiss";
-        const hideBtn = remindable
-          ? `<button class="btn btn-small notif-btn-hide" data-notif-id="${n.id}">Hide for now</button>`
-          : "";
-        return `<div class="notif-item" data-notif-id="${n.id}">
+  function isPending(type) {
+    return pendingNotifications.some((n) => n.type === type);
+  }
+
+  // The time alone for today, with the date for older ones (the app can sit in
+  // the tray for days).
+  function dismissedTime(at) {
+    const when = new Date(at);
+    const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (when.toDateString() === new Date().toDateString()) return time;
+    return when.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + time;
+  }
+
+  function notificationHtml(n, buttons, meta) {
+    const actionBtn = n.action
+      ? `<button class="btn btn-small btn-primary notif-btn-open" data-notif-id="${n.id}">${esc(n.action.label)}</button>`
+      : "";
+    return `<div class="notif-item" data-notif-id="${n.id}">
   <div class="notif-icon">&#128276;</div>
   <div class="notif-body">
     <div class="notif-title">${esc(n.title)}</div>
     <div class="notif-desc">${esc(n.desc)}</div>
+    ${meta ? `<div class="notif-time">${esc(meta)}</div>` : ""}
     <div class="notif-actions">
       ${actionBtn}
-      ${hideBtn}
-      <button class="btn btn-small notif-btn-dismiss" data-notif-id="${n.id}">${esc(dismissLabel)}</button>
+      ${buttons}
     </div>
   </div>
 </div>`;
-      })
-      .join("");
   }
 
+  function activeNotificationHtml(n) {
+    const remindable = n.type === "update" && !n.ready;
+    const dismissLabel = remindable ? "Don't remind me" : n.type === "update" ? "Later" : "Dismiss";
+    const hideBtn = remindable
+      ? `<button class="btn btn-small notif-btn-hide" data-notif-id="${n.id}">Hide for now</button>`
+      : "";
+    return notificationHtml(n, `${hideBtn}
+      <button class="btn btn-small notif-btn-dismiss" data-notif-id="${n.id}">${esc(dismissLabel)}</button>`);
+  }
+
+  function dismissedNotificationHtml(entry) {
+    const n = entry.notif;
+    const putBack = isPending(n.type)
+      ? ""
+      : `<button class="btn btn-small notif-btn-restore" data-notif-id="${n.id}">Put back</button>`;
+    return notificationHtml(n, putBack, "Dismissed " + dismissedTime(entry.at));
+  }
+
+  // Draws whichever view is current. Never switches it.
+  function renderNotifications() {
+    const dismissed = notificationsView === "dismissed";
+    const items = dismissed
+      ? dismissedNotifications.list().map(dismissedNotificationHtml)
+      : pendingNotifications.map(activeNotificationHtml);
+    const dismissedCount = dismissedNotifications.size();
+
+    notificationsTitle.textContent = dismissed ? "Dismissed" : "Notifications";
+    btnViewDismissed.textContent = `View dismissed (${dismissedCount})`;
+    btnViewDismissed.hidden = dismissed || dismissedCount === 0;
+    btnDismissAllNotifications.hidden = dismissed || pendingNotifications.length === 0;
+    btnBackNotifications.hidden = !dismissed;
+    btnClearDismissed.hidden = !dismissed || dismissedCount === 0;
+    notificationsFooter.hidden = !dismissed && pendingNotifications.length === 0 && dismissedCount === 0;
+
+    notificationsList.innerHTML = items.length
+      ? items.join("")
+      : `<div class="downloads-empty">${dismissed ? "No dismissed notifications" : "No notifications"}</div>`;
+  }
+
+  function showNotificationsView(view) {
+    notificationsView = view;
+    renderNotifications();
+    notificationsList.scrollTop = 0;
+  }
+
+  btnViewDismissed.addEventListener("click", () => showNotificationsView("dismissed"));
+  btnBackNotifications.addEventListener("click", () => showNotificationsView("active"));
+  btnClearDismissed.addEventListener("click", () => {
+    dismissedNotifications.clear();
+    renderNotifications();
+  });
+
   function openNotificationsPanel() {
+    // Some notices open the panel on their own: don't pull the user out of the
+    // dismissed list when it is already showing.
+    if (!notificationsPanel.classList.contains("visible")) notificationsView = "active";
     renderNotifications();
     const btnRect = btnNotifications.getBoundingClientRect();
     notificationsPanel.style.top = btnRect.bottom + 4 + "px";
@@ -526,15 +592,18 @@ document.addEventListener("DOMContentLoaded", function () {
     const openBtn = e.target.closest(".notif-btn-open");
     const hideBtn = e.target.closest(".notif-btn-hide");
     const dismissBtn = e.target.closest(".notif-btn-dismiss");
+    const restoreBtn = e.target.closest(".notif-btn-restore");
 
     if (openBtn) {
       const id = parseInt(openBtn.dataset.notifId, 10);
-      const notif = pendingNotifications.find((n) => n.id === id);
+      const notif = pendingNotifications.find((n) => n.id === id) || dismissedNotifications.find(id);
       if (notif?.action?.kind === "open-url" && notif.action.url) {
         window.backupAPI.openInBrowser(notif.action.url);
       } else if (notif?.action?.kind === "callback" && typeof notif.action.onClick === "function") {
         try { notif.action.onClick(); } catch (err) { console.error("[Notifications] Action failed:", err); }
       } else if (notif?.action?.kind === "download-update") {
+        // Asking for it undoes "Don't remind me", so a failed download is listed again.
+        forgetDontRemind(notif);
         removeUpdateNotification();
         window.backupAPI.downloadAppUpdate().catch(() => {});
       } else if (notif?.action?.kind === "install-update") {
@@ -552,7 +621,10 @@ document.addEventListener("DOMContentLoaded", function () {
     if (hideBtn) {
       const id = parseInt(hideBtn.dataset.notifId, 10);
       const idx = pendingNotifications.findIndex((n) => n.id === id);
-      if (idx !== -1) pendingNotifications.splice(idx, 1);
+      if (idx !== -1) {
+        dismissedNotifications.add(pendingNotifications[idx], Date.now());
+        pendingNotifications.splice(idx, 1);
+      }
       renderNotifications();
       updateNotificationsBadge();
     }
@@ -563,7 +635,31 @@ document.addEventListener("DOMContentLoaded", function () {
       renderNotifications();
       updateNotificationsBadge();
     }
+
+    if (restoreBtn) {
+      restoreNotification(parseInt(restoreBtn.dataset.notifId, 10));
+      renderNotifications();
+      updateNotificationsBadge();
+    }
   });
+
+  // Back into the bell without a sound, forgetting what dismissing it remembered.
+  // The caller re-renders.
+  function restoreNotification(id) {
+    const found = dismissedNotifications.find(id);
+    if (!found || isPending(found.type)) return;
+    const notif = dismissedNotifications.take(id);
+    if (notif.type === "plugin-updates" && dismissedPluginUpdates === notif.key) dismissedPluginUpdates = "";
+    forgetDontRemind(notif);
+    pendingNotifications.push(notif);
+  }
+
+  // Turns reminders for an update notice's version back on.
+  function forgetDontRemind(notif) {
+    if (notif.type !== "update" || appSettings.dismissedReleaseVersion !== notif.version) return;
+    appSettings.dismissedReleaseVersion = "";
+    window.backupAPI.saveSettings({ dismissedReleaseVersion: "" });
+  }
 
   // Remembers what the notification needs remembered, then removes it. The
   // caller re-renders.
@@ -575,7 +671,9 @@ document.addEventListener("DOMContentLoaded", function () {
       window.backupAPI.saveSettings({ dismissedReleaseVersion: notif.version });
     }
     const idx = pendingNotifications.indexOf(notif);
-    if (idx !== -1) pendingNotifications.splice(idx, 1);
+    if (idx === -1) return;
+    pendingNotifications.splice(idx, 1);
+    dismissedNotifications.add(notif, Date.now());
   }
 
   btnDismissAllNotifications.addEventListener("click", function () {
@@ -591,9 +689,9 @@ document.addEventListener("DOMContentLoaded", function () {
   // other builds only get a link to the release.
 
   function removeUpdateNotification() {
+    dismissedNotifications.dropType("update");
     const idx = pendingNotifications.findIndex((n) => n.type === "update");
-    if (idx === -1) return;
-    pendingNotifications.splice(idx, 1);
+    if (idx !== -1) pendingNotifications.splice(idx, 1);
     renderNotifications();
     updateNotificationsBadge();
   }
@@ -682,7 +780,10 @@ document.addEventListener("DOMContentLoaded", function () {
     const moved = state && Array.isArray(state.moved) ? state.moved : [];
     const idx = pendingNotifications.findIndex((n) => n.type === "plugins-moved");
     if (moved.length === 0) {
+      dismissedNotifications.dropType("plugins-moved");
       if (idx !== -1) pendingNotifications.splice(idx, 1);
+      renderNotifications();
+      updateNotificationsBadge();
       return;
     }
     if (idx !== -1) return;
@@ -764,6 +865,11 @@ document.addEventListener("DOMContentLoaded", function () {
     showMovedPlugins(state);
     const updates = state && Array.isArray(state.updates) ? state.updates : [];
     const key = updates.map((u) => u.id + "@" + u.version).sort().join(",");
+    // A dismissed notice for a different set of updates is out of date.
+    if (dismissedNotifications.list().some((e) => e.notif.type === "plugin-updates" && e.notif.key !== key)) {
+      dismissedNotifications.dropType("plugin-updates");
+      renderNotifications();
+    }
     const idx = pendingNotifications.findIndex((n) => n.type === "plugin-updates");
     if (idx !== -1) {
       if (pendingNotifications[idx].key === key) return;

@@ -4,6 +4,8 @@
 
 The bell in the tab bar shows a badge when there are unread notifications. Click it to see them. **Dismiss** removes one notification and leaves the list open; **Dismiss all** at the bottom clears every notification. Dismissing an update notice this way is the same as **Don't remind me** for that version.
 
+Dismissed one by mistake? **View dismissed** at the bottom of the panel lists what you dismissed, newest first, including update notices you hid with **Hide for now** or **Later**. Each entry's own button (**Open ticket**, for example) still works, and **Put back** returns it to the bell and its badge without a sound. **Put back** is hidden while a newer notification of the same kind is already in the bell. **Clear dismissed** empties the list and **Back** returns to your notifications. MSP++ keeps the latest 50 until it closes: closing to the tray keeps them, quitting or restarting clears them.
+
 ## Updates
 
 MSP++ checks GitHub Releases when it starts and every 6 hours.

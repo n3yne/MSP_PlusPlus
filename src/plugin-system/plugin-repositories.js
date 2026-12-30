@@ -62,6 +62,8 @@ function createRepositories({ userData, officialUrls, fetchImpl, readLimited, re
   const cache = new Map();    // id -> { entries, error, fetchedAt, keyChange }
   const checking = new Map(); // id -> promise
   const previews = new Map(); // token -> { record, entries }
+  const generations = new Map(); // id -> counts each add and remove
+  const changed = (id) => generations.set(id, (generations.get(id) || 0) + 1);
 
   function list() {
     const saved = readJson(file, {}).repositories;
@@ -124,6 +126,8 @@ function createRepositories({ userData, officialUrls, fetchImpl, readLimited, re
       return await Promise.race([get(), timeout]);
     } finally {
       clearTimeout(timer);
+      // Close whatever is still open: too large, an error status or a timeout.
+      abort.abort();
     }
   }
 
@@ -181,12 +185,14 @@ function createRepositories({ userData, officialUrls, fetchImpl, readLimited, re
     if (records.length >= MAX_REPOSITORIES) throw new Error(`You can add at most ${MAX_REPOSITORIES} repositories`);
     save(records.concat(Object.assign({ added: new Date().toISOString() }, record)));
     previews.delete(token);
+    changed(record.id);
     cache.set(record.id, { entries: seen.entries, error: "", fetchedAt: Date.now(), keyChange: null });
     return record.id;
   }
 
   function remove(id) {
     save(list().filter((r) => r.id !== id));
+    changed(id);
     cache.delete(id);
     checking.delete(id);
   }
@@ -194,7 +200,7 @@ function createRepositories({ userData, officialUrls, fetchImpl, readLimited, re
   const state = (id) => cache.get(id) || { entries: [], error: "", fetchedAt: 0, keyChange: null };
 
   async function check(record, parse) {
-    const last = state(record.id);
+    const generation = generations.get(record.id);
     let found = null;
     let error = "";
     try {
@@ -202,10 +208,11 @@ function createRepositories({ userData, officialUrls, fetchImpl, readLimited, re
     } catch (err) {
       error = err.message || String(err);
     }
-    // Removed, or given a new key, while this was on its way.
+    // Removed (maybe added again), or given a new key, while this was on its way.
     const records = list();
     const now = records.find((r) => r.id === record.id);
-    if (!now || now.publicKey !== record.publicKey) return;
+    if (!now || now.publicKey !== record.publicKey || generations.get(record.id) !== generation) return;
+    const last = state(now.id);
     // On anything but a good file, the last good list stays as it is.
     if (found && found.publicKey !== now.publicKey) {
       cache.set(now.id, Object.assign({}, last, {

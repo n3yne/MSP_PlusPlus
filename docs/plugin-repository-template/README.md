@@ -15,6 +15,8 @@ Adding a repository inside MSP++ comes in a later version of the app. Until then
 
 Publish the fingerprint where your users can see it, such as your README. MSP++ shows it when they add your repository.
 
+If people add your repository by another address than the GitHub one, give them the address the file is really at, not a short link: package file names are looked up beside the address they add.
+
 ## Your plugins
 
 Each plugin is a folder in `plugins/`, with a `manifest.json` as described in [MSP++'s plugin guide](https://github.com/n3yne/MSP_PlusPlus/blob/main/docs/plugins.md). Replace `x-example` with your own.

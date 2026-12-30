@@ -128,6 +128,19 @@ describe("adding a repository", () => {
     await expect(env.dir.previewRepository("N3yne/msp_plusplus")).rejects.toThrow(/always there/);
   });
 
+  test("follows five redirects, and adds at most 20 repositories", async () => {
+    const env = setup();
+    env.net.publish(B, keyB, 1, []);
+    for (let i = 0; i < 5; i++) env.net[A + i] = i === 4 ? B + "repository.json" : A + (i + 1);
+    expect((await env.dir.previewRepository(A + "0")).name).toBe("Dev");
+    for (let i = 0; i < 21; i++) {
+      const base = `https://r${i}.example/`;
+      env.net.publish(base, Repository.generateKeyPair(), 1, []);
+      if (i < 20) await env.add(base);
+      else await expect(env.add(base)).rejects.toThrow(/at most 20/);
+    }
+  });
+
   test("follows https redirects only, and not for ever", async () => {
     const env = setup();
     env.net.publish(B, keyB, 1, []);
@@ -181,7 +194,8 @@ describe("refreshing", () => {
     const env = await added();
     env.installed.push({ id: "x-one", version: "1.0.0", source: "repository" });
     fs.writeFileSync(path.join(env.userData, "installed-plugins", "registry.json"),
-      JSON.stringify({ "x-one": { source: "repository", repository: env.dir.getState().repositories[0].id } }));
+      JSON.stringify({ "x-one": { source: "repository", repository: env.dir.getState().repositories[0].id,
+        repositoryKey: Repository.fingerprint(keyA.publicKey) } }));
     env.net.publish(A, keyB, 1, [plugin("x-one", "2.0.0")]);
     const repo = await check(env);
     expect(repo.keyChange).toEqual({ fingerprint: Repository.fingerprint(keyB.publicKey) });
@@ -194,6 +208,55 @@ describe("refreshing", () => {
     expect(after).toMatchObject({ id: repo.id, keyChange: null, fingerprint: repo.keyChange.fingerprint });
     expect(env.dir.getState().repositoryUpdates).toMatchObject([{ id: "x-one", version: "2.0.0", repository: "Dev" }]);
     expect((await check(env)).error).toBe("");
+  });
+
+  test("moves installs to an accepted key, and the old key owns nothing", async () => {
+    const env = await added();
+    const id = env.dir.getState().repositories[0].id;
+    await env.dir.installFromRepository(id, "x-one");
+    restart(env);
+    env.net.publish(A, keyB, 1, [plugin("x-one", "2.0.0")]);
+    const repo = await check(env);
+    env.dir.acceptRepositoryKey(id, repo.keyChange.fingerprint);
+    expect(PluginDirectory.readRegistry(env.userData)["x-one"].repositoryKey).toBe(repo.keyChange.fingerprint);
+    // Added again with the new key: reconnected.
+    env.dir.removeRepository(id);
+    await env.add(A);
+    expect(env.dir.getState().repositories[0].plugins[0].status).toBe("update");
+    // The replaced key, somewhere else, doesn't own it.
+    env.net.publish(B, keyA, 1, [plugin("x-one", "9.0.0")]);
+    await env.add(B);
+    expect(env.dir.getState().repositories[1].plugins[0].status).toBe("elsewhere");
+    expect(env.dir.getState().repositoryUpdates.map((u) => u.version)).toEqual(["2.0.0"]);
+  });
+
+  test("an old check doesn't overwrite a repository that was added again", async () => {
+    const env = await added();
+    const id = env.dir.getState().repositories[0].id;
+    const fetch = env.net.fetch;
+    let release;
+    const held = new Promise((r) => { release = r; });
+    env.net.publish(A, keyA, 5, [plugin("x-one", "1.0.0")]);
+    const slow = env.net[A + "repository.json"];
+    let first = true;
+    const net = env.net;
+    const gated = setup(Object.assign({}, net, { fetch: async (url, opts) => {
+      if (url === A + "repository.json" && first) {
+        first = false;
+        await held;
+        return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => slow };
+      }
+      return fetch(url, opts);
+    } }), [], env.userData);
+    const checking = gated.dir.refreshRepositories();
+    gated.dir.removeRepository(id);
+    net.publish(A, keyA, 6, [plugin("x-one", "1.1.0")]);
+    await gated.add(A);
+    release();
+    await checking;
+    const [repo] = gated.dir.getState().repositories;
+    expect(listed(repo)).toEqual(["x-one 1.1.0"]);
+    expect(repo.error).toBe("");
   });
 
   test("a repository that hangs holds up nothing else", async () => {
@@ -283,6 +346,66 @@ describe("installing from a repository", () => {
     const env = await ready({ a: [plugin("x-one", "1.0.0", { minPluginVersions: { "x-lib": "2.0.0" } }), plugin("x-lib", "2.0.0")] });
     env.installed.push({ id: "x-lib", version: "1.0.0", source: "imported" });
     expect((await env.dir.installFromRepository(env.id, "x-one")).error).toMatch(/installed from somewhere else/);
+  });
+
+  test("pinning drops a repository update waiting for restart", async () => {
+    const env = await ready();
+    await env.dir.installFromRepository(env.id, "x-one");
+    restart(env);
+    env.net.publish(A, keyA, 2, [plugin("x-one", "1.1.0")]);
+    await env.dir.refreshRepositories();
+    await env.dir.installFromRepository(env.id, "x-one");
+    env.dir.setPinned("x-one", true);
+    expect(env.dir.getState().pending.install).toEqual([]);
+  });
+
+  test("checks again after the download: only one of two repositories wins", async () => {
+    const env = await ready();
+    env.net.publish(B, keyB, 1, [plugin("x-one", "5.0.0")], "Other");
+    const other = await env.add(B);
+    const results = await Promise.all([env.dir.installFromRepository(env.id, "x-one"), env.dir.installFromRepository(other, "x-one")]);
+    expect(results.map((r) => r.success).sort()).toEqual([false, true]);
+    expect(results.find((r) => !r.success).error).toMatch(/somewhere else/);
+  });
+
+  test("records an unknown source as imported", async () => {
+    const env = await ready();
+    await env.dir.installFromRepository(env.id, "x-one");
+    const file = path.join(env.userData, "installed-plugins", "pending.json");
+    const pending = JSON.parse(fs.readFileSync(file, "utf8"));
+    pending.install["x-one"].source = "something-new";
+    fs.writeFileSync(file, JSON.stringify(pending));
+    restart(env);
+    expect(PluginDirectory.readRegistry(env.userData)["x-one"].source).toBe("imported");
+  });
+
+  test("won't replace an imported copy of one of MSP++'s plugins for a minimum version", async () => {
+    const env = await ready({ a: [plugin("x-one", "1.0.0", { minPluginVersions: { fs: "2.0.0" } })], official: [plugin("fs", "2.0.0")] });
+    env.installed.push({ id: "fs", version: "1.0.0", source: "imported" });
+    const result = await env.dir.installFromRepository(env.id, "x-one");
+    expect(result).toMatchObject({ success: false, staged: [] });
+    expect(result.error).toMatch(/installed from somewhere else/);
+  });
+
+  test("applies stages, the minimum app version and pinned requirements", async () => {
+    const env = await ready({ a: [
+      plugin("x-one", "2.0.0", { stage: "alpha" }),
+      plugin("x-new", "1.0.0", { minAppVersion: "9.0.0" }),
+      plugin("x-two", "1.0.0", { minPluginVersions: { "x-lib": "2.0.0" } }),
+      plugin("x-lib", "2.0.0"),
+    ] });
+    env.installed.push({ id: "x-one", version: "1.0.0", source: "repository" }, { id: "x-lib", version: "1.0.0", source: "repository" });
+    const key = Repository.fingerprint(keyA.publicKey);
+    const entry = { source: "repository", repository: env.id, repositoryKey: key };
+    fs.mkdirSync(path.join(env.userData, "installed-plugins"), { recursive: true });
+    fs.writeFileSync(path.join(env.userData, "installed-plugins", "registry.json"), JSON.stringify({ "x-one": entry, "x-lib": entry }));
+    const state = env.dir.getState();
+    expect(state.repositories[0].plugins.find((p) => p.id === "x-one").belowUpdateStage).toBe(true);
+    expect(state.repositoryUpdates.map((u) => u.id)).toEqual(["x-lib"]);
+    expect(status(env, "x-new")).toBe("incompatible");
+    expect((await env.dir.installFromRepository(env.id, "x-new")).error).toMatch(/needs MSP\+\+ 9\.0\.0/);
+    env.dir.setPinned("x-lib", true);
+    expect((await env.dir.installFromRepository(env.id, "x-two")).error).toMatch(/set to stay on 1\.0\.0/);
   });
 
   test("refuses a wrong file, and a package redirected to http", async () => {

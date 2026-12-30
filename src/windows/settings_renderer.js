@@ -1657,10 +1657,11 @@ document.addEventListener("DOMContentLoaded", function () {
     const source = SOURCE_BADGES[plugin.source] || SOURCE_BADGES.user;
     const sourceBadge = document.createElement("span");
     sourceBadge.className = "plugin-badge " + source.className;
+    const repositoryName = plugin.source === "repository" && plugin.repositoryName ? " (" + plugin.repositoryName + ")" : "";
     sourceBadge.textContent = source.label;
     sourceBadge.title = plugin.replacesBundled
       ? source.title + " It replaces the bundled v" + plugin.replacesBundled + "."
-      : source.title;
+      : source.title + repositoryName;
     frag.appendChild(sourceBadge);
 
     const pendingLabel = pendingBadgeText(plugin.id);
@@ -1690,6 +1691,10 @@ document.addEventListener("DOMContentLoaded", function () {
     bundled: { label: "Bundled", className: "plugin-badge-bundled", title: "Comes with MSP++." },
     directory: { label: "Directory", className: "plugin-badge-directory", title: "Installed from the plugin directory." },
     imported: { label: "Imported", className: "plugin-badge-user", title: "Imported from a file or folder." },
+    repository: {
+      label: "Third-party", className: "plugin-badge-user",
+      title: "Installed from another developer's plugin repository. MSP++ doesn't check it.",
+    },
     user: {
       label: "Imported", className: "plugin-badge-user",
       title: "Imported before MSP++ 0.8. Its code and saved data share one folder, so removing it removes its data too.",

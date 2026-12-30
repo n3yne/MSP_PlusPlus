@@ -97,9 +97,10 @@ Plugins installed from **Settings → Plugins → Browse** (the plugin directory
 | File | Access | What it holds |
 |---|---|---|
 | `<plugin-id>\` | R W D | The plugin's code, unpacked from its package. Replaced on update, deleted on remove. |
-| `registry.json` | R W | Where each installed plugin came from (`directory` or `imported`), its version and when it was installed. |
+| `registry.json` | R W | Where each installed plugin came from (`directory`, `repository` or `imported`), its version and when it was installed. For a repository plugin, also which repository and what it needs. |
 | `pending.json` | R W | Installs, updates and removals waiting for the next start. |
 | `pins.json` | R W | Plugins set to **Stay on this version** (0.9.4+). |
+| `repositories.json` | R W | Plugin repositories from other developers: address, name, public key and the last serial seen (0.9.4+). Nothing in Settings adds one yet. |
 | `.pending\<plugin-id>\` | R W D | A downloaded install or update, checked against the directory's SHA-256, waiting for the next start. Moved to `<plugin-id>\` then. |
 | `moved-handled.json` | R W | Plugins that used to come with MSP++ and were already offered for reinstalling, so they aren't offered again. |
 | `setup.json` | R W | `{ "dontAsk": true }` when **Don't ask again** was ticked on the first-start plugin picker. |

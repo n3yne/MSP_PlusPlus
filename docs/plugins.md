@@ -94,6 +94,8 @@ Every plugin must have a `manifest.json` at its root:
 | `site` | No | Makes this a site plugin: `{ name, shortName?, hosts, defaultUrl?, chromeUserAgent?, color? }`. See [Site Plugins](sites.md). |
 | `distribution` | No | `"bundled"` (the default) or `"directory"`. See [Publishing a plugin to the directory](#publishing-a-plugin-to-the-directory). |
 | `requires` | No | Ids of other plugins this one needs, such as `["ai-features"]`. Installing it from the directory installs those too. |
+| `minPluginVersions` | No | Oldest versions of other plugins this one works with, such as `{ "freshservice": "0.9.2.2" }`. It doesn't install them. See [Minimum versions of other plugins](#minimum-versions-of-other-plugins). |
+| `changelog` | Directory plugins, for each new version | One to three plain sentences on what this version changed, at most 500 characters. See [Change notes](#change-notes). |
 | `credentials` | No | Setting names that hold secrets, e.g. `["myApiKey"]` (`/^[a-z][A-Za-z0-9]{0,40}$/`). Your settings transformer should encrypt `myApiKey` with `api.encryptCredential` into `myApiKeyEncrypted` and delete the plain value. The app then keeps the encrypted value out of renderer processes (they see a `myApiKeySet` boolean instead), preserves it across saves that don't include a new key, refuses to save a new key it can't encrypt, and deletes it when settings are saved with `myApiKeyRemove: true`. A plain-text key is never written to `settings.json` (a key that couldn't be encrypted stays in memory only until the next settings save or restart). |
 | `credentialBindings` | No | App 0.9.0+. Other settings tied to a credential, by exact name: `{ "myApiKey": ["myApiKeyHost"] }` (up to 5 per credential, `/^[a-z][A-Za-z0-9]{0,60}$/`, each starting with the credential's name, never another credential's own setting). When the plugin is removed with "Also delete its saved data", MSP++ deletes the credential's four settings (`myApiKey`, `…Encrypted`, `…Set`, `…Remove`) and these, and nothing else. Older apps ignore the field. |
 | `notificationSounds` | No | *App 0.9.3+.* The kinds of notification the plugin sounds, as `[{ "id", "label", "default", "offSetting"? }]` (up to 10; `id` is `/^[a-z0-9-]{1,40}$/`). Each gets a menu in Settings → Notifications. `default` is `chime`, `bell`, `two-tone`, `alert`, `knock`, `ping`, `soft` or `rise`. `offSetting` names a boolean setting of the plugin's own: while it is `false` and the person hasn't picked a sound, there is none. Older apps ignore the field. |
@@ -1010,7 +1012,7 @@ In a development checkout (`npm start`) every folder here loads as a bundled plu
 **Settings → Manage Plugins → Browse** lists plugins from the MSP++ plugin directory, grouped by the same categories as the Installed list. Each one can be installed, updated or removed there.
 
 - The directory is `index.json` on the `plugin-directory` release of this repo: `https://github.com/n3yne/MSP_PlusPlus/releases/download/plugin-directory/index.json`. That release is a pre-release, so the app updater (which follows the latest release) never mistakes it for an app version.
-- Each entry gives the plugin's id, name, description, category, version, `stage` (only when not stable; see [Plugin release stages](plugin-release-stages.md)), `minAppVersion`, `requires` (ids of other plugins it needs; installing it installs those too), the package file name, its SHA-256 and its size in bytes. A download that doesn't match the size and SHA-256 exactly is refused before anything is unpacked. Package URLs have to stay inside the same release folder.
+- Each entry gives the plugin's id, name, description, category, version, `stage` (only when not stable; see [Plugin release stages](plugin-release-stages.md)), `minAppVersion`, `requires` (ids of other plugins it needs; installing it installs those too), `minPluginVersions`, `changelog`, the package address, its SHA-256 and its size in bytes. A download that doesn't match the size and SHA-256 exactly is refused before anything is unpacked. A package address can be a file name beside `index.json` or any `https` address (from app 0.9.4; addresses with a user name, password or `#` are refused). The size and SHA-256 check is the same wherever the file comes from. This repo's build still writes file names beside the index, and current packages have to stay on the `plugin-directory` release as long as apps before 0.9.4 are in use, because those skip any other address.
 - MSP++ checks the directory 30 seconds after it starts and then once a day, plus **Check Now**. Updates for installed plugins show a count on Plugins and Browse, an **Update All** button and a notification in the main window. **Install Plugin Updates Automatically** (off by default) downloads them by itself.
 - No plugin is bundled with the app any more: every plugin in `plugins/` is a directory plugin, and a new install (or an update from 0.8.0) opens the first-start plugin picker (`src/shared/setup-picker.js`) whenever no site plugin is installed. In a development checkout (`npm start`) every plugin in `plugins/` still loads as bundled, so the picker doesn't open there.
 - If an installed plugin has the same `id` as a bundled one, the newer version loads and the other is skipped (a tie goes to the bundled copy). A fixed bundled plugin can go out through the directory before the next app release that way; removing the directory copy brings back the bundled one.
@@ -1029,7 +1031,7 @@ Index entry example:
   "url": "time-tracker-0.8.0.mspplugin",
   "sha256": "<64 hex characters>",
   "size": 16097,
-  "changelog": "Optional notes shown on hover."
+  "changelog": "The timer keeps running while the PC sleeps."
 }
 ```
 
@@ -1041,11 +1043,28 @@ Plugin source stays in `plugins/` in this repo, tested like every other plugin. 
 |---|---|
 | `"distribution"` | `"bundled"` (the default) ships the plugin inside the app. `"directory"` leaves it out of the app and publishes it to the directory instead. A directory plugin's folder name must match its `id`, and it needs a `version`, `name`, `description` and `category`. |
 | `"requires"` | Ids of other plugins this one needs, such as `["ai-features"]`. Installing it from the directory installs those too, and removing one of them warns about what needs it. |
+| `"changelog"` | What this version changed. Required for a new plugin and every new version. See [Change notes](#change-notes). |
 | `"stage"` | How finished this version is: `pre-alpha`, `alpha`, `beta`, `rc` or `stable` (default). Users aren't offered updates below their chosen stage automatically (default "Beta or better"). See [Plugin release stages](plugin-release-stages.md). |
 
 A directory plugin must also be left out of the app build: add `"!plugins/<id>/**"` to `build.files` in `package.json` (a test checks the list matches).
 
 Publishing is automatic. When a change to `plugins/` reaches `main`, the **Plugin directory** workflow (`.github/workflows/plugins.yml`) runs the tests, builds every directory plugin with `node scripts/build-plugin-directory.js`, and uploads the packages and `index.json` to the `plugin-directory` release, creating it the first time. It can also be run by hand from the Actions tab. Run the script locally to see what it would publish; it writes to `dist-plugins/`.
+
+#### Change notes
+
+Set `"changelog"` in the manifest to one to three plain sentences (at most 500 characters) about what the new version changed, and replace it with each version. The workflow refuses a new plugin or version whose note is missing or the same as the published one; a plugin that hasn't changed is left alone. From app 0.9.4, Browse shows it as **What's new** on an update and the notification for a single update includes its start. Earlier apps show it when the pointer is over the card's details line.
+
+#### Minimum versions of other plugins
+
+`"minPluginVersions": { "freshservice": "0.9.2.2" }` says that if Freshservice is installed, or is being installed at the same time, it has to be 0.9.2.2 or later. It never installs a plugin by itself; use `requires` for that. The build allows at most 10, each a directory plugin in this repo at that version or higher, and holds a plugin back while the version it asks for isn't published (see the unreleased app case below).
+
+From app 0.9.4:
+
+- Installing or updating by hand also updates the other plugin when the installed copy is too old. A newer copy waiting for restart counts.
+- If the other plugin is set to **Stay on this version**, the install is refused with a message saying so.
+- Automatic updates and **Update All** never update a pinned plugin, or one below your update stage, to satisfy this. The update that needs it is left out and its card in Browse says why.
+
+Earlier apps ignore the field, and nothing is checked when plugins load.
 
 #### Older versions
 
@@ -1062,7 +1081,7 @@ To go back to an older version:
 The app never offers a lower version, so pointing the directory back at an old package doesn't help anyone who already updated. Publish the old code under a higher version instead:
 
 1. Restore the plugin's folder from the last good commit.
-2. Give it a version above the bad one.
+2. Give it a version above the bad one and a new `changelog` (the build refuses the restored one).
 3. Merge and publish.
 
 Until that's out, a user can go back to an [older version](#older-versions).

@@ -916,6 +916,12 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
+  // The first 140 characters of an update's change note, for its notification.
+  function changeNote(changelog) {
+    if (!changelog) return "";
+    return " " + (changelog.length > 140 ? changelog.slice(0, 139).trimEnd() + "…" : changelog);
+  }
+
   function showPluginDirectoryStatus(state) {
     showMovedPlugins(state);
     showStageDropped(state);
@@ -943,7 +949,7 @@ document.addEventListener("DOMContentLoaded", function () {
         key,
         title: updates.length === 1 ? `Plugin Update: ${names[0]} v${updates[0].version}${stageSuffix(updates[0].stage)}` : `${updates.length} Plugin Updates`,
         desc: updates.length === 1
-          ? `A newer version of ${names[0]} is in the plugin directory.`
+          ? `A newer version of ${names[0]} is in the plugin directory.${changeNote(updates[0].changelog)}`
           : `New versions of ${updates.map((u) => u.name + stageSuffix(u.stage)).join(", ")} are in the plugin directory.`,
         action: {
           label: "Open Plugins",

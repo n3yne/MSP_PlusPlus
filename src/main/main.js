@@ -1841,6 +1841,9 @@ async function checkPluginDirectory({ scheduled = false } = {}) {
     }
   }
   broadcastPluginDirectory(state);
+  // Other developers' repositories, not waited for: a slow one holds nothing up.
+  // Their updates are never installed by themselves.
+  pluginDirectory.refreshRepositories(() => broadcastPluginDirectory(pluginDirectory.getState()));
   return state;
 }
 
@@ -2454,7 +2457,8 @@ function registerIpcHandlers() {
       const label = `${info.name}${info.version ? " v" + info.version : ""}`;
       const replaces = info.replaces
         ? `It replaces the installed ${info.replaces.name}${info.replaces.version ? " v" + info.replaces.version : ""}` +
-          (info.replaces.source === "directory" ? " from the plugin directory" : "") + ".\n\n"
+          (info.replaces.source === "directory" ? " from the plugin directory"
+            : info.replaces.source === "repository" ? " from a repository" : "") + ".\n\n"
         : "";
       const answer = await electron.dialog.showMessageBox(parent, {
         type: "warning",

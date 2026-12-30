@@ -42,7 +42,7 @@ const MACHINE_KEYS = new Set(["dismissedReleaseVersion", "openLinksFromApps", "l
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_OPEN_TABS = 500;
 const MAX_URL = 4096;
-const PLUGIN_SOURCES = new Set(["bundled", "directory", "imported"]);
+const PLUGIN_SOURCES = new Set(["bundled", "directory", "repository", "imported"]);
 
 function isPlainObject(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);

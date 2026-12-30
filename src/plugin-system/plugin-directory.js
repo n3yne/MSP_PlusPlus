@@ -10,6 +10,7 @@
 //   installed-plugins/.pending/<id>/   a downloaded install or update, waiting for restart
 //   installed-plugins/pending.json     { install: { "<id>": {...} }, remove: { "<id>": {...} } }
 //   installed-plugins/pins.json        { ids: [...] } plugins set to "Stay on this version"
+//   installed-plugins/repositories.json other developers' repositories (plugin-repositories.js)
 //   plugins/<id>/                      each plugin's own data (getDataPath()), never
 //                                      touched by an install, update or remove
 //
@@ -28,6 +29,8 @@ const path = require("path");
 
 const PluginPackage = require("./plugin-package");
 const PluginStages = require("../shared/plugin-stages");
+const { createRepositories } = require("./plugin-repositories");
+const { THIRD_PARTY_PREFIX } = require("./plugin-repository");
 
 const DEFAULT_INDEX_URL = "https://github.com/n3yne/MSP_PlusPlus/releases/download/plugin-directory/index.json";
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/;
@@ -381,12 +384,23 @@ function applyPending(userData, logger = console) {
       rmrf(dest);
       moveDirSync(staged, dest);
       const info = pending.install[id] || {};
+      const fromRepository = info.source === "repository" && typeof info.repository === "string";
       registry[id] = {
-        source: info.source === "imported" ? "imported" : "directory",
+        source: info.source === "imported" ? "imported" : fromRepository ? "repository" : "directory",
         version: typeof info.version === "string" ? info.version : "",
         sha256: typeof info.sha256 === "string" && SHA256_PATTERN.test(info.sha256) ? info.sha256 : "",
         installedAt: new Date().toISOString(),
       };
+      // Which repository it came from, and what it needs, kept for when the
+      // repository is offline or removed.
+      if (fromRepository) {
+        Object.assign(registry[id], {
+          repository: info.repository,
+          repositoryKey: String(info.repositoryKey || ""),
+          repositoryName: String(info.repositoryName || ""),
+          requires: Array.isArray(info.requires) ? info.requires : [],
+        });
+      }
       delete pending.install[id];
       applied.push({ id, action: "install" });
     } catch (err) {
@@ -408,7 +422,7 @@ function applyPending(userData, logger = console) {
 // Puts a package's files in .pending/<id> and records the change. Replaces any
 // earlier staged copy of the same plugin, and cancels a staged removal of it.
 // sha256 is the package's, kept in the registry so an install can be traced back.
-function stagePackage(userData, files, manifest, source, sha256 = "") {
+function stagePackage(userData, files, manifest, source, sha256 = "", extra = {}) {
   const id = manifest.id;
   const root = installedRoot(userData);
   const pendingRoot = path.join(root, PENDING_DIR);
@@ -424,7 +438,7 @@ function stagePackage(userData, files, manifest, source, sha256 = "") {
   }
   const pending = readPending(userData);
   const earlier = pending.install[id];
-  pending.install[id] = { version: typeof manifest.version === "string" ? manifest.version : "", source, sha256 };
+  pending.install[id] = { version: typeof manifest.version === "string" ? manifest.version : "", source, sha256, ...extra };
   // An import can change "Stay on this version"; keep what it was before the
   // first one still waiting, for Cancel.
   if (source === "imported") {
@@ -616,6 +630,19 @@ function createPluginDirectory(opts) {
   let etag = "";
   let inFlight = null;
   let moved = [];
+  const repositories = createRepositories({
+    userData,
+    officialUrls: [DEFAULT_INDEX_URL, indexUrl],
+    fetchImpl,
+    readLimited,
+    readJson,
+    writeJson,
+    userAgent,
+    logger,
+    timeoutMs: indexTimeoutMs,
+  });
+  // A repository's index, checked like MSP++'s own.
+  const parseRepositoryIndex = (json, url) => parseIndex(json, url, logger).plugins;
 
   async function fetchIndex() {
     const headers = { "User-Agent": userAgent, Accept: "application/json" };
@@ -671,50 +698,100 @@ function createPluginDirectory(opts) {
     return map;
   }
 
+  // One index entry with what's installed and what's waiting for restart.
+  function describeEntry(e, installed, pending, pins) {
+    const have = installed.get(e.id) || null;
+    const compatible = !e.minAppVersion || compareVersions(appVersion, e.minAppVersion) >= 0;
+    let status = "available";
+    if (have) status = compareVersions(e.version, have.version) > 0 ? "update" : "installed";
+    if (!compatible && status !== "installed") status = "incompatible";
+    // An update below the stage the user takes updates at is still listed
+    // (and can be installed by hand from Browse), but isn't counted in
+    // `updates`, so it isn't announced or installed automatically.
+    let updateStage = PluginStages.DEFAULT_UPDATE_STAGE;
+    try { updateStage = PluginStages.normalizeStage(getUpdateStage(e.id)); } catch { /* default */ }
+    let stageOverride = false;
+    try { stageOverride = hasStageOverride(e.id) === true; } catch { /* none */ }
+    // Without a choice of the user's own for this plugin, a version at the
+    // stage they already run is never held back. A deprecated copy says
+    // nothing about the stages they're happy with.
+    const atInstalledStage = Boolean(have) && !stageOverride && have.deprecated !== true &&
+      PluginStages.meetsStage(e.stage, have.stage);
+    const belowUpdateStage = status === "update" && !atInstalledStage &&
+      !PluginStages.meetsStage(e.stage, updateStage);
+    let pendingAction = "";
+    if (pending.remove[e.id]) pendingAction = "remove";
+    else if (pending.install[e.id]) pendingAction = have ? "update" : "install";
+    return Object.assign({}, e, {
+      status,
+      compatible,
+      installedVersion: have ? have.version || "" : "",
+      installedSource: have ? have.source || "" : "",
+      installedStage: have ? PluginStages.normalizeStage(have.stage) : "",
+      updateStage,
+      belowUpdateStage,
+      // Held back because the plugin moved to a less finished stage than the
+      // copy they have (which may itself be below their update stage).
+      stageDropped: belowUpdateStage && !stageOverride && have.deprecated !== true,
+      pinned: pins.includes(e.id),
+      pendingAction,
+      pendingVersion: pending.install[e.id] ? pending.install[e.id].version || "" : "",
+    });
+  }
+
+  // Where the copy of a plugin that will be there after the next start came
+  // from: { source, repository, repositoryKey }.
+  function origin(id, pending, registry) {
+    return pending.install[id] || registry[id] || {};
+  }
+
+  function fromRepository(info, repo) {
+    return info.source === "repository" && (info.repository === repo.id || info.repositoryKey === repo.fingerprint);
+  }
+
+  // Every added repository with its plugins (x- ids, so never MSP++'s own).
+  function describeRepositories(installed, pending, pins) {
+    const registry = readRegistry(userData);
+    return repositories.list().map((repo) => {
+      const { entries, error, fetchedAt, keyChange } = repositories.state(repo.id);
+      const plugins = entries.map((e) => {
+        const p = describeEntry(e, installed, pending, pins);
+        const have = installed.has(e.id) || pending.install[e.id];
+        // A repository only updates what was installed from it.
+        if (have && !fromRepository(origin(e.id, pending, registry), repo)) p.status = "elsewhere";
+        return Object.assign(p, { repositoryId: repo.id, blockedReason: "" });
+      });
+      return {
+        id: repo.id,
+        url: repo.url,
+        name: repo.name,
+        homepage: repo.homepage,
+        fingerprint: repo.fingerprint,
+        added: repo.added,
+        error,
+        fetchedAt,
+        keyChange: keyChange ? { fingerprint: keyChange.fingerprint } : null,
+        plugins,
+      };
+    });
+  }
+
+  function removedFrom(installed, pending, repos) {
+    const registry = readRegistry(userData);
+    return [...installed.keys()]
+      .map(id => [id, origin(id, pending, registry)])
+      .filter(([, info]) => info.source === "repository" && !repos.some(r => fromRepository(info, r)))
+      .map(([id, info]) => ({ id, repositoryName: String(info.repositoryName || "") }));
+  }
+
   // The directory merged with what's installed and what's waiting for restart.
+  // `plugins` and `updates` are MSP++'s own only; other developers' are in
+  // `repositories` and `repositoryUpdates`, which nothing installs by itself.
   function getState() {
     const installed = installedMap();
     const pending = readPending(userData);
     const pins = readPins(userData);
-    const plugins = index.plugins.map((e) => {
-      const have = installed.get(e.id) || null;
-      const compatible = !e.minAppVersion || compareVersions(appVersion, e.minAppVersion) >= 0;
-      let status = "available";
-      if (have) status = compareVersions(e.version, have.version) > 0 ? "update" : "installed";
-      if (!compatible && status !== "installed") status = "incompatible";
-      // An update below the stage the user takes updates at is still listed
-      // (and can be installed by hand from Browse), but isn't counted in
-      // `updates`, so it isn't announced or installed automatically.
-      let updateStage = PluginStages.DEFAULT_UPDATE_STAGE;
-      try { updateStage = PluginStages.normalizeStage(getUpdateStage(e.id)); } catch { /* default */ }
-      let stageOverride = false;
-      try { stageOverride = hasStageOverride(e.id) === true; } catch { /* none */ }
-      // Without a choice of the user's own for this plugin, a version at the
-      // stage they already run is never held back. A deprecated copy says
-      // nothing about the stages they're happy with.
-      const atInstalledStage = Boolean(have) && !stageOverride && have.deprecated !== true &&
-        PluginStages.meetsStage(e.stage, have.stage);
-      const belowUpdateStage = status === "update" && !atInstalledStage &&
-        !PluginStages.meetsStage(e.stage, updateStage);
-      let pendingAction = "";
-      if (pending.remove[e.id]) pendingAction = "remove";
-      else if (pending.install[e.id]) pendingAction = have ? "update" : "install";
-      return Object.assign({}, e, {
-        status,
-        compatible,
-        installedVersion: have ? have.version || "" : "",
-        installedSource: have ? have.source || "" : "",
-        installedStage: have ? PluginStages.normalizeStage(have.stage) : "",
-        updateStage,
-        belowUpdateStage,
-        // Held back because the plugin moved to a less finished stage than the
-        // copy they have (which may itself be below their update stage).
-        stageDropped: belowUpdateStage && !stageOverride && have.deprecated !== true,
-        pinned: pins.includes(e.id),
-        pendingAction,
-        pendingVersion: pending.install[e.id] ? pending.install[e.id].version || "" : "",
-      });
-    });
+    const plugins = index.plugins.map(e => describeEntry(e, installed, pending, pins));
     // An update that would have to bring along a plugin that's pinned or held
     // back isn't automatic either; its card says why.
     const context = { plugins, installed, pending, pins };
@@ -722,6 +799,14 @@ function createPluginDirectory(opts) {
       const blocked = p.status === "update" && !p.pendingAction
         ? planInstall([p.id], context, true).blocked[0] : null;
       p.blockedReason = blocked ? blocked.message : "";
+    }
+    const repos = describeRepositories(installed, pending, pins);
+    for (const repo of repos) {
+      for (const p of repo.plugins) {
+        if (p.status !== "update" || p.pendingAction) continue;
+        const blocked = planInstall([p.id], repositoryContext(repo, context), false).blocked[0];
+        p.blockedReason = blocked ? blocked.message : "";
+      }
     }
     // A plugin set to stay on its version isn't counted, announced or
     // installed automatically; "Update Anyway" installs it by id.
@@ -741,6 +826,15 @@ function createPluginDirectory(opts) {
       stageDropped: plugins.filter(p => p.stageDropped && !p.pendingAction && !p.pinned)
         .map(p => ({ id: p.id, name: p.name, version: p.version, stage: p.stage, installedVersion: p.installedVersion })),
       pinned: pins,
+      repositories: repos,
+      // Installed from a repository that isn't added any more: kept, not updated.
+      fromRemovedRepositories: removedFrom(installed, pending, repos),
+      // Not from a repository whose key has changed, until that's accepted.
+      repositoryUpdates: repos.filter(r => !r.keyChange).flatMap(r => r.plugins
+        .filter(p => p.status === "update" && p.compatible && !p.pendingAction && !p.belowUpdateStage && !p.pinned &&
+          !p.blockedReason)
+        .map(p => Object.assign({ repositoryId: r.id, repository: r.name, id: p.id, name: p.name, version: p.version,
+          installedVersion: p.installedVersion, stage: p.stage }, p.changelog ? { changelog: p.changelog } : {}))),
       pending: {
         install: Object.keys(pending.install),
         remove: Object.keys(pending.remove),
@@ -787,7 +881,7 @@ function createPluginDirectory(opts) {
   // `automatic`, nothing pinned or below the user's update stage is brought along.
   // Returns { order (entries, requirements first), missing (ids not in the
   // directory), blocked: [{ id (requested), message }] }.
-  function planInstall(ids, { plugins, installed, pending, pins }, automatic) {
+  function planInstall(ids, { plugins, installed, pending, pins, foreign = () => false }, automatic) {
     const byId = new Map(plugins.map(p => [p.id, p]));
     const order = [];
     const visiting = new Set();
@@ -802,6 +896,7 @@ function createPluginDirectory(opts) {
       // Asked for by name as well: the user's own choice, pinned or not.
       const asked = ids.includes(depId);
       if (pins.includes(depId) && !asked) return `${needs}, but it’s set to stay on ${have}.`;
+      if (!asked && foreign(depId)) return `${needs}, and version ${have} was installed from somewhere else.`;
       if (!dep || compareVersions(dep.version, min) < 0) return `${needs}, which isn’t in the plugin directory.`;
       if (dep.minAppVersion && compareVersions(appVersion, dep.minAppVersion) < 0) {
         return `${needs}, which needs MSP++ ${dep.minAppVersion}.`;
@@ -848,6 +943,19 @@ function createPluginDirectory(opts) {
     return { order: order.map(id => byId.get(id)), missing, blocked };
   }
 
+  // What planInstall sees for a repository's plugin: that repository's entries
+  // and MSP++'s own, never another repository's.
+  function repositoryContext(repo, { plugins, installed, pending, pins }) {
+    const registry = readRegistry(userData);
+    return {
+      plugins: plugins.filter(p => !p.id.startsWith(THIRD_PARTY_PREFIX)).concat(repo.plugins),
+      installed,
+      pending,
+      pins,
+      foreign: (id) => id.startsWith(THIRD_PARTY_PREFIX) && !fromRepository(origin(id, pending, registry), repo),
+    };
+  }
+
   // The ids to install for `ids`, with everything they require, in an order where
   // requirements come first. Already-installed requirements are left out, unless
   // they're older than minPluginVersions asks for.
@@ -861,13 +969,17 @@ function createPluginDirectory(opts) {
   }
 
   async function download(entry) {
+    const mismatch = `${entry.name} didn't match the ${entry.repository ? "repository" : "directory"}'s checksum, so it wasn't installed`;
+    const check = (buf) => {
+      if (buf.length !== entry.size || sha256(buf) !== entry.sha256) throw new Error(mismatch);
+      return buf;
+    };
+    // A repository's redirects are checked one by one.
+    if (entry.repository) return check(await repositories.fetchBytes(entry.url, entry.size, mismatch));
     const resp = await fetchImpl(entry.url, { headers: { "User-Agent": userAgent } });
     if (!resp.ok) throw new Error(`Download of ${entry.name} failed (error ${resp.status})`);
-    const mismatch = `${entry.name} didn't match the directory's checksum, so it wasn't installed`;
     // entry.size is at most MAX_PACKAGE_BYTES (parseIndex); a longer download can't match.
-    const buf = await readLimited(resp, entry.size, mismatch);
-    if (buf.length !== entry.size || sha256(buf) !== entry.sha256) throw new Error(mismatch);
-    return buf;
+    return check(await readLimited(resp, entry.size, mismatch));
   }
 
   // Downloads, checks and stages one directory entry.
@@ -890,7 +1002,11 @@ function createPluginDirectory(opts) {
       if (staged && staged.source === "imported") return null;
       if (respectPins && installedMap().has(entry.id)) return null;
     }
-    stagePackage(userData, files, manifest, "directory", entry.sha256);
+    const repo = entry.repository;
+    if (repo && !repositories.find(repo.id)) throw new Error(`${repo.name} was removed, so ${entry.name} wasn't installed`);
+    stagePackage(userData, files, manifest, repo ? "repository" : "directory", entry.sha256, repo
+      ? { repository: repo.id, repositoryKey: repo.fingerprint, repositoryName: repo.name, requires: entry.requires }
+      : {});
     return { id: entry.id, name: entry.name, version: entry.version };
   }
 
@@ -914,7 +1030,11 @@ function createPluginDirectory(opts) {
     }
     if (!index.plugins.length) await refresh();
     // respectPins marks an automatic install (updateAll).
-    const { order, missing, blocked } = resolveInstallSet(ids, { automatic: respectPins });
+    return stagePlan(ids, resolveInstallSet(ids, { automatic: respectPins }), respectPins);
+  }
+
+  // Downloads and stages what planInstall worked out for the requested `ids`.
+  async function stagePlan(ids, { order, missing, blocked }, respectPins = false) {
     if (missing.length) {
       return { success: false, staged: [], error: `Not in the plugin directory: ${missing.join(", ")}` };
     }
@@ -976,6 +1096,42 @@ function createPluginDirectory(opts) {
     return install(ids, { respectPins: true });
   }
 
+  // Installs or updates a repository's plugin, with what it needs from the same
+  // repository or MSP++'s directory. A copy installed from somewhere else is
+  // only replaced when the user said so (replace).
+  async function installFromRepository(repoId, id, { replace = false } = {}) {
+    const failed = (error) => ({ success: false, staged: [], error });
+    if (typeof id !== "string" || !ID_PATTERN.test(id)) return failed("Invalid plugin id");
+    if (!index.plugins.length) await refresh();
+    const state = getState();
+    const repo = state.repositories.find(r => r.id === repoId);
+    if (!repo) return failed("That repository isn't added");
+    if (repo.keyChange) return failed(`${repo.name}'s signing key has changed. Accept the new one first.`);
+    const plugin = repo.plugins.find(p => p.id === id);
+    if (!plugin) return failed(`${repo.name} has no plugin "${id}"`);
+    if (plugin.status === "elsewhere" && replace !== true) {
+      return failed(`${plugin.name} is installed from somewhere else`);
+    }
+    const from = { id: repo.id, name: repo.name, fingerprint: repo.fingerprint };
+    const context = repositoryContext(repo, {
+      plugins: index.plugins, installed: installedMap(), pending: readPending(userData), pins: readPins(userData),
+    });
+    context.plugins = context.plugins.map(p => (p.repositoryId === repo.id ? Object.assign({}, p, { repository: from }) : p));
+    return stagePlan([id], planInstall([id], context, false));
+  }
+
+  // Forgets a repository. Its plugins stay, without updates; a download from it
+  // still waiting for restart is dropped.
+  function removeRepository(repoId) {
+    const repo = repositories.list().find(r => r.id === repoId);
+    if (!repo) return { success: false, error: "That repository isn't added" };
+    for (const [id, info] of Object.entries(readPending(userData).install)) {
+      if (fromRepository(info, repo)) cancelPending(userData, id);
+    }
+    repositories.remove(repoId);
+    return { success: true, error: "" };
+  }
+
   // Imports a .mspplugin file (buffer) or a plugin folder (path) chosen by the
   // user. confirm(info) is asked first, with what the package is and what it would
   // replace, and nothing is staged unless it resolves true:
@@ -1025,9 +1181,15 @@ function createPluginDirectory(opts) {
     if (!have && !pending.install[id]) return { success: false, error: "That plugin isn't installed" };
     if (have && have.source === "bundled") return { success: false, error: "Bundled plugins can be turned off, not removed" };
     // Others that need this one (by the directory's requires lists).
-    const neededBy = index.plugins
-      .filter(p => p.requires.includes(id) && installedMap().has(p.id) && !readPending(userData).remove[p.id])
-      .map(p => p.name);
+    // Repository plugins' requirements were kept when they were installed, so
+    // this works with the repository offline or removed.
+    const registry = readRegistry(userData);
+    const recorded = Object.entries(registry).concat(Object.entries(pending.install))
+      .filter(([, info]) => info.source === "repository" && Array.isArray(info.requires) && info.requires.includes(id))
+      .map(([other]) => ({ id: other, name: (installedMap().get(other) || {}).name || other }));
+    const neededBy = [...new Map(index.plugins.filter(p => p.requires.includes(id)).concat(recorded)
+      .filter(p => installedMap().has(p.id) && !pending.remove[p.id])
+      .map(p => [p.id, p.name])).values()];
     const result = stageRemove(userData, id, { deleteData });
     // Nothing left to hold when only a waiting install was called off.
     if (result.cancelled) setPinned(userData, id, false);
@@ -1039,6 +1201,12 @@ function createPluginDirectory(opts) {
     getState,
     install,
     updateAll,
+    previewRepository: (address) => repositories.preview(address, parseRepositoryIndex),
+    addRepository: (token) => repositories.add(token),
+    removeRepository,
+    acceptRepositoryKey: (repoId, fingerprint) => repositories.acceptKey(repoId, fingerprint),
+    refreshRepositories: (onChange) => repositories.refresh(parseRepositoryIndex, onChange),
+    installFromRepository,
     importPackage,
     remove,
     cancel: (id) => cancelPending(userData, id),

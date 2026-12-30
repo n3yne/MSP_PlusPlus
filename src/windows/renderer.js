@@ -925,7 +925,10 @@ document.addEventListener("DOMContentLoaded", function () {
   function showPluginDirectoryStatus(state) {
     showMovedPlugins(state);
     showStageDropped(state);
-    const updates = state && Array.isArray(state.updates) ? state.updates : [];
+    const official = state && Array.isArray(state.updates) ? state.updates : [];
+    // Updates from other developers' repositories are named with the repository.
+    const updates = official.concat(state && Array.isArray(state.repositoryUpdates) ? state.repositoryUpdates : []);
+    const from = (u) => (u.repository ? ` from ${u.repository}` : "");
     const key = updates.map((u) => u.id + "@" + u.version).sort().join(",");
     // A dismissed notice for a different set of updates is out of date.
     if (dismissedNotifications.list().some((e) => e.notif.type === "plugin-updates" && e.notif.key !== key)) {
@@ -949,8 +952,8 @@ document.addEventListener("DOMContentLoaded", function () {
         key,
         title: updates.length === 1 ? `Plugin Update: ${names[0]} v${updates[0].version}${stageSuffix(updates[0].stage)}` : `${updates.length} Plugin Updates`,
         desc: updates.length === 1
-          ? `A newer version of ${names[0]} is in the plugin directory.${changeNote(updates[0].changelog)}`
-          : `New versions of ${updates.map((u) => u.name + stageSuffix(u.stage)).join(", ")} are in the plugin directory.`,
+          ? `A newer version of ${names[0]} is in ${updates[0].repository || "the plugin directory"}.${changeNote(updates[0].changelog)}`
+          : `New versions of ${updates.map((u) => u.name + stageSuffix(u.stage) + from(u)).join(", ")} are available.`,
         action: {
           label: "Open Plugins",
           kind: "callback",

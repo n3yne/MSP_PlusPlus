@@ -559,7 +559,7 @@ function safePluginPath(pluginDir, entry) {
   return resolved.startsWith(base) ? resolved : null;
 }
 
-async function loadPlugin(pluginDir, source, ipcMain) {
+async function loadPlugin(pluginDir, source, ipcMain, repositoryName = "") {
   // Parse manifest
   let manifest;
   try {
@@ -591,7 +591,8 @@ async function loadPlugin(pluginDir, source, ipcMain) {
     deprecated: PluginStages.isDeprecated(manifest.stage),
     replacedBy: PluginStages.isDeprecated(manifest.stage) && typeof manifest.replacedBy === "string" &&
       /^[a-z0-9][a-z0-9_-]{0,62}$/.test(manifest.replacedBy) && manifest.replacedBy !== id ? manifest.replacedBy : "",
-    source,         // "bundled" | "directory" | "imported" (a file, folder or unknown source)
+    source,         // "bundled" | "directory" | "repository" | "imported" (a file, folder or unknown source)
+    repositoryName, // the repository it was installed from
     dir: pluginDir,
     enabled,
     loaded: false,
@@ -760,9 +761,11 @@ async function findPluginFolders(userData) {
     { dir: path.join(__dirname, "..", "..", "plugins"), source: () => "bundled" },
     {
       dir: path.join(userData, PluginDirectory.INSTALLED_DIR),
-      // Only an install the registry says came from the directory counts as one;
-      // anything else (imported, or a folder copied in by hand) is "imported".
-      source: (id) => (registry[id] && registry[id].source === "directory" ? "directory" : "imported"),
+      // Only an install the registry says came from the directory or a
+      // repository counts as one; anything else (imported, or a folder copied
+      // in by hand) is "imported".
+      source: (id) => (registry[id] && ["directory", "repository"].includes(registry[id].source)
+        ? registry[id].source : "imported"),
     },
   ];
 
@@ -788,6 +791,8 @@ async function findPluginFolders(userData) {
         version: manifest && typeof manifest.version === "string" ? manifest.version : "",
         source: source(manifest && manifest.id),
       });
+      const added = candidates[candidates.length - 1];
+      added.repositoryName = added.source === "repository" ? String(registry[added.id].repositoryName || "") : "";
     }
   }
 
@@ -841,8 +846,8 @@ async function initPlugins(userData, initialSettings, ipcMain, rebuildMenuFn) {
     console.error("[PluginManager] Applying plugin changes failed:", err);
   }
 
-  for (const { pluginDir, source, replacesBundled } of await findPluginFolders(userData)) {
-    await loadPlugin(pluginDir, source, ipcMain);
+  for (const { pluginDir, source, replacesBundled, repositoryName } of await findPluginFolders(userData)) {
+    await loadPlugin(pluginDir, source, ipcMain, repositoryName);
     if (replacesBundled) {
       const record = _discoveredPlugins[_discoveredPlugins.length - 1];
       if (record && record.dir === pluginDir) record.replacesBundled = replacesBundled;
@@ -886,6 +891,7 @@ function getPluginInfo() {
     deprecated: p.deprecated === true,
     replacedBy: p.replacedBy || "",
     source: p.source,
+    repositoryName: p.repositoryName || "",
     enabled: p.enabled,
     loaded: p.loaded,
     loadError: p.loadError,

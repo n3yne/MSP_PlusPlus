@@ -2064,9 +2064,9 @@ document.addEventListener("DOMContentLoaded", function () {
     badges.appendChild(createBadges(plugin));
     row.appendChild(badges);
     header.appendChild(row);
-    // Only plugins from the directory get updates.
+    // Only plugins from the directory or a repository get updates.
     // A deprecated plugin gets no more updates, so no Updates choice.
-    if (plugin.source === "directory" && plugin.deprecated !== true) header.appendChild(buildStageOverrideRow(plugin));
+    if ((plugin.source === "directory" || plugin.source === "repository") && plugin.deprecated !== true) header.appendChild(buildStageOverrideRow(plugin));
     if (plugin.source !== "bundled") header.appendChild(buildPinRow(plugin));
 
     const notice = document.createElement("div");

@@ -666,6 +666,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function dismissNotification(notif) {
     if (!notif) return;
     if (notif.type === "plugin-updates") dismissedPluginUpdates = notif.key;
+    if (notif.type.startsWith("stage-dropped:")) rememberStageDropped(notif);
     if (notif.type === "update" && !notif.ready) {
       appSettings.dismissedReleaseVersion = notif.version;
       window.backupAPI.saveSettings({ dismissedReleaseVersion: notif.version });
@@ -861,8 +862,63 @@ document.addEventListener("DOMContentLoaded", function () {
     return ` (${Stages.info(stage).label})`;
   }
 
+  // A plugin whose new version is at a less finished stage than the copy the
+  // user has, and below their update stage (plugin-directory.js stageDropped):
+  // said once per plugin and version, so updates don't just stop. It counts as
+  // said once dismissed or acted on, so one nobody saw comes back.
+  function rememberStageDropped(notif) {
+    try { localStorage.setItem("msp:" + notif.type, notif.key); } catch { /* told again next start */ }
+  }
+
+  function showStageDropped(state) {
+    const dropped = state && Array.isArray(state.stageDropped) ? state.stageDropped : [];
+    const current = new Map(dropped.map((p) => ["stage-dropped:" + p.id, p]));
+    // Drop notices that no longer hold (updated, pinned, a newer version),
+    // dismissed ones too, so they can't be put back.
+    const stale = (n) => n.type.startsWith("stage-dropped:") &&
+      (!current.has(n.type) || current.get(n.type).version !== n.key);
+    let changed = false;
+    for (let i = pendingNotifications.length - 1; i >= 0; i--) {
+      if (!stale(pendingNotifications[i])) continue;
+      pendingNotifications.splice(i, 1);
+      changed = true;
+    }
+    for (const entry of dismissedNotifications.list()) {
+      if (!stale(entry.notif)) continue;
+      dismissedNotifications.dropType(entry.notif.type);
+      changed = true;
+    }
+    for (const p of dropped) {
+      const type = "stage-dropped:" + p.id;
+      try { if (localStorage.getItem("msp:" + type) === p.version) continue; } catch { /* tell them */ }
+      const stage = window.PluginStages.info(p.stage).label;
+      const notif = {
+        id: notifNextId++,
+        type,
+        key: p.version,
+        title: `${p.name} v${p.version} is now ${stage}`,
+        desc: `${p.name} v${p.version} is now ${stage}, so it isn't installed automatically.`,
+      };
+      notif.action = {
+        label: "Open Plugins",
+        kind: "callback",
+        onClick: () => {
+          rememberStageDropped(notif);
+          window.backupAPI.openSettingsWindow({ panel: "browse" });
+        },
+      };
+      if (addUniqueNotification(notif, "app:plugins")) changed = true;
+    }
+    // Here, because showPluginDirectoryStatus can return before it draws.
+    if (changed) {
+      renderNotifications();
+      updateNotificationsBadge();
+    }
+  }
+
   function showPluginDirectoryStatus(state) {
     showMovedPlugins(state);
+    showStageDropped(state);
     const updates = state && Array.isArray(state.updates) ? state.updates : [];
     const key = updates.map((u) => u.id + "@" + u.version).sort().join(",");
     // A dismissed notice for a different set of updates is out of date.

@@ -12,7 +12,8 @@
   // Directory entries, split into site plugins and the rest (grouped by category).
   //   plugins    plugin-directory getState().plugins
   //   preselect  ids to tick (plugins that were in use before the update)
-  //   Stages     plugin-stages.js, when loaded: plugins below stable start unticked
+  //   Stages     plugin-stages.js, when loaded: plugins below the default update
+  //              stage (beta) start unticked
   function buildChoices(plugins, preselect, Categories, Stages) {
     const list = (Array.isArray(plugins) ? plugins : []).filter(function (p) {
       // Deprecated plugins aren't offered to new installs.
@@ -27,8 +28,8 @@
     const selected = new Set();
     const pre = Array.isArray(preselect) ? preselect : [];
     for (const p of list) {
-      const stable = !Stages || Stages.isStable(p.stage);
-      if (pre.includes(p.id) && p.compatible !== false && stable) selected.add(p.id);
+      const finished = !Stages || Stages.meetsStage(p.stage, Stages.DEFAULT_UPDATE_STAGE);
+      if (pre.includes(p.id) && p.compatible !== false && finished) selected.add(p.id);
     }
     return { sites: sites, groups: groups, selected: closeOver(selected, list) };
   }
@@ -283,7 +284,7 @@
     }
     // On an update, keep ticks the user already changed on a retry.
     const keep = choices ? Array.from(selected) : status.preselect;
-    // A retry keeps whatever the user ticked, below stable or not.
+    // A retry keeps whatever the user ticked, below beta or not.
     choices = buildChoices(state.plugins, keep, root.PluginCategories, choices ? null : root.PluginStages);
     entries = [].concat(choices.sites, ...choices.groups.map(function (g) { return g.plugins; }));
     selected = choices.selected;

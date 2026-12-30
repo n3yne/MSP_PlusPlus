@@ -47,7 +47,7 @@ function fakeFetch(files, calls = []) {
   };
 }
 
-function setup({ installed = [], entries, packages, getUpdateStage }) {
+function setup({ installed = [], entries, packages, getUpdateStage, hasStageOverride }) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "mspp-dir-"));
   const files = { [INDEX_URL]: Buffer.from(JSON.stringify({ plugins: entries })) };
   for (const [name, buf] of Object.entries(packages)) files[BASE + name] = buf;
@@ -59,6 +59,7 @@ function setup({ installed = [], entries, packages, getUpdateStage }) {
     fetchImpl: fakeFetch(files, calls),
     getInstalled: () => installed,
     getUpdateStage,
+    hasStageOverride,
     logger: quiet,
   });
   return { userData, dir, files, calls };
@@ -491,6 +492,71 @@ describe("Windows file locks while staging", () => {
     expect(result.error).toMatch(/Bravo/);
     expect(result.error).toMatch(/Charlie wasn't installed/);
     expect(fs.existsSync(path.join(userData, "installed-plugins", ".pending", "alpha", "manifest.json"))).toBe(true);
+  });
+});
+
+describe("release stages and the installed copy", () => {
+  const man = { id: "time-tracker", name: "Time Tracker", version: "0.8.2" };
+  const pkg = makePackage(man);
+  const run = async ({ have, offered, min = "beta", override = false, deprecatedCopy = false, pinned = false }) => {
+    const env = setup({
+      installed: [{ id: "time-tracker", version: "0.8.1", source: "directory", stage: have, deprecated: deprecatedCopy }],
+      entries: [entryFor(man, pkg, { stage: offered })],
+      packages: { "time-tracker-0.8.2.mspplugin": pkg },
+      getUpdateStage: () => min,
+      hasStageOverride: () => override,
+    });
+    await env.dir.refresh();
+    if (pinned) env.dir.setPinned("time-tracker", true);
+    const state = env.dir.getState();
+    return { env, state, ids: (list) => list.map((p) => p.id) };
+  };
+
+  test("an update at the stage already installed is offered", async () => {
+    const { state, ids, env } = await run({ have: "alpha", offered: "alpha" });
+    expect(ids(state.updates)).toEqual(["time-tracker"]);
+    expect(ids(state.heldBack)).toEqual([]);
+    expect((await env.dir.updateAll()).staged.map((s) => s.id)).toEqual(["time-tracker"]);
+  });
+
+  test("a plugin that moved down a stage is held back and reported", async () => {
+    const { state, ids, env } = await run({ have: "beta", offered: "alpha" });
+    expect(ids(state.updates)).toEqual([]);
+    expect(ids(state.heldBack)).toEqual(["time-tracker"]);
+    expect(ids(state.stageDropped)).toEqual(["time-tracker"]);
+    expect((await env.dir.updateAll()).staged).toEqual([]);
+  });
+
+  test("a choice made for the plugin is strict, and nothing to report", async () => {
+    const { state, ids } = await run({ have: "alpha", offered: "alpha", override: true });
+    expect(ids(state.updates)).toEqual([]);
+    expect(ids(state.heldBack)).toEqual(["time-tracker"]);
+    expect(ids(state.stageDropped)).toEqual([]);
+  });
+
+  test("a move down is reported even when the copy was already below the update stage", async () => {
+    for (const [have, offered, min] of [["beta", "alpha", "stable"], ["rc", "beta", "stable"]]) {
+      const { state, ids } = await run({ have, offered, min });
+      expect(ids(state.stageDropped)).toEqual(["time-tracker"]);
+    }
+  });
+
+  test("a move down with a choice made for the plugin isn't reported", async () => {
+    const { state, ids } = await run({ have: "beta", offered: "alpha", override: true });
+    expect(ids(state.heldBack)).toEqual(["time-tracker"]);
+    expect(ids(state.stageDropped)).toEqual([]);
+  });
+
+  test("a deprecated copy is judged by the update stage alone", async () => {
+    const { state, ids } = await run({ have: "stable", offered: "alpha", deprecatedCopy: true });
+    expect(ids(state.heldBack)).toEqual(["time-tracker"]);
+    expect(ids(state.stageDropped)).toEqual([]);
+  });
+
+  test("a pinned plugin is in neither list", async () => {
+    const { state, ids } = await run({ have: "beta", offered: "alpha", pinned: true });
+    expect(ids(state.heldBack)).toEqual([]);
+    expect(ids(state.stageDropped)).toEqual([]);
   });
 });
 

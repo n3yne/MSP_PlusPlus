@@ -572,6 +572,8 @@ async function readLimited(resp, max, tooLarge) {
 //   fetchImpl     fetch-compatible function
 //   getUpdateStage (id) => lowest release stage the user takes updates of that
 //                 plugin at (plugin-stages.js updateStageFor); default "beta"
+//   hasStageOverride (id) => true when the user picked that stage for this
+//                 plugin itself (plugin-stages.js hasOverride)
 function createPluginDirectory(opts) {
   const {
     userData,
@@ -582,6 +584,7 @@ function createPluginDirectory(opts) {
     logger = console,
     indexTimeoutMs = 20000,
     getUpdateStage = () => PluginStages.DEFAULT_UPDATE_STAGE,
+    hasStageOverride = () => false,
   } = opts;
   const userAgent = "MSP-PP/" + appVersion;
 
@@ -662,7 +665,15 @@ function createPluginDirectory(opts) {
       // `updates`, so it isn't announced or installed automatically.
       let updateStage = PluginStages.DEFAULT_UPDATE_STAGE;
       try { updateStage = PluginStages.normalizeStage(getUpdateStage(e.id)); } catch { /* default */ }
-      const belowUpdateStage = status === "update" && !PluginStages.meetsStage(e.stage, updateStage);
+      let stageOverride = false;
+      try { stageOverride = hasStageOverride(e.id) === true; } catch { /* none */ }
+      // Without a choice of the user's own for this plugin, a version at the
+      // stage they already run is never held back. A deprecated copy says
+      // nothing about the stages they're happy with.
+      const atInstalledStage = Boolean(have) && !stageOverride && have.deprecated !== true &&
+        PluginStages.meetsStage(e.stage, have.stage);
+      const belowUpdateStage = status === "update" && !atInstalledStage &&
+        !PluginStages.meetsStage(e.stage, updateStage);
       let pendingAction = "";
       if (pending.remove[e.id]) pendingAction = "remove";
       else if (pending.install[e.id]) pendingAction = have ? "update" : "install";
@@ -674,6 +685,9 @@ function createPluginDirectory(opts) {
         installedStage: have ? PluginStages.normalizeStage(have.stage) : "",
         updateStage,
         belowUpdateStage,
+        // Held back because the plugin moved to a less finished stage than the
+        // copy they have (which may itself be below their update stage).
+        stageDropped: belowUpdateStage && !stageOverride && have.deprecated !== true,
         pinned: pins.includes(e.id),
         pendingAction,
         pendingVersion: pending.install[e.id] ? pending.install[e.id].version || "" : "",
@@ -691,6 +705,9 @@ function createPluginDirectory(opts) {
       // Updates waiting for a version at the user's update stage.
       heldBack: plugins.filter(p => p.belowUpdateStage && !p.pendingAction && !p.pinned)
         .map(p => ({ id: p.id, name: p.name, version: p.version, stage: p.stage, installedVersion: p.installedVersion, updateStage: p.updateStage })),
+      // Those of them to tell the user about (the plugin's stage went down).
+      stageDropped: plugins.filter(p => p.stageDropped && !p.pendingAction && !p.pinned)
+        .map(p => ({ id: p.id, name: p.name, version: p.version, stage: p.stage, installedVersion: p.installedVersion })),
       pinned: pins,
       pending: {
         install: Object.keys(pending.install),

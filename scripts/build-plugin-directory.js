@@ -36,6 +36,7 @@ const path = require("path");
 const PluginPackage = require("../src/plugin-system/plugin-package");
 const PluginCategories = require("../src/shared/plugin-categories");
 const PluginStages = require("../src/shared/plugin-stages");
+const { THIRD_PARTY_PREFIX } = require("../src/plugin-system/plugin-repository");
 const { compareVersions } = require("../src/plugin-system/plugin-directory");
 
 const ROOT = path.join(__dirname, "..");
@@ -65,12 +66,19 @@ function readPluginManifests(root = ROOT) {
 }
 
 // Problems that would make a broken directory: returns a list of messages.
-function checkManifests(plugins) {
+// With thirdParty (build-plugin-repository.js), ids must start with "x-", and a
+// plugin may also need one of MSP++'s own, listed by id in `official`.
+function checkManifests(plugins, { thirdParty = false, official = [] } = {}) {
   const problems = [];
-  const ids = new Set(plugins.map((p) => p.manifest.id));
+  const ids = new Set(plugins.map((p) => p.manifest.id).concat(official));
   const published = new Map(plugins.filter((p) => p.distribution === "directory").map((p) => [p.manifest.id, p.manifest.version]));
   for (const p of plugins) {
     const m = p.manifest;
+    if (String(m.id).startsWith(THIRD_PARTY_PREFIX) !== thirdParty) {
+      problems.push(thirdParty
+        ? `${p.folder}: the id of a plugin in your own repository must start with "${THIRD_PARTY_PREFIX}"`
+        : `${p.folder}: ids starting with "${THIRD_PARTY_PREFIX}" are kept for other developers' repositories`);
+    }
     if (m.distribution !== undefined && m.distribution !== "bundled" && m.distribution !== "directory") {
       problems.push(`${p.folder}: "distribution" must be "bundled" or "directory"`);
     }
@@ -94,10 +102,10 @@ function checkManifests(plugins) {
         }
         for (const [id, version] of Object.entries(list)) {
           if (id === m.id) problems.push(`${p.folder}: "minPluginVersions" names itself`);
-          else if (!published.has(id)) problems.push(`${p.folder}: "minPluginVersions" names "${id}", which isn't a directory plugin in this repo`);
+          else if (!published.has(id) && !official.includes(id)) problems.push(`${p.folder}: "minPluginVersions" names "${id}", which isn't a directory plugin in this repo`);
           else if (typeof version !== "string" || !PLUGIN_VERSION_PATTERN.test(version)) {
             problems.push(`${p.folder}: "minPluginVersions" needs a version like 1.2.3 for "${id}"`);
-          } else if (compareVersions(version, published.get(id)) > 0) {
+          } else if (published.has(id) && compareVersions(version, published.get(id)) > 0) {
             problems.push(`${p.folder}: needs ${id} ${version}, but plugins/${id} is at ${published.get(id)}`);
           }
         }
@@ -142,16 +150,10 @@ function sensitiveEntries(p) {
   return list.map(([key, label]) => Object.assign({ key, label }, key in defaults ? { default: defaults[key] } : {}));
 }
 
-function buildDirectory({ root = ROOT, outDir = path.join(ROOT, "dist-plugins") } = {}) {
-  const plugins = readPluginManifests(root);
-  const problems = checkManifests(plugins);
-  if (problems.length) throw new Error("Plugin manifests have problems:\n  " + problems.join("\n  "));
-
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.mkdirSync(outDir, { recursive: true });
-
+// Writes each plugin's package into outDir and returns their index entries.
+function packPlugins(plugins, outDir) {
   const entries = [];
-  for (const p of plugins.filter((x) => x.distribution === "directory")) {
+  for (const p of plugins) {
     const m = p.manifest;
     const buf = PluginPackage.packFolder(p.dir);
     if (buf.length > PluginPackage.MAX_PACKAGE_BYTES) throw new Error(`${m.id} is over the package size limit`);
@@ -182,6 +184,17 @@ function buildDirectory({ root = ROOT, outDir = path.join(ROOT, "dist-plugins") 
     if (typeof m.changelog === "string" && m.changelog.trim()) entry.changelog = m.changelog.trim();
     entries.push(entry);
   }
+  return entries;
+}
+
+function buildDirectory({ root = ROOT, outDir = path.join(ROOT, "dist-plugins") } = {}) {
+  const plugins = readPluginManifests(root);
+  const problems = checkManifests(plugins);
+  if (problems.length) throw new Error("Plugin manifests have problems:\n  " + problems.join("\n  "));
+
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.mkdirSync(outDir, { recursive: true });
+  const entries = packPlugins(plugins.filter((x) => x.distribution === "directory"), outDir);
 
   const index = { schema: 1, plugins: entries };
   writeIndex(outDir, index);
@@ -314,4 +327,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { FOUR_PART_MIN_APP, readPluginManifests, checkManifests, buildDirectory, checkAgainstPublished, needsNewerApp, holdForLiveApp, parseArgs };
+module.exports = { FOUR_PART_MIN_APP, readPluginManifests, checkManifests, packPlugins, buildDirectory, checkAgainstPublished, needsNewerApp, holdForLiveApp, parseArgs };

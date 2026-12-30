@@ -1,0 +1,79 @@
+name: Publish plugins
+
+# Builds the plugins in plugins/ and publishes them, with a signed
+# repository.json, to this repository's "plugin-directory" release.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "plugins/**"
+      - "repository-info.json"
+      - ".github/workflows/publish.yml"
+  workflow_dispatch:
+
+# One publish at a time, and never cancel one halfway through an upload.
+concurrency:
+  group: publish-plugins
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout your plugins
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The build and upload scripts. A fixed release, so they only change when
+      # you change this line.
+      - name: Checkout MSP++
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: n3yne/MSP_PlusPlus
+          ref: v0.9.4
+          path: .msp
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Create the release if it isn't there yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view plugin-directory > /dev/null 2>&1; then
+            gh release create plugin-directory --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Plugin repository" --notes "MSP++ plugins. Updated automatically."
+          fi
+
+      - name: Fetch the published repository file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view plugin-directory --json assets --jq '.assets[].name' > asset-names.txt
+          if grep -qx repository.json asset-names.txt; then
+            gh release download plugin-directory --pattern repository.json --output published-repository.json
+          fi
+
+      # The only step that sees the key.
+      - name: Build and sign
+        env:
+          MSPP_REPOSITORY_KEY: ${{ secrets.MSPP_REPOSITORY_KEY }}
+        run: node .msp/scripts/build-plugin-repository.js . dist-repository --published published-repository.json
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node .msp/scripts/upload-plugin-packages.js dist-repository --index repository.json

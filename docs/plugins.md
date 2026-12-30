@@ -1085,7 +1085,7 @@ A package is a zip of the plugin folder with `manifest.json` at the top (a zip o
 2. Click **Import Plugin File** and pick a `.mspplugin` file, or **Import Folder** and pick a plugin folder
 3. Restart to activate
 
-Importing a plugin that's already installed replaces it. Imported plugins show an **Imported** badge and can be removed with **Remove** like directory plugins.
+Importing a plugin that's already installed replaces it. The confirmation also has a **Stay on this version** box (0.9.4+), so the directory doesn't update it again: see [Stay on a version](plugins/README.md#stay-on-a-version). Imported plugins show an **Imported** badge and can be removed with **Remove** like directory plugins.
 
 ### Where installed plugins live
 

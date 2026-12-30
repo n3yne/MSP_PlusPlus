@@ -9,6 +9,7 @@
 //   installed-plugins/registry.json    { "<id>": { source, version, sha256, installedAt } }
 //   installed-plugins/.pending/<id>/   a downloaded install or update, waiting for restart
 //   installed-plugins/pending.json     { install: { "<id>": {...} }, remove: { "<id>": {...} } }
+//   installed-plugins/pins.json        { ids: [...] } plugins set to "Stay on this version"
 //   plugins/<id>/                      each plugin's own data (getDataPath()), never
 //                                      touched by an install, update or remove
 //
@@ -283,6 +284,35 @@ function migrateLegacyImports(userData, logger = console) {
   return moved;
 }
 
+// ===================== Stay on this version =====================
+
+// Plugins the user holds at the version they have: no update is offered or
+// installed automatically, whichever copy is installed (a directory one or an
+// older package imported from a file). Kept by id, so it holds across imports.
+function readPins(userData) {
+  const list = readJson(path.join(installedRoot(userData), "pins.json"), {}).ids;
+  return Array.isArray(list) ? list.filter(id => typeof id === "string" && ID_PATTERN.test(id)) : [];
+}
+
+// Pinning also drops a directory update already downloaded and waiting for
+// restart. A staged import (the user's own choice of version) is kept.
+function setPinned(userData, id, pinned) {
+  if (typeof id !== "string" || !ID_PATTERN.test(id)) throw new Error("Invalid plugin id");
+  const ids = new Set(readPins(userData));
+  if (pinned) ids.add(id); else ids.delete(id);
+  writeJson(path.join(installedRoot(userData), "pins.json"), { ids: Array.from(ids) });
+  const pending = readPending(userData);
+  const staged = pending.install[id];
+  // A later choice by the user outlasts cancelling the import.
+  if (staged && typeof staged.pinnedBefore === "boolean") {
+    staged.pinnedBefore = pinned === true;
+    writePending(userData, pending);
+  }
+  if (!pinned) return;
+  const installed = fs.existsSync(path.join(installedRoot(userData), id, "manifest.json"));
+  if (staged && staged.source === "directory" && installed) cancelPending(userData, id);
+}
+
 // Applies staged installs, updates and removals. Run once at startup, before
 // plugins load. Never throws: a change that fails stays pending, is logged, and
 // is retried at the next start.
@@ -310,6 +340,7 @@ function applyPending(userData, logger = console) {
       if (legacy || opts.deleteData) rmrf(dataDir);
       delete registry[id];
       delete pending.remove[id];
+      if (readPins(userData).includes(id)) setPinned(userData, id, false);
       applied.push({ id, action: "remove" });
     } catch (err) {
       logger.error(`[PluginDirectory] Couldn't remove "${id}":`, err);
@@ -370,7 +401,14 @@ function stagePackage(userData, files, manifest, source, sha256 = "") {
     throw err;
   }
   const pending = readPending(userData);
+  const earlier = pending.install[id];
   pending.install[id] = { version: typeof manifest.version === "string" ? manifest.version : "", source, sha256 };
+  // An import can change "Stay on this version"; keep what it was before the
+  // first one still waiting, for Cancel.
+  if (source === "imported") {
+    pending.install[id].pinnedBefore = earlier && typeof earlier.pinnedBefore === "boolean"
+      ? earlier.pinnedBefore : readPins(userData).includes(id);
+  }
   delete pending.remove[id];
   writePending(userData, pending);
 }
@@ -398,10 +436,13 @@ function stageRemove(userData, id, { deleteData = false } = {}) {
 function cancelPending(userData, id) {
   if (!ID_PATTERN.test(id)) return;
   const pending = readPending(userData);
+  const staged = pending.install[id];
   delete pending.install[id];
   delete pending.remove[id];
   rmrf(path.join(installedRoot(userData), PENDING_DIR, id));
   writePending(userData, pending);
+  // Calling off an import also undoes its "Stay on this version" choice.
+  if (staged && typeof staged.pinnedBefore === "boolean") setPinned(userData, id, staged.pinnedBefore);
 }
 
 // ===================== Plugins that moved out of the app =====================
@@ -609,6 +650,7 @@ function createPluginDirectory(opts) {
   function getState() {
     const installed = installedMap();
     const pending = readPending(userData);
+    const pins = readPins(userData);
     const plugins = index.plugins.map((e) => {
       const have = installed.get(e.id) || null;
       const compatible = !e.minAppVersion || compareVersions(appVersion, e.minAppVersion) >= 0;
@@ -632,11 +674,14 @@ function createPluginDirectory(opts) {
         installedStage: have ? PluginStages.normalizeStage(have.stage) : "",
         updateStage,
         belowUpdateStage,
+        pinned: pins.includes(e.id),
         pendingAction,
         pendingVersion: pending.install[e.id] ? pending.install[e.id].version || "" : "",
       });
     });
-    const updates = plugins.filter(p => p.status === "update" && !p.pendingAction && !p.belowUpdateStage);
+    // A plugin set to stay on its version isn't counted, announced or
+    // installed automatically; "Update Anyway" installs it by id.
+    const updates = plugins.filter(p => p.status === "update" && !p.pendingAction && !p.belowUpdateStage && !p.pinned);
     return {
       indexUrl,
       fetchedAt,
@@ -644,8 +689,9 @@ function createPluginDirectory(opts) {
       plugins,
       updates: updates.map(p => ({ id: p.id, name: p.name, version: p.version, installedVersion: p.installedVersion, stage: p.stage })),
       // Updates waiting for a version at the user's update stage.
-      heldBack: plugins.filter(p => p.belowUpdateStage && !p.pendingAction)
+      heldBack: plugins.filter(p => p.belowUpdateStage && !p.pendingAction && !p.pinned)
         .map(p => ({ id: p.id, name: p.name, version: p.version, stage: p.stage, installedVersion: p.installedVersion, updateStage: p.updateStage })),
+      pinned: pins,
       pending: {
         install: Object.keys(pending.install),
         remove: Object.keys(pending.remove),
@@ -704,7 +750,9 @@ function createPluginDirectory(opts) {
   }
 
   // Downloads, checks and stages one directory entry.
-  async function stageEntry(entry) {
+  // With respectPins (updateAll), a plugin pinned while it downloaded is left
+  // alone and null is returned.
+  async function stageEntry(entry, respectPins) {
     if (entry.minAppVersion && compareVersions(appVersion, entry.minAppVersion) < 0) {
       throw new Error(`${entry.name} needs MSP++ ${entry.minAppVersion} or newer`);
     }
@@ -714,13 +762,21 @@ function createPluginDirectory(opts) {
     if (manifest.version !== entry.version) {
       throw new Error(`${entry.name}'s package is version ${manifest.version}, not ${entry.version}`);
     }
+    if (readPins(userData).includes(entry.id)) {
+      // A pinned import waiting for restart is the version the user chose, so
+      // nothing from the directory replaces it (setup picker, restore).
+      const staged = readPending(userData).install[entry.id];
+      if (staged && staged.source === "imported") return null;
+      if (respectPins && installedMap().has(entry.id)) return null;
+    }
     stagePackage(userData, files, manifest, "directory", entry.sha256);
     return { id: entry.id, name: entry.name, version: entry.version };
   }
 
   // Installs (or updates) the given plugins and anything they require. Changes
   // take effect at the next start. Returns { success, staged, error }.
-  async function install(ids) {
+  // Asking for a plugin by id installs it even if it's set to stay on its version.
+  async function install(ids, { respectPins = false } = {}) {
     if (!Array.isArray(ids) || ids.length === 0 || !ids.every(id => typeof id === "string" && ID_PATTERN.test(id))) {
       return { success: false, staged: [], error: "Invalid plugin id" };
     }
@@ -740,7 +796,8 @@ function createPluginDirectory(opts) {
         continue;
       }
       try {
-        staged.push(await stageEntry(entry));
+        const done = await stageEntry(entry, respectPins);
+        if (done) staged.push(done);
       } catch (err) {
         errors.push({ id: entry.id, message: err.message || String(err) });
       }
@@ -757,13 +814,16 @@ function createPluginDirectory(opts) {
       return e && (!e.minAppVersion || compareVersions(appVersion, e.minAppVersion) >= 0);
     }).map(u => u.id);
     if (ids.length === 0) return { success: true, staged: [], error: "" };
-    return install(ids);
+    return install(ids, { respectPins: true });
   }
 
   // Imports a .mspplugin file (buffer) or a plugin folder (path) chosen by the
   // user. confirm(info) is asked first, with what the package is and what it would
   // replace, and nothing is staged unless it resolves true:
-  //   info = { id, name, version, replaces: { name, version, source } | null }
+  //   info = { id, name, version, replaces: { name, version, source } | null,
+  //            older, pinned }
+  // (older: a newer version is installed or in the directory). It may resolve
+  // { pin: boolean } instead of true, which also sets "Stay on this version".
   // Returns { id, name, version }, or { cancelled: true }.
   async function importPackage({ buffer, folder, confirm }) {
     let buf;
@@ -782,9 +842,20 @@ function createPluginDirectory(opts) {
       name,
       version,
       replaces: have ? { name: have.name || have.id, version: have.version || "", source: have.source || "" } : null,
+      pinned: readPins(userData).includes(manifest.id),
     };
-    if (typeof confirm !== "function" || (await confirm(info)) !== true) return { cancelled: true };
+    const listed = index.plugins.find(p => p.id === manifest.id);
+    info.older = [have, listed].some(p => p && compareVersions(p.version, version) > 0);
+    const answer = typeof confirm === "function" ? await confirm(info) : false;
+    if (answer !== true && !(answer && typeof answer.pin === "boolean")) return { cancelled: true };
     stagePackage(userData, files, manifest, "imported", sha256(buf));
+    if (answer !== true) {
+      const before = readPending(userData).install[info.id].pinnedBefore;
+      setPinned(userData, info.id, answer.pin);
+      const pending = readPending(userData);
+      pending.install[info.id].pinnedBefore = before;
+      writePending(userData, pending);
+    }
     return { id: info.id, name, version };
   }
 
@@ -799,6 +870,8 @@ function createPluginDirectory(opts) {
       .filter(p => p.requires.includes(id) && installedMap().has(p.id) && !readPending(userData).remove[p.id])
       .map(p => p.name);
     const result = stageRemove(userData, id, { deleteData });
+    // Nothing left to hold when only a waiting install was called off.
+    if (result.cancelled) setPinned(userData, id, false);
     return { success: true, cancelled: result.cancelled, neededBy };
   }
 
@@ -810,6 +883,7 @@ function createPluginDirectory(opts) {
     importPackage,
     remove,
     cancel: (id) => cancelPending(userData, id),
+    setPinned: (id, pinned) => setPinned(userData, id, pinned),
     setMoved,
     dismissMoved,
     resolveInstallSet,
@@ -826,6 +900,8 @@ module.exports = {
   parseIndex,
   readRegistry,
   readPending,
+  readPins,
+  setPinned,
   applyPending,
   migrateLegacyImports,
   moveDirSync,

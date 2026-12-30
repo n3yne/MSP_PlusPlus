@@ -559,7 +559,7 @@ function safePluginPath(pluginDir, entry) {
   return resolved.startsWith(base) ? resolved : null;
 }
 
-async function loadPlugin(pluginDir, source, ipcMain, repositoryName = "") {
+async function loadPlugin(pluginDir, source, ipcMain, repositoryName = "", skipThirdParty = false) {
   // Parse manifest
   let manifest;
   try {
@@ -597,6 +597,7 @@ async function loadPlugin(pluginDir, source, ipcMain, repositoryName = "") {
     enabled,
     loaded: false,
     loadError: null,
+    skipped: false, // not started after two failed starts (start-recovery.js)
     credentials: [],
     hasSettings: typeof manifest.settings === "string" && manifest.settings.length > 0,
     notificationSounds: parseNotificationSounds(manifest, id),
@@ -650,6 +651,13 @@ async function loadPlugin(pluginDir, source, ipcMain, repositoryName = "") {
 
   if (!enabled) {
     return; // Skip load — disabled by user
+  }
+
+  // For this run only; whether it's on isn't changed.
+  if (skipThirdParty && (source === "repository" || source === "imported")) {
+    record.skipped = true;
+    record.loadError = "Not started this time, because MSP++ didn't start properly twice in a row";
+    return;
   }
 
   // Version check
@@ -818,7 +826,7 @@ async function findPluginFolders(userData) {
   return order;
 }
 
-async function initPlugins(userData, initialSettings, ipcMain, rebuildMenuFn) {
+async function initPlugins(userData, initialSettings, ipcMain, rebuildMenuFn, { skipThirdParty = false } = {}) {
   _userData = userData;
   _currentSettings = Object.assign({}, initialSettings);
   _rebuildMenu = rebuildMenuFn || null;
@@ -847,7 +855,7 @@ async function initPlugins(userData, initialSettings, ipcMain, rebuildMenuFn) {
   }
 
   for (const { pluginDir, source, replacesBundled, repositoryName } of await findPluginFolders(userData)) {
-    await loadPlugin(pluginDir, source, ipcMain, repositoryName);
+    await loadPlugin(pluginDir, source, ipcMain, repositoryName, skipThirdParty);
     if (replacesBundled) {
       const record = _discoveredPlugins[_discoveredPlugins.length - 1];
       if (record && record.dir === pluginDir) record.replacesBundled = replacesBundled;
@@ -889,6 +897,7 @@ function getPluginInfo() {
     category: p.category,
     stage: p.stage,
     deprecated: p.deprecated === true,
+    skipped: p.skipped === true,
     replacedBy: p.replacedBy || "",
     source: p.source,
     repositoryName: p.repositoryName || "",

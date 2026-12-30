@@ -33,6 +33,7 @@ The folder is still called `note-backups` from before Note Backup became a plugi
 | `..\link-handoff.json` (in `DATA\`) | R W | With [Links from Other Apps](settings.md#links-from-other-apps): a fingerprint (hash), time and count of the last link MSP++ sent to your other browser, so it can't bounce back and forth. |
 | `..\link-browser.json` (in `DATA\`) | R W | From app 0.9.4: the name of your Windows default browser as last seen at start-up, used by [Links from Other Apps](settings.md#links-from-other-apps) when no **Other Browser** is chosen. |
 | `plugins-config.json` | R W | Which plugins are turned on. |
+| `..\plugin-start.json` (in `DATA\`) | R W D | From app 0.9.4: written before plugins load and removed once MSP++ has started or is quit normally. If two starts in a row leave it, the next one skips plugins that came from a repository or a file. |
 | `settings.json.bak`, `plugins-config.json.bak` | R W | A copy of the file as of the last successful save. Used if the file itself is damaged. |
 | `settings.corrupt-<time>.json`, `plugins-config.corrupt-<time>.json` | W | A copy of a damaged settings or plugin file, kept when it couldn't be read (MSP++ then uses the `.bak` copy and says so). |
 
@@ -97,7 +98,7 @@ Plugins installed from **Settings → Plugins → Browse** (the plugin directory
 | File | Access | What it holds |
 |---|---|---|
 | `<plugin-id>\` | R W D | The plugin's code, unpacked from its package. Replaced on update, deleted on remove. |
-| `registry.json` | R W | Where each installed plugin came from (`directory`, `repository` or `imported`), its version and when it was installed. For a repository plugin, also which repository and what it needs. |
+| `registry.json` | R W | Where each installed plugin came from (`directory`, `repository` or `imported`), its version and when it was installed. For a repository plugin, also which repository (and its address) and what it needs. |
 | `pending.json` | R W | Installs, updates and removals waiting for the next start. |
 | `pins.json` | R W | Plugins set to **Stay on this version** (0.9.4+). |
 | `repositories.json` | R W | Plugin repositories from other developers: address, name, public key and the last serial seen (0.9.4+). Nothing in Settings adds one yet. |

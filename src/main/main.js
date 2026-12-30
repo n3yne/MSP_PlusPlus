@@ -27,6 +27,7 @@ const PasswordStrength = require("../shared/password-strength");
 const PrivateClipboard = require("./private-clipboard");
 const { createPendingImport, applyPendingImport, mergeOpenTabs } = require("./pending-import");
 const SetupRestore = require("./setup-restore");
+const { createStartRecovery } = require("./start-recovery");
 const safeFile = require("./safe-file");
 const SoundLibrary = require("./sound-library");
 const Logger = require("./logger");
@@ -433,7 +434,7 @@ function showRestoreReport(win) {
   electron.dialog.showMessageBox(win, {
     type: report.failed ? "warning" : "info",
     title: "Import Settings",
-    message: report.failed ? "Your backup wasn't fully restored." : "Your backup was restored.",
+    message: report.message ? report.message : report.failed ? "Your backup wasn't fully restored." : "Your backup was restored.",
     detail: report.lines.join("\n"),
     buttons: ["OK"],
   }).catch(() => {});
@@ -471,7 +472,12 @@ function createWindow() {
     },
   });
 
+  const win = mainWindow;
+  win.on("unresponsive", () => { if (startRecovery) startRecovery.setUnresponsive(true); });
+  win.on("responsive", () => { if (startRecovery) startRecovery.setUnresponsive(false); });
+
   mainWindow.once("ready-to-show", () => {
+    if (startRecovery) startRecovery.windowReady(() => win.webContents.executeJavaScript("true"));
     const maximize = usesSaved && saved.maximized;
     // Started by Windows with "Start Hidden in the Tray": stay in the tray until
     // the icon (or a notification) is clicked. maximize() would show the window.
@@ -509,7 +515,10 @@ function createWindow() {
   lockDownWindow(mainWindow);
   // Links wait until the (re)loaded page says its tabs are open again.
   mainWindow.webContents.on("did-navigate", () => { if (appLinks) appLinks.rendererGone(); });
-  mainWindow.webContents.on("render-process-gone", () => { if (appLinks) appLinks.rendererGone(); });
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    if (startRecovery && details && details.reason !== "clean-exit") startRecovery.pageCrashed();
+    if (appLinks) appLinks.rendererGone();
+  });
   mainWindow.on("closed", () => { if (appLinks) appLinks.rendererGone(); });
   mainWindow.loadFile(path.join(__dirname, "..", "windows", "index.html"));
 
@@ -1279,6 +1288,7 @@ let closeToTray = false;
 // Set once MSP++ is really quitting, so the main window's close isn't turned
 // into a hide.
 let isQuitting = false;
+let startRecovery = null; // set once plugins are about to load
 // This start should stay in the tray (decided before the main window opens).
 let startHidden = false;
 // The saved window state was maximized but the window started hidden.
@@ -2165,7 +2175,8 @@ function registerIpcHandlers() {
         electron.app.getVersion(),
         undefined,
         pluginData,
-        { openTabs, credentials: keys.credentials, sounds: added.sounds },
+        { openTabs, credentials: keys.credentials, sounds: added.sounds,
+          repositories: pluginDirectory ? pluginDirectory.repositorySources() : {} },
       );
       // Plugin data can be large, so no indenting once it's in.
       let text = Object.keys(pluginData).length || data.sounds || encrypt ? JSON.stringify(data) : JSON.stringify(data, null, 2);
@@ -2194,13 +2205,20 @@ function registerIpcHandlers() {
     }
   });
 
-  // Sensitive settings of every plugin in the directory, installed or not (when
-  // the directory has been fetched), and their defaults.
+  // Sensitive settings of every plugin in the directory and in added
+  // repositories, installed or not (when they've been fetched), and the
+  // directory's defaults.
   function directorySensitiveSettings() {
-    const watched = pluginDirectory ? pluginDirectory.getState().plugins.flatMap((p) => p.sensitiveSettings || []) : [];
+    const state = pluginDirectory ? pluginDirectory.getState() : null;
+    const official = state ? state.plugins.flatMap((p) => p.sensitiveSettings || []) : [];
     const defaults = {};
-    for (const s of watched) if (s.default !== undefined) defaults[s.key] = s.default;
-    return { watched, defaults };
+    for (const s of official) if (s.default !== undefined) defaults[s.key] = s.default;
+    // Another developer's "default" is not taken: it would keep the value from
+    // being asked about.
+    const thirdParty = (state ? state.repositories : []).flatMap((r) => r.plugins)
+      .flatMap((p) => p.sensitiveSettings || [])
+      .map((s) => ({ key: s.key, label: s.label }));
+    return { watched: official.concat(thirdParty), defaults };
   }
 
   // Reads and checks an export file picked for import. An encrypted one comes
@@ -2354,7 +2372,8 @@ function registerIpcHandlers() {
           if (later.has(id)) waiting[id] = part;
           else byId[id] = part.data;
         }
-        dataMessages = settingsTransfer.describeDataImport(await pluginManager.importTransferData(byId), imported.pluginData);
+        const skipped = new Set(pluginManager.getPluginInfo().filter((p) => p.skipped).map((p) => p.id));
+        dataMessages = settingsTransfer.describeDataImport(await pluginManager.importTransferData(byId), imported.pluginData, skipped);
         if (imported.sounds.length) {
           try {
             dataMessages.push(...await addBackupSounds(imported.sounds));
@@ -2386,6 +2405,12 @@ function registerIpcHandlers() {
       electron.BrowserWindow.getAllWindows().forEach((win) => {
         if (!win.isDestroyed()) win.webContents.send("settings-changed", publicSettings);
       });
+      // Another developer's plugin is never installed from a file.
+      dataMessages.push(...settingsTransfer.repositoryPluginLines(imported.pluginDetails, {
+        installed: pluginManager.getPluginInfo(),
+        pending: Object.keys(PluginDirectory.readPending(electron.app.getPath("userData")).install),
+        added: pluginDirectory ? pluginDirectory.getState().repositories.map((r) => r.url) : [],
+      }));
       dataMessages = credentialTransfer.summary(applied.keys, credentialPluginName).concat(dataMessages);
       return { success: true, restartNeeded: staged || changes.some((c) => c.installed), dataMessages };
     });
@@ -3500,12 +3525,15 @@ electron.app.whenReady().then(async () => {
     isReady: () => electron.app.isReady(),
     logger: console,
   }));
+  startRecovery = createStartRecovery(electron.app.getPath("userData"));
+  const skipThirdParty = startRecovery.begin();
   try {
     await pluginManager.initPlugins(
       electron.app.getPath("userData"),
       Object.assign({}, DEFAULT_SETTINGS, rawParsed),
       electron.ipcMain,
-      rebuildPluginMenu
+      rebuildPluginMenu,
+      { skipThirdParty }
     );
   } catch (e) {
     console.error("[Plugins] initPlugins failed — starting without plugins:", e);
@@ -3523,7 +3551,16 @@ electron.app.whenReady().then(async () => {
 
   let initialSettings = applySettingsDefaults(effectiveRaw);
   pluginManager.updateSettings(initialSettings);
-  const restored = await applyStagedImport(initialSettings);
+  // Data waiting for a plugin that was skipped waits for the next start.
+  const skippedPlugins = pluginManager.getPluginInfo().some((p) => p.skipped);
+  const restored = !skippedPlugins ? await applyStagedImport(initialSettings) : {
+    settings: initialSettings,
+    report: pendingImportStore().waiting() ? {
+      failed: true,
+      message: "Part of your backup is still waiting.",
+      lines: ["Some plugins weren't started this time, so it will be added at the next start that loads them all, over changes you make to those settings before then."],
+    } : null,
+  };
   initialSettings = restored.settings;
   restoreReport = restored.report;
   appLinks = createLinkHandling();
@@ -3620,7 +3657,8 @@ electron.app.whenReady().then(async () => {
   for (const early of earlyLinks.splice(0)) receiveLink(early.link, early.keep, early.checked);
   // A restore's result is shown in the window, so it isn't started hidden.
   // Nor is one started by clicking a link.
-  startHidden = restoreReport || hasStartLink ? false : await decideStartHidden(initialSettings);
+  // Nor after skipping plugins, so the notice about it is seen.
+  startHidden = restoreReport || hasStartLink || skippedPlugins ? false : await decideStartHidden(initialSettings);
   createWindow();
   updater.start();
   startPluginDirectory();
@@ -3630,6 +3668,8 @@ electron.app.whenReady().then(async () => {
   });
 }).catch((err) => {
   console.error("[App] Fatal startup error:", err);
+  // Not a normal quit: the start marker stays.
+  startRecovery = null;
   electron.dialog.showErrorBox(
     "MSP++ — startup failed",
     String(err.message || err),
@@ -3639,7 +3679,10 @@ electron.app.whenReady().then(async () => {
 
 // Quit from the menu, the tray, an update or a restart: the main window closes
 // for real instead of going to the tray.
-electron.app.on("before-quit", () => { isQuitting = true; });
+electron.app.on("before-quit", () => {
+  isQuitting = true;
+  if (startRecovery) startRecovery.quitting();
+});
 
 electron.app.on("window-all-closed", () => {
   if (process.platform !== "darwin") electron.app.quit();

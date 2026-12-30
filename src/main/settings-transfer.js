@@ -70,7 +70,11 @@ function text(value, max) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-// { [id]: { name, version, source, hasKey } }, known fields only.
+function oneLine(value, max) {
+  return text(value, max).replace(/[\s\p{C}]+/gu, " ");
+}
+
+// { [id]: { name, version, source, hasKey, repository? } }, known fields only.
 function cleanPluginDetails(details) {
   const out = {};
   for (const [id, d] of Object.entries(isPlainObject(details) ? details : {})) {
@@ -81,13 +85,18 @@ function cleanPluginDetails(details) {
       source: PLUGIN_SOURCES.has(d.source) ? d.source : "",
       hasKey: d.hasKey === true,
     };
+    // Where to add it from again. Shown on the restore screen, never added.
+    if (out[id].source === "repository" && isPlainObject(d.repository)) {
+      out[id].repository = { name: oneLine(d.repository.name, 80), address: oneLine(bareAddress(d.repository.address), 500) };
+    }
   }
   return out;
 }
 
 // pluginDetails for the installed plugins. plugins: pluginManager.getPluginInfo().
 // Only whether a key is saved is recorded, never the key.
-function describePlugins(rawSettings, plugins, credentialFields) {
+// repositories: pluginDirectory.repositorySources().
+function describePlugins(rawSettings, plugins, credentialFields, repositories = {}) {
   const raw = isPlainObject(rawSettings) ? rawSettings : {};
   const details = {};
   for (const p of plugins || []) {
@@ -95,9 +104,46 @@ function describePlugins(rawSettings, plugins, credentialFields) {
     const own = new Set(p.credentials || []);
     const hasKey = (credentialFields || []).some((c) => own.has(c.plain) &&
       typeof raw[c.encrypted] === "string" && raw[c.encrypted] !== "");
-    details[p.id] = { name: p.name, version: p.version, source: p.source, hasKey };
+    details[p.id] = { name: p.name, version: p.version, source: p.source, hasKey, repository: repositories[p.id] };
   }
   return cleanPluginDetails(details);
+}
+
+// Without a user name, password, query or "#": a signed link's secret must not
+// end up in a backup.
+function bareAddress(address) {
+  try {
+    const url = new URL(address);
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+// What Import Settings says about the backup's repository plugins that aren't
+// installed or waiting to be. It never installs them.
+//   installed  pluginManager.getPluginInfo()
+//   pending    ids waiting for a restart
+//   added      addresses of the repositories added here
+function repositoryPluginLines(details, { installed, pending, added }) {
+  const here = new Set((installed || []).map((p) => p.id).concat(pending || []));
+  const known = new Set((added || []).map(bareAddress));
+  const toAdd = [];
+  const toInstall = [];
+  for (const [id, d] of Object.entries(details || {})) {
+    if (d.source !== "repository" || here.has(id)) continue;
+    const address = (d.repository && d.repository.address) || "";
+    if (address && known.has(address)) toInstall.push(d.name);
+    else toAdd.push(d.name + (address ? " (" + address + ")" : ""));
+  }
+  const lines = [];
+  if (toAdd.length) lines.push("From another repository: add it in Settings first: " + toAdd.join(", ") + ".");
+  if (toInstall.length) lines.push("From a repository you've added: install from Browse: " + toInstall.join(", ") + ".");
+  return lines;
 }
 
 const TOKEN_PARAMS = ["access_token", "id_token", "code"];
@@ -206,7 +252,7 @@ function buildSettingsExport(rawSettings, plugins, credentialFields, appVersion,
     settings,
     plugins: pluginStates,
   };
-  const details = describePlugins(rawSettings, plugins, credentialFields);
+  const details = describePlugins(rawSettings, plugins, credentialFields, extras.repositories);
   if (Object.keys(details).length) out.pluginDetails = details;
   const openTabs = cleanOpenTabs(extras.openTabs);
   if (openTabs.length) out.openTabs = openTabs;
@@ -292,7 +338,8 @@ function sensitiveChanges(existingRaw, importedSettings, watched) {
     if (value === "" || value === false || value === null || value === undefined) continue;
     if (JSON.stringify(value) === JSON.stringify(existing[w.key])) continue;
     const display = value === true ? "on" : typeof value === "string" ? value : JSON.stringify(value);
-    out.push({ key: w.key, label: String(w.label || w.key), display: display.slice(0, 200) });
+    // Both are shown in a native dialog, so neither may add lines to it.
+    out.push({ key: w.key, label: oneLine(String(w.label || w.key), 80), display: oneLine(display, 200) });
   }
   return out;
 }
@@ -318,12 +365,14 @@ function inSentence(label) {
 
 // The status line after an import: what each plugin said it did with its data,
 // and the parts nothing here could take. results from pluginManager.importTransferData.
-function describeDataImport(results, pluginData) {
+// skipped: ids not started this time (start-recovery.js).
+function describeDataImport(results, pluginData, skipped = new Set()) {
   const lines = [];
   for (const r of results || []) {
     const label = r.label || (pluginData && pluginData[r.id] && pluginData[r.id].label) || r.id;
     if (r.ok) lines.push(r.message || label + " imported.");
     else if (r.label) lines.push("Couldn't import " + inSentence(label) + (r.message ? ": " + r.message : "."));
+    else if (skipped.has(r.id)) lines.push("Didn't import " + inSentence(label) + ": its plugin wasn't started this time. Restart MSP++, then use Import Settings in Settings > Backup & Help with the same file.");
     else lines.push("Didn't import " + inSentence(label) + ": install and turn on the plugin it belongs to (" + r.id + "), restart MSP++, then use Import Settings in Settings > Backup & Help with the same file.");
   }
   return lines;
@@ -377,6 +426,7 @@ module.exports = {
   buildSettingsExport,
   parseSettingsExport,
   describePlugins,
+  repositoryPluginLines,
   cleanOpenTabs,
   cleanSounds,
   cleanPluginData,

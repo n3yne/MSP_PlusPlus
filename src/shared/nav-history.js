@@ -44,6 +44,16 @@
       if (menu) { menu.remove(); menu = null; }
     }
 
+    // True when the pointer is still on Back or Forward. A menu moved up to fit
+    // a small window can lie under it, and letting go there must not pick a row.
+    function overButton(e) {
+      return [opts.backBtn, opts.forwardBtn].some(function (b) {
+        if (!b) return false;
+        const r = b.getBoundingClientRect();
+        return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      });
+    }
+
     async function show(button) {
       hide();
       let history;
@@ -68,11 +78,17 @@
         text.textContent = item.label;
         row.appendChild(mark);
         row.appendChild(text);
-        row.addEventListener("click", function (e) {
+        function pick(e) {
           e.stopPropagation();
           hide();
           if (!item.current) { try { opts.goToIndex(item.index); } catch { /* ignore */ } }
+        }
+        // mouseup covers press and hold, drag to a page, let go: no click fires
+        // there, since the press started on the button.
+        row.addEventListener("mouseup", function (e) {
+          if (e.button === 0 && !overButton(e)) pick(e);
         });
+        row.addEventListener("click", pick);
         menu.appendChild(row);
       });
       doc.body.appendChild(menu);

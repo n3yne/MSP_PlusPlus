@@ -124,6 +124,7 @@ contextBridge.exposeInMainWorld("backupAPI", {
   importPlugin: (kind) => ipcRenderer.invoke("plugin-import", kind === "folder" ? "folder" : "file"),
   removePlugin: (id, deleteData) => ipcRenderer.invoke("plugin-remove", { id, deleteData: deleteData === true }),
   cancelPluginChange: (id) => ipcRenderer.invoke("plugin-cancel-pending", id),
+  setPluginPinned: (id, pinned) => ipcRenderer.invoke("plugin-directory-set-pinned", { id, pinned: pinned === true }),
   getPluginDirectory: () => ipcRenderer.invoke("plugin-directory-state"),
   checkPluginDirectory: () => ipcRenderer.invoke("plugin-directory-check"),
   installFromDirectory: (ids) => ipcRenderer.invoke("plugin-directory-install", ids),

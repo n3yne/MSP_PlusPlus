@@ -6,7 +6,7 @@
 // result to the "plugin-directory" release, where the app reads it
 // (plugin-directory.js).
 //
-//   node scripts/build-plugin-directory.js [outDir] [--published index.json]
+//   node scripts/build-plugin-directory.js [outDir] [--published index.json] [--live-app 0.9.2]
 //
 // With --published (the index.json now on the release), the build fails when a
 // plugin keeps a version number that's already published but its package has
@@ -14,6 +14,13 @@
 // version would mean two different sets of files. Bump the plugin's version.
 // It also fails when a plugin's version is lower than the published one (say
 // 0.8.6.1 after 0.8.7 went out): the app would never offer it as an update.
+//
+// With --live-app (the version of the app release users have now), a plugin
+// whose minAppVersion is newer than that is held back: no package is built and
+// its published index entry is kept as it is, so people can still install the
+// version that works for them. A new plugin with nothing published is left out,
+// as is one that requires a plugin that was left out. The publish workflow runs
+// again after the app is released (plugins.yml).
 //
 // Versions are major.minor.patch, or major.minor.patch.fix for a plugin-only
 // fix between app releases (0.8.7.1 belongs to app 0.8.7). Apps before 0.8.7
@@ -151,7 +158,7 @@ function buildDirectory({ root = ROOT, outDir = path.join(ROOT, "dist-plugins") 
   }
 
   const index = { schema: 1, plugins: entries };
-  fs.writeFileSync(path.join(outDir, "index.json"), JSON.stringify(index, null, 2) + "\n");
+  writeIndex(outDir, index);
   return index;
 }
 
@@ -175,33 +182,95 @@ function checkAgainstPublished(published, built) {
   return problems;
 }
 
+// Whether the live app is too old for a plugin with this minAppVersion.
+function needsNewerApp(minAppVersion, liveApp) {
+  return !!minAppVersion && compareVersions(minAppVersion, liveApp) > 0;
+}
+
+// The index to publish while users have app version `liveApp` (see the top of
+// this file). `built` is what buildDirectory returned. Returns the new index,
+// the packages that mustn't be uploaded, and one warning per held plugin.
+// Check `built` with checkAgainstPublished first: it sees the held plugins' own
+// version numbers, which this replaces.
+function holdForLiveApp(built, published, liveApp) {
+  const before = new Map();
+  for (const e of (published && Array.isArray(published.plugins) ? published.plugins : [])) {
+    if (e && typeof e.id === "string") before.set(e.id, e);
+  }
+  const held = new Map(); // id -> why
+  for (const e of built.plugins) {
+    if (needsNewerApp(e.minAppVersion, liveApp)) held.set(e.id, `needs MSP++ ${e.minAppVersion}, and the released app is ${liveApp}`);
+  }
+  // A plugin can't go out while something it requires isn't in the index at all.
+  const missing = (id) => held.has(id) && !before.has(id);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const e of built.plugins) {
+      const need = !held.has(e.id) && e.requires.find(missing);
+      if (need) {
+        held.set(e.id, `requires ${need}, which isn't published yet`);
+        changed = true;
+      }
+    }
+  }
+  const plugins = [];
+  const skipped = [];
+  const warnings = [];
+  for (const e of built.plugins) {
+    if (!held.has(e.id)) { plugins.push(e); continue; }
+    const old = before.get(e.id);
+    if (old) plugins.push(old);
+    if (!old || old.url !== e.url) skipped.push(e.url);
+    warnings.push(`${e.id} ${e.version} held back (${held.get(e.id)}): ` +
+      (old ? `keeping the published ${old.version}` : "left out of the directory"));
+  }
+  return { index: { schema: built.schema, plugins }, skipped, warnings };
+}
+
+function writeIndex(outDir, index) {
+  fs.writeFileSync(path.join(outDir, "index.json"), JSON.stringify(index, null, 2) + "\n");
+}
+
 function parseArgs(argv) {
-  const args = { outDir: path.join(ROOT, "dist-plugins"), published: null };
+  const args = { outDir: path.join(ROOT, "dist-plugins"), published: null, liveApp: null };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--published") args.published = argv[++i] || null;
-    else rest.push(argv[i]);
+    else if (argv[i] === "--live-app") {
+      args.liveApp = argv[++i] || "";
+      if (!APP_VERSION_PATTERN.test(args.liveApp)) throw new Error("--live-app needs an app version like 1.2.3");
+    } else rest.push(argv[i]);
   }
   if (rest[0]) args.outDir = rest[0];
   return args;
 }
 
 if (require.main === module) {
-  const args = parseArgs(process.argv.slice(2));
-  const outDir = path.resolve(args.outDir);
   try {
-    const index = buildDirectory({ outDir });
-    console.log(`Built ${index.plugins.length} plugin package(s) in ${outDir}:`);
-    for (const e of index.plugins) console.log(`  ${e.url}  ${e.size} bytes  sha256 ${e.sha256}`);
-    if (args.published && fs.existsSync(args.published)) {
-      const problems = checkAgainstPublished(JSON.parse(fs.readFileSync(args.published, "utf8")), index);
+    const args = parseArgs(process.argv.slice(2));
+    const outDir = path.resolve(args.outDir);
+    let index = buildDirectory({ outDir });
+    const published = args.published && fs.existsSync(args.published)
+      ? JSON.parse(fs.readFileSync(args.published, "utf8")) : null;
+    if (published) {
+      const problems = checkAgainstPublished(published, index);
       if (problems.length) throw new Error("Plugin versions need fixing:\n  " + problems.join("\n  "));
       console.log("Checked against the published index: no version reused with different contents or lowered.");
     }
+    if (args.liveApp) {
+      const result = holdForLiveApp(index, published, args.liveApp);
+      index = result.index;
+      for (const file of result.skipped) fs.rmSync(path.join(outDir, file), { force: true });
+      writeIndex(outDir, index);
+      // "::warning::" makes it show on the workflow run's page.
+      for (const w of result.warnings) console.log(`::warning::${w}`);
+    }
+    console.log(`Built ${index.plugins.length} plugin index entries in ${outDir}:`);
+    for (const e of index.plugins) console.log(`  ${e.url}  ${e.size} bytes  sha256 ${e.sha256}`);
   } catch (err) {
     console.error(err.message || err);
     process.exit(1);
   }
 }
 
-module.exports = { FOUR_PART_MIN_APP, readPluginManifests, checkManifests, buildDirectory, checkAgainstPublished, parseArgs };
+module.exports = { FOUR_PART_MIN_APP, readPluginManifests, checkManifests, buildDirectory, checkAgainstPublished, needsNewerApp, holdForLiveApp, parseArgs };

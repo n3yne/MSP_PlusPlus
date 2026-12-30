@@ -585,3 +585,107 @@ describe("release stages", () => {
     expect(state.plugins[0].belowUpdateStage).toBe(true);
   });
 });
+
+describe("Stay on this version", () => {
+  const manifest = { id: "held", name: "Held", version: "1.1.0" };
+  const newPkg = makePackage(manifest);
+  const oldPkg = makePackage(Object.assign({}, manifest, { version: "1.0.0" }));
+  const make = (installed = [{ id: "held", name: "Held", version: "1.0.0", source: "imported" }]) =>
+    setup({ installed, entries: [entryFor(manifest, newPkg)], packages: { "held-1.1.0.mspplugin": newPkg } });
+  // Puts an installed copy on disk, as applyPending would have.
+  const onDisk = (userData) => {
+    const at = path.join(userData, "installed-plugins", "held");
+    fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(path.join(at, "manifest.json"), JSON.stringify({ id: "held", version: "1.0.0" }));
+  };
+
+  test("a pinned plugin isn't offered or updated, but can be updated by id", async () => {
+    const { dir } = make();
+    await dir.refresh();
+    expect(dir.getState().updates).toHaveLength(1);
+    dir.setPinned("held", true);
+    const state = dir.getState();
+    expect(state.updates).toEqual([]);
+    expect(state.pinned).toEqual(["held"]);
+    expect(state.plugins[0]).toMatchObject({ status: "update", pinned: true });
+    expect((await dir.updateAll()).staged).toEqual([]);
+    expect((await dir.install(["held"])).staged.map((s) => s.version)).toEqual(["1.1.0"]);
+    expect(dir.getState().pinned).toEqual(["held"]);
+  });
+
+  test("pinning drops a downloaded update waiting for restart", async () => {
+    const { dir, userData } = make();
+    onDisk(userData);
+    await dir.refresh();
+    await dir.updateAll();
+    dir.setPinned("held", true);
+    expect(PluginDirectory.readPending(userData).install).toEqual({});
+  });
+
+  test("a plugin pinned while its automatic update downloads is left alone", async () => {
+    const { userData, files } = make();
+    let dir = null;
+    const real = fakeFetch(files);
+    dir = PluginDirectory.createPluginDirectory({
+      userData, appVersion: "0.8.0", indexUrl: INDEX_URL, logger: quiet,
+      getInstalled: () => [{ id: "held", version: "1.0.0" }],
+      fetchImpl: async (url, opts) => {
+        if (url !== INDEX_URL) dir.setPinned("held", true);
+        return real(url, opts);
+      },
+    });
+    await dir.refresh();
+    expect(await dir.updateAll()).toMatchObject({ success: true, staged: [] });
+    expect(PluginDirectory.readPending(userData).install).toEqual({});
+  });
+
+  test("importing an older package can pin it, and the pin holds after a restart", async () => {
+    const { dir, userData } = make([{ id: "held", name: "Held", version: "1.1.0", source: "directory" }]);
+    await dir.refresh();
+    let seen = null;
+    await dir.importPackage({ buffer: oldPkg, confirm: (info) => { seen = info; return { pin: true }; } });
+    expect(seen).toMatchObject({ older: true, pinned: false });
+    PluginDirectory.applyPending(userData, quiet);
+    expect(PluginDirectory.readPins(userData)).toEqual(["held"]);
+  });
+
+  test("importing without the tick unpins, and cancelling changes nothing", async () => {
+    const { dir, userData } = make();
+    dir.setPinned("held", true);
+    expect(await dir.importPackage({ buffer: oldPkg, confirm: () => false })).toEqual({ cancelled: true });
+    expect(PluginDirectory.readPins(userData)).toEqual(["held"]);
+    await dir.importPackage({ buffer: oldPkg, confirm: () => ({ pin: false }) });
+    expect(PluginDirectory.readPins(userData)).toEqual([]);
+  });
+
+  test("removing the plugin forgets the pin", () => {
+    const { dir, userData } = make();
+    onDisk(userData);
+    dir.setPinned("held", true);
+    dir.remove("held");
+    expect(PluginDirectory.readPins(userData)).toEqual(["held"]); // until applied, "Keep" undoes it
+    PluginDirectory.applyPending(userData, quiet);
+    expect(PluginDirectory.readPins(userData)).toEqual([]);
+  });
+
+  test("cancelling a staged import puts the pin back as it was", async () => {
+    const { dir, userData } = make();
+    dir.setPinned("held", true);
+    await dir.importPackage({ buffer: oldPkg, confirm: () => ({ pin: false }) });
+    await dir.importPackage({ buffer: oldPkg, confirm: () => ({ pin: false }) });
+    dir.cancel("held");
+    expect(PluginDirectory.readPins(userData)).toEqual(["held"]);
+    dir.setPinned("held", false);
+    await dir.importPackage({ buffer: oldPkg, confirm: () => ({ pin: true }) });
+    dir.cancel("held");
+    expect(PluginDirectory.readPins(userData)).toEqual([]);
+  });
+
+  test("a directory install doesn't replace a pinned import waiting for restart", async () => {
+    const { dir, userData } = make([]);
+    await dir.refresh();
+    await dir.importPackage({ buffer: oldPkg, confirm: () => ({ pin: true }) });
+    expect(await dir.install(["held"])).toMatchObject({ success: true, staged: [] });
+    expect(PluginDirectory.readPending(userData).install.held.version).toBe("1.0.0");
+  });
+});

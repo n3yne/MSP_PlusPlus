@@ -82,6 +82,14 @@ MSP++ checks the directory 30 seconds after it starts, then once a day, or when 
 
 Plugins can be marked **pre-alpha**, **alpha**, **beta** or **RC** when they're not finished yet, shown as a coloured badge. **Update Plugins To** (beta or better by default) decides which of those updates you're offered. See [Plugin release stages](../plugin-release-stages.md).
 
+### Stay on a version
+
+*MSP++ 0.9.4 and later.* Tick **Stay on this version** to keep a plugin as it is, for example when a new version causes you trouble. The box is in the plugin's settings tab and on its card in **Browse**. While it's ticked, newer versions aren't counted, announced, included in **Update All** or installed automatically, and an update already downloaded and waiting for restart is called off. **Update Anyway** next to it installs the newest version when you want it. The box stays ticked afterwards, so the plugin then stays on that newer version.
+
+To go back to an older version, click **Import Plugin File** and pick the older `.mspplugin` package. The confirmation has a **Stay on this version** box, already ticked when the file is older than what you have or what's in the directory, so the newer version isn't put straight back. The older packages are on the [plugin directory release](https://github.com/n3yne/MSP_PlusPlus/releases/tag/plugin-directory).
+
+The choice is kept on this PC only (it isn't part of **Export Settings**), and removing the plugin forgets it.
+
 Each download is checked against the size and SHA-256 listed in the directory before it's unpacked.
 
 Plugin versions match the app release they belong to. A fix to a plugin between app releases gets a fourth number, so `0.8.7.1` is a fix to the plugin that came with MSP++ 0.8.7. Those need MSP++ 0.8.7 or later: older copies don't see them in Browse until the app is updated. See [Plugin version numbers](../plugins.md#plugin-version-numbers).

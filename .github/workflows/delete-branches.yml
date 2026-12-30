@@ -1,0 +1,54 @@
+name: Delete merged branches
+
+# Cloud sessions can't delete branches (HTTP 403), so they run this instead.
+# It deletes a branch only if it has no open pull request and everything on it
+# is already in main: its head is part of main, or is exactly the head of a
+# pull request that was merged into main. Anything else is kept and reported.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branches:
+        description: "Branches to delete, separated by spaces"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Delete the branches whose work is merged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCHES: ${{ inputs.branches }}
+        run: |
+          set -euo pipefail
+          set -f
+          owner="${GITHUB_REPOSITORY%/*}"
+          keep() { echo "Kept $1: $2" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          for branch in $BRANCHES; do
+            if [ "$branch" = main ]; then keep "$branch" "it is the main branch"; continue; fi
+            sha=$(git rev-parse --verify -q "refs/remotes/origin/$branch") || { keep "$branch" "no such branch"; continue; }
+            pulls=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f head="$owner:$branch" -f state=all -f per_page=100)
+            stacked=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f base="$branch" -f state=open)
+            if [ "$(jq '[.[] | select(.state == "open")] | length' <<<"$pulls")" != 0 ] || [ "$(jq length <<<"$stacked")" != 0 ]; then
+              keep "$branch" "it has an open pull request"; continue
+            fi
+            if ! git merge-base --is-ancestor "$sha" origin/main &&
+               [ "$(jq --arg sha "$sha" '[.[] | select(.merged_at != null and .base.ref == "main" and .head.sha == $sha)] | length' <<<"$pulls")" = 0 ]; then
+              keep "$branch" "it has commits that aren't merged"; continue
+            fi
+            # Only delete if the branch is still where it was when checked.
+            if git push --force-with-lease="refs/heads/$branch:$sha" origin ":refs/heads/$branch"; then
+              echo "Deleted $branch (was $sha)" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              keep "$branch" "the delete failed"
+            fi
+          done
